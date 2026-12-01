@@ -406,6 +406,7 @@ class OverlayWindow(QWidget):
         self._known_words: set[str] = set()
         self._current_record: SentenceRecord | None = None
         self._pinner = KWinOverlayPinner(OVERLAY_WINDOW_TITLE, POPUP_WINDOW_TITLE)
+        self._pinner.position_changed.connect(self._remember_kwin_position)
 
         self.popup = OverlayLookupPopup(theme_name=self._effective_token_theme(), parent=self)
         self.popup.setWindowTitle(POPUP_WINDOW_TITLE)
@@ -1046,6 +1047,15 @@ class OverlayWindow(QWidget):
     ) -> None:
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width or OVERLAY_DEFAULT_WIDTH)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height or OVERLAY_DEFAULT_HEIGHT)))
+        screen = QGuiApplication.screenAt(QPoint(x, y)) if (x, y) != (-1, -1) else None
+        if screen is None:
+            screen = self.screen() or QGuiApplication.primaryScreen()
+            if screen is not None:
+                area = screen.availableGeometry()
+                w = max(OVERLAY_MIN_WIDTH, min(w, area.width()))
+                h = max(OVERLAY_MIN_HEIGHT, min(h, area.height()))
+                x = area.left() + (area.width() - w) // 2
+                y = max(area.top(), area.bottom() + 1 - h - 24)
         self._saved_normal_size = (w, h)
         prev_suppress = self._suppress_resize_save
         self._suppress_resize_save = True
@@ -1054,11 +1064,7 @@ class OverlayWindow(QWidget):
         finally:
             self._suppress_resize_save = prev_suppress
         self._update_size_action_label()
-        # 避免還原 Wayland 合成的 (0, 0) 假座標，導致覆蓋層貼死左上角
-        is_unset_pos = (x, y) == (-1, -1) or (
-            x == 0 and y == 0 and QGuiApplication.platformName().startswith("wayland")
-        )
-        if not is_unset_pos and any(screen.geometry().contains(x, y) for screen in QGuiApplication.screens()):
+        if screen is not None:
             self._last_valid_pos = (int(x), int(y))
             self._initial_saved_geom = (int(x), int(y), w, h)
             self.move(x, y)
@@ -1100,10 +1106,16 @@ class OverlayWindow(QWidget):
         self._guide_dismissed = bool(guide_dismissed)
         self.apply_theme(self._theme_name)
 
+    def _remember_kwin_position(self, x: int, y: int) -> None:
+        self._last_valid_pos = (x, y)
+        self._emit_state()
+
     def _emit_state(self) -> None:
         w, h = self._saved_normal_size if self._freeflow_mode else (self.width(), self.height())
         pos_x, pos_y = self.x(), self.y()
-        if QGuiApplication.platformName().startswith("wayland") and pos_x == 0 and pos_y == 0:
+        if QGuiApplication.platformName().startswith("wayland") and (
+            self._pinner.reports_position or (pos_x, pos_y) == (0, 0)
+        ):
             pos_x, pos_y = self._last_valid_pos
         elif (pos_x, pos_y) != (0, 0):
             self._last_valid_pos = (pos_x, pos_y)
@@ -1618,6 +1630,9 @@ class OverlayWindow(QWidget):
         if hasattr(self, "popup"):
             self.popup.hide()
             self._mouse_inside_popup = False
+        if (self.isVisible() and not QGuiApplication.platformName().startswith("wayland")
+                and not self._freeflow_mode and not self._size_preview_active):
+            self._resize_save_timer.start()
         super().moveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:

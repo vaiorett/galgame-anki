@@ -21,12 +21,16 @@ import threading
 import uuid
 from pathlib import Path
 
+from PySide6.QtCore import QObject, Signal, Slot
+
 OVERLAY_WINDOW_TITLE = "GalAnki 覆蓋層"
 POPUP_WINDOW_TITLE = "GalAnki 查詞浮窗"
 TOAST_WINDOW_TITLE = "GalAnki 收錄通知"
 KWIN_PLUGIN_NAME = "galanki_overlay_pin"
 KWIN_MINIMIZE_ANKI_PLUGIN = "galanki_minimize_anki_once"
 KWIN_RULE_SECTION = "galanki-overlay-layer"
+POSITION_PATH = "/GalAnki/Overlay"
+POSITION_INTERFACE = "org.galanki.Overlay"
 
 
 def _kwin_runtime_dir() -> Path:
@@ -181,6 +185,7 @@ def build_kwin_pin_script(
     pinned: bool = True,
     initial_geometry: tuple[int, int, int, int] | None = None,
     toast_title: str = TOAST_WINDOW_TITLE,
+    position_service: str = "",
 ) -> str:
     """產生 KWin 6 JS 腳本：控制覆蓋層、查詞浮窗與右下角收錄通知置頂、記憶拖曳位置並在字幕改變尺寸時維持螢幕邊界。"""
     ov_js = json.dumps(overlay_title, ensure_ascii=False)
@@ -198,6 +203,7 @@ const OVERLAY_TITLE = {ov_js};
 const POPUP_TITLE = {pop_js};
 const TOAST_TITLE = {toast_js};
 const PINNED = {pin_js};
+const positionService = {json.dumps(position_service)};
 let savedOverlayGeom = {init_geom_js};
 let placingOverlay = false;
 let placingToast = false;
@@ -312,6 +318,14 @@ function applyToWindow(w) {{
 function trackWindow(w) {{
     if (!w) return;
     applyToWindow(w);
+    if (positionService && w.interactiveMoveResizeFinished) {{
+        w.interactiveMoveResizeFinished.connect(() => {{
+            if (w.caption !== OVERLAY_TITLE || !w.frameGeometry) return;
+            const g = w.frameGeometry;
+            callDBus(positionService, "{POSITION_PATH}", "{POSITION_INTERFACE}", "rememberPosition",
+                     String(Math.round(g.x)), String(Math.round(g.y)));
+        }});
+    }}
     if (w.captionChanged) {{
         w.captionChanged.connect(() => applyToWindow(w));
     }}
@@ -336,14 +350,17 @@ if (workspace.windowAdded) {{
 """.strip() + "\n"
 
 
-class KWinOverlayPinner:
+class KWinOverlayPinner(QObject):
     """背景非同步管理 KDE Plasma Wayland KWin 6 置頂腳本的生命週期。"""
+
+    position_changed = Signal(int, int)
 
     def __init__(
         self,
         overlay_title: str = OVERLAY_WINDOW_TITLE,
         popup_title: str = POPUP_WINDOW_TITLE,
     ) -> None:
+        super().__init__()
         self.overlay_title = overlay_title
         self.popup_title = popup_title
         self._lock = threading.Lock()
@@ -351,6 +368,27 @@ class KWinOverlayPinner:
         self._pinned: bool = True
         self._active: bool = False
         self._closed: bool = False
+        self._position_bus = None
+        if self.is_supported:
+            from PySide6.QtDBus import QDBusConnection
+
+            bus = QDBusConnection.sessionBus()
+            if bus.registerObject(POSITION_PATH, POSITION_INTERFACE, self,
+                                  QDBusConnection.RegisterOption.ExportAllSlots):
+                self._position_bus = bus
+
+    @Slot(str, str)
+    def rememberPosition(self, x: str, y: str) -> None:
+        try:
+            px, py = int(x), int(y)
+        except ValueError:
+            return
+        if -2**31 <= px < 2**31 and -2**31 <= py < 2**31:
+            self.position_changed.emit(px, py)
+
+    @property
+    def reports_position(self) -> bool:
+        return self._position_bus is not None
 
     @property
     def is_supported(self) -> bool:
@@ -398,6 +436,7 @@ class KWinOverlayPinner:
                 popup_title=self.popup_title,
                 pinned=pinned,
                 initial_geometry=initial_geometry,
+                position_service=self._position_bus.baseService() if self._position_bus else "",
             )
             old_path = self._script_path
             script_file = _kwin_runtime_dir() / f"kwin_pin_{os.getpid()}_{uuid.uuid4().hex[:8]}.js"
@@ -446,6 +485,9 @@ class KWinOverlayPinner:
         qdbus = _find_qdbus()
         with self._lock:
             self._closed = True
+            if self._position_bus is not None:
+                self._position_bus.unregisterObject(POSITION_PATH)
+                self._position_bus = None
             if qdbus and self._active:
                 self._unload_locked(qdbus, KWIN_PLUGIN_NAME)
                 self._unload_locked(qdbus, KWIN_MINIMIZE_ANKI_PLUGIN)

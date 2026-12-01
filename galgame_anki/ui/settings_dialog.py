@@ -84,8 +84,10 @@ class SettingsDialog(QDialog):
         self.auto_sync_chk = QCheckBox("啟動時自動同步 Anki 已有詞彙（啟用 1T 句子高亮與防重）")
         af.addRow(self.auto_sync_chk)
 
-        self.audio_chk = QCheckBox("一鍵製卡時自動附帶遊戲原包純淨人聲 / mpv 影片原聲 (.mp3 寫入 SentenceAudio)")
+        self.audio_chk = QCheckBox("收錄遊戲台詞時附上角色原聲")
         af.addRow(self.audio_chk)
+        self.mpv_audio_chk = QCheckBox("收錄 mpv 字幕時附上目前音軌的原聲")
+        af.addRow(self.mpv_audio_chk)
 
         self.screenshot_chk = QCheckBox("一鍵製卡時自動附帶當下遊戲／動畫 CG 畫面截圖（音畫情景記憶）")
         af.addRow(self.screenshot_chk)
@@ -182,6 +184,7 @@ class SettingsDialog(QDialog):
         self.auto_launch_anki_chk.setChecked(c.auto_launch_anki)
         self.auto_sync_chk.setChecked(c.auto_sync_known_words)
         self.audio_chk.setChecked(c.capture_audio_on_mine)
+        self.mpv_audio_chk.setChecked(c.mpv_audio_on_mine)
         self.screenshot_chk.setChecked(c.capture_screenshot_on_mine)
         self.forge_chk.setChecked(c.quick_forge_before_mine)
         t_idx = self.theme_combo.findData(c.ui_theme)
@@ -213,6 +216,7 @@ class SettingsDialog(QDialog):
         c.auto_launch_anki = self.auto_launch_anki_chk.isChecked()
         c.auto_sync_known_words = self.auto_sync_chk.isChecked()
         c.capture_audio_on_mine = self.audio_chk.isChecked()
+        c.mpv_audio_on_mine = self.mpv_audio_chk.isChecked()
         c.capture_screenshot_on_mine = self.screenshot_chk.isChecked()
         c.quick_forge_before_mine = self.forge_chk.isChecked()
         c.ui_theme = str(self.theme_combo.currentData() or "sakura")

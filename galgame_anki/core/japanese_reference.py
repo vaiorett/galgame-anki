@@ -6,7 +6,7 @@ import re
 import unicodedata
 
 from galgame_anki.core.study_map import CONCEPTS
-from galgame_anki.core.verb_lesson import FORMS, build_lesson
+from galgame_anki.core.verb_lesson import FORMS, GODAN_EXAMPLES, GROUP_GUIDES, build_lesson
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,30 @@ def calendar_topics():
 
 
 def reference_topics(grammar):
-    topics = [*quantity_topics(), *calendar_topics()]
+    basics = "日語從零開始"
+    topics = [
+        Topic("first-verb", basics, "從「寫」和「寫了」認識原形、詞尾和活用",
+              "動詞是說動作或狀態的詞。字典裡用「書く」表示「寫」，這個寫法叫原形。台詞中換了結尾，就能告訴你做了沒、想不想做。這種改法叫活用。",
+              (("手紙を書く。", "てがみを かく", "寫信。「手紙」是信，「を」指出寫的是什麼。"),
+               ("手紙を書いた。", "てがみを かいた", "寫了信。「書く」的結尾「く」換成「いた」，事情已經發生了。"),
+               ("手紙を書かない。", "てがみを かかない", "不寫信。寫的仍然是信，改的是做不做。")), tags="入門 零基礎 辭書形 動詞 詞尾 字典形"),
+        Topic("first-godan", basics, "五段是什麼？用「寫」聽五個音", GROUP_GUIDES["v5"],
+              GODAN_EXAMPLES, "first-verb", "第一類動詞 五段 五十音"),
+        Topic("first-ichidan", basics, "一段是什麼？用「吃」換三個說法", GROUP_GUIDES["v1"],
+              (("食べます", "たべます", "吃。說得比較客氣。"), ("食べない", "たべない", "不吃。"),
+               ("食べた", "たべた", "吃了。"), ("帰る → 帰らない", "かえる → かえらない", "回家 → 不回家。「帰る」雖然也以「る」結尾，卻是五段。遇到生詞可以看詞典標的類別。")),
+              "first-godan", "第二類動詞 一段 上一段 下一段"),
+        Topic("first-irregular", basics, "做和來怎麼說？認識兩組特別的動詞", GROUP_GUIDES["vs"],
+              (("する → した", "する → した", "做 → 做了。"), ("来る → 来ない", "くる → こない", "來 → 不來。"),
+               ("来る → 来た", "くる → きた", "來 → 來了。寫法一樣的「来」，讀音換了。")),
+              "first-ichidan", "第三類動詞 不規則 サ變 カ變"),
+        Topic("first-sentence", basics, "一句話裡的名詞、助詞和動詞", "把「猫が魚を食べた」分成三段。先問誰吃了，再問吃的是什麼，最後看動作。",
+              (("猫が", "ねこが", "貓。給人或東西取名字的詞叫名詞。「が」接在貓後面，指出是貓在吃。做動作的貓就是這句的主語。"),
+               ("魚を", "さかなを", "魚。「を」指出被吃的是魚。像「が、を」這種接在詞後、幫你看懂關係的小詞叫助詞。"),
+               ("食べた", "たべた", "吃了。這裡用動詞說貓做了什麼。「た」告訴你事情已經發生。")),
+              "first-verb", "主語 主詞 受詞 助詞 名詞 動詞 過去 否定"),
+        *quantity_topics(), *calendar_topics(),
+    ]
     data = Path(__file__).resolve().parents[1] / "data" / "reference_topics.json"
     for item in json.loads(data.read_text(encoding="utf-8")):
         topics.append(Topic(**{**item, "rows": tuple(map(tuple, item["rows"]))}))

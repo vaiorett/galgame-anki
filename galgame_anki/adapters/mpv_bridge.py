@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import socket
+import stat
 import subprocess
 import threading
 import time
@@ -26,6 +27,14 @@ from PySide6.QtCore import QObject, Signal
 FLATPAK_MPV_APP_ID = "io.mpv.Mpv"
 DEFAULT_MPV_SOCKET = "/tmp/galanki-mpv.sock"
 DEFAULT_MPV_SOCKETS = (DEFAULT_MPV_SOCKET, "/tmp/mpvsocket")
+
+
+@dataclass(frozen=True)
+class _SocketEndpoint:
+    path: str
+    device: int
+    inode: int
+    modified_ns: int
 
 
 @dataclass
@@ -301,6 +310,7 @@ class MpvSubtitleBridge(QObject):
     navigation_failed = Signal(str)
     loop_changed = Signal(bool)
     subtitle_received = Signal(object)     # MpvSubtitleEvent
+    media_title_changed = Signal(str)
     connection_changed = Signal(bool, str) # (connected, status_msg)
 
     def __init__(
@@ -484,48 +494,48 @@ class MpvSubtitleBridge(QObject):
                 pass
 
     def _loop(self) -> None:
+        session = None
         while not self._stop_event.is_set():
-            sock_path = self._find_active_socket()
-            if not sock_path:
-                self._stop_event.wait(1.5)
-                continue
-            self._run_session(sock_path)
-            self._stop_event.wait(1.0)
+            if session is None:
+                session = self._connect_newest()
+            if session is None:
+                self._stop_event.wait(0.75)
+            else:
+                session = self._run_session(*session)
+        if session is not None:
+            session[0].close()
 
-    def _find_active_socket(self) -> str | None:
-        candidates = (
-            list(self._explicit_sockets)
-            if self._explicit_sockets is not None
-            else discover_configured_mpv_sockets()
-        )
-        for path in candidates:
-            if not Path(path).exists():
-                continue
-            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            probe.settimeout(0.35)
+    def _connect_newest(self, current: _SocketEndpoint | None = None) -> tuple[socket.socket, _SocketEndpoint] | None:
+        paths = self._explicit_sockets if self._explicit_sockets is not None else discover_configured_mpv_sockets()
+        candidates = []
+        for path in paths:
             try:
-                probe.connect(path)
-                return path
+                info = Path(path).stat()
             except OSError:
                 continue
-            finally:
-                try:
-                    probe.close()
-                except OSError:
-                    pass
+            if stat.S_ISSOCK(info.st_mode):
+                candidates.append(_SocketEndpoint(path, info.st_dev, info.st_ino, info.st_mtime_ns))
+        for endpoint in sorted(candidates, key=lambda e: e.modified_ns, reverse=True):
+            if current and (endpoint == current or endpoint.modified_ns < current.modified_ns):
+                break
+            try:
+                sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            except OSError:
+                continue
+            try:
+                sock.settimeout(0.75)
+                sock.connect(endpoint.path)
+            except OSError:
+                sock.close()
+                continue
+            return sock, endpoint
         return None
 
-    def _run_session(self, sock_path: str) -> None:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(1.5)
-        try:
-            sock.connect(sock_path)
-        except OSError:
-            sock.close()
-            return
-
+    def _run_session(self, sock: socket.socket, endpoint: _SocketEndpoint) -> tuple[socket.socket, _SocketEndpoint] | None:
         with self._sock_lock:
             self._active_sock = sock
+        self._last_sub_start = self._last_sub_end = None
+        self._paused = False
         self._connected = True
         try:
             self.connection_changed.emit(True, "mpv 已連線")
@@ -540,16 +550,28 @@ class MpvSubtitleBridge(QObject):
             {"command": ["observe_property", 5, "sub-end"]},
             {"command": ["observe_property", 6, "pause"]},
             {"command": ["observe_property", 7, "speed"]},
+            {"command": ["observe_property", 8, "aid"]},
         ]
         state: dict[str, object] = {}
-        pending_text = ""
+        active_text = pending_text = ""
+        last_event = None
         snapshot_id = 100
         buf = b""
+        next_check = time.monotonic() + 0.75
         try:
             for cmd in observe_cmds:
                 sock.sendall((json.dumps(cmd) + "\n").encode("utf-8"))
 
             while not self._stop_event.is_set():
+                if time.monotonic() >= next_check:
+                    # 新播放器可重建同名 socket，舊連線仍然能持續收資料。
+                    replacement = self._connect_newest(endpoint)
+                    if replacement is not None:
+                        self.stop_sentence_loop()
+                        if self._sped_up:
+                            self.set_speed(self._normal_speed)
+                        return replacement
+                    next_check = time.monotonic() + 0.75
                 try:
                     chunk = sock.recv(4096)
                 except socket.timeout:
@@ -568,6 +590,8 @@ class MpvSubtitleBridge(QObject):
                     except json.JSONDecodeError:
                         continue
                     if isinstance(msg, dict):
+                        if msg.get("event") == "property-change" and msg.get("name") == "media-title":
+                            self.media_title_changed.emit(str(msg.get("data") or ""))
                         if msg.get("request_id") == 91:
                             if msg.get("error") == "success":
                                 self.set_pause(False)
@@ -580,15 +604,18 @@ class MpvSubtitleBridge(QObject):
                         if msg.get("event") in ("start-file", "end-file"):
                             self.stop_sentence_loop()
                             self._last_sub_start = self._last_sub_end = None
-                            pending_text = ""
+                            active_text = pending_text = ""
+                            last_event = None
                             state.pop("last_sub", None)
                             state.pop("last_sub_start", None)
                             state.pop("sub_start", None)
                             state.pop("sub_end", None)
                             state["sub_active"] = False
                             continue
-                        if msg.get("event") == "property-change" and msg.get("name") == "sub-text":
-                            pending_text = str(msg.get("data") or "").strip()
+                        if msg.get("event") == "property-change" and msg.get("name") in ("sub-text", "aid", "sub-start"):
+                            if msg["name"] == "sub-text":
+                                active_text = str(msg.get("data") or "").strip()
+                            pending_text = active_text
                             if pending_text:
                                 snapshot_id += 1
                                 request = {"command": ["expand-text", _SNAPSHOT_FORMAT], "request_id": snapshot_id}
@@ -607,13 +634,10 @@ class MpvSubtitleBridge(QObject):
                             if ev.text != pending_text:
                                 continue
                             pending_text = ""
-                            if (
-                                ev.text == state.get("last_sub")
-                                and ev.sub_start == state.get("last_sub_start")
-                            ):
+                            if ev == last_event:
                                 continue
                             state["last_sub"] = ev.text
-                            state["last_sub_start"] = ev.sub_start
+                            last_event = ev
                         else:
                             ev = parse_mpv_ipc_message(msg, state)
                         self._paused = bool(state.get("paused", False))

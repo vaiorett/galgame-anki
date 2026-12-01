@@ -70,12 +70,16 @@ class SentenceStore:
         sub_start: float | None = None,
         sub_end: float | None = None,
         grammar_analysis: SentenceGrammarAnalysis | None = None,
+        audio_stream_index: int | None = None,
+        external_audio_path: str = "",
     ) -> SentenceRecord:
         now = time.time()
         # 避免與最新一句完全重複時刷屏
         if (self._records and self._records[0].raw_text == tokenized.raw
                 and self._records[0].source == source
-                and (source != "mpv" or (self._records[0].video_path, self._records[0].sub_start) == (video_path, sub_start))):
+                and (source != "mpv" or (self._records[0].video_path, self._records[0].sub_start, self._records[0].sub_end,
+                                         self._records[0].audio_stream_index, self._records[0].external_audio_path)
+                     == (video_path, sub_start, sub_end, audio_stream_index, external_audio_path))):
             return self._records[0]
 
         # 標記上一句的結束時間，讓語音切片能精準在下一句開口前截斷
@@ -90,6 +94,8 @@ class SentenceStore:
             source=source,
             media_title=media_title,
             video_path=video_path,
+            audio_stream_index=audio_stream_index,
+            external_audio_path=external_audio_path,
             sub_start=sub_start,
             sub_end=sub_end,
             grammar_analysis=grammar_analysis,
@@ -148,6 +154,13 @@ class SentenceStore:
 
         cur = self._records[target_idx]
         prev = self._records[target_idx + 1]
+
+        if "mpv" in (prev.source, cur.source):
+            if (prev.source != cur.source or not cur.video_path or prev.video_path != cur.video_path
+                    or prev.audio_stream_index != cur.audio_stream_index
+                    or prev.external_audio_path != cur.external_audio_path
+                    or (prev.sub_start is not None and cur.sub_start is not None and prev.sub_start > cur.sub_start)):
+                return None
 
         cur.raw_text = merged_tokenized.raw
         cur.tokenized = merged_tokenized

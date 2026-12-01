@@ -3,7 +3,7 @@ from html import escape
 
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout, QWidget
 
-from galgame_anki.core.verb_lesson import EXAMPLES, FORMS, GROUPS, VerbLesson, build_lesson
+from galgame_anki.core.verb_lesson import EXAMPLES, FORMS, GROUP_GUIDES, GROUPS, VerbLesson, build_lesson
 from galgame_anki.ui.theme import apply_soft_bold_document, get_palette
 
 
@@ -79,12 +79,12 @@ class VerbExplorer(QWidget):
             "masu": (("明日、学校へ行きます。", "明天要去學校。時間由「明日」交代。"),),
             "tai": (("日本へ行きたい。", "我想去日本。"),),
         }
-        examples = ''.join(f'<p><b>{jp}</b><br>{zh}</p>' for jp, zh in situations[form])
+        examples = ''.join(f'<p><b>{jp}</b><br>{zh}</p>' for jp, zh in situations.get(form, ()))
         self.page.setHtml(f"""
         <style>h3 {{color:{p.accent_lilac}}} td {{padding:4px 14px}} p {{line-height:1.35}}</style>
         <h2>{escape(lemma)}　·　{intent}</h2>
         {lesson.diagram("變化後")}
-        <p>{escape(lesson.rule)}</p>
+        <p>{escape(lesson.rule)}</p><p>{escape(GROUP_GUIDES[group])}</p>
         <h3>這個接法在句子裡做什麼？</h3><p>{purpose} 這個形式叫「{name}」。</p>
         {examples}
         <h3>同樣要「{intent}」，換一個動詞會怎樣？</h3>

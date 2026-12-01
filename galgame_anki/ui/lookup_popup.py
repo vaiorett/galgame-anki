@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QSizePolicy,
     QTabWidget,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -47,6 +48,7 @@ from galgame_anki.core.grammar_engine import (
     explain_pos_friendly,
 )
 from galgame_anki.core.tokenizer import Token
+from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.word_associations import RelatedWordNode, WordAssociationTree
 from galgame_anki.ui.pitch_widget import PitchGraphWidget
 from galgame_anki.ui.sentence_widget import FlowLayout
@@ -775,6 +777,8 @@ class LookupDetailPanel(QFrame):
         self.assoc_view = _TileScrollView()
         self.tabs.addTab(self.assoc_view, "關聯詞")
 
+        self.usage_view = QTextBrowser()
+        self.tabs.addTab(self.usage_view, "變化與用法")
         layout.addWidget(self.tabs, 1)
         self._apply_palette_styles()
 
@@ -867,6 +871,8 @@ class LookupDetailPanel(QFrame):
             )
             new_alts.insert(0, old_copy)
         alt.alt_matches = new_alts[:3]
+        self._current_token.verb_type = ""
+        self._current_token.part_of_speech = ""
         self._current_token.lookup = alt
         self._current_token.lemma = alt.lemma
         self._current_token.reading = alt.reading
@@ -1081,7 +1087,7 @@ class LookupDetailPanel(QFrame):
 
         # 2) 結構分塊（自適應長方形文節格子）
         if analysis.chunks:
-            self.grammar_view.add_section_header("結構分塊", p, subtitle="依語序由左至右")
+            self.grammar_view.add_section_header("分段讀這句話", p, subtitle="從左往右看，每一段在說什麼")
             chunk_tiles = [_make_chunk_tile(ch, p) for ch in analysis.chunks]
             chunk_plain = [f"[{ch.role_label}] {ch.text} {ch.gloss}".strip() for ch in analysis.chunks]
             self.grammar_view.add_flow_tiles(chunk_tiles, chunk_plain, h_spacing=6, v_spacing=6)
@@ -1097,7 +1103,7 @@ class LookupDetailPanel(QFrame):
 
         # 4) 命中句型（點擊可跳轉至語法技能樹）
         if analysis.grammar_hits:
-            self.grammar_view.add_section_header("命中句型", p)
+            self.grammar_view.add_section_header("這句用到的說法", p)
             for hit in analysis.grammar_hits:
                 self.grammar_view.add_block(
                     _make_pattern_card(hit, p, self.blueprint_requested.emit),
@@ -1208,6 +1214,7 @@ class LookupDetailPanel(QFrame):
         self.mine_btn.setText("一鍵收錄")
         self.mine_btn.setEnabled(False)
         self.more_btn.setEnabled(False)
+        self.usage_view.clear()
         self.bi_view.clear()
         self.mono_view.clear()
         self.en_view.clear()
@@ -1331,6 +1338,7 @@ class LookupDetailPanel(QFrame):
         self.mine_btn.setText("追加例句" if already_known else "一鍵收錄")
 
         ctx_meaning, form_note = explain_lookup_in_sentence(token, sentence, translation)
+        self.usage_view.setHtml(word_usage_html(token, ctx_meaning, particle_info))
         if match:
             by_lang = match.senses_by_language(max_per_lang=6, convert_tw=True)
             zh_items = by_lang["zh"]
@@ -1688,6 +1696,8 @@ class OverlayLookupPopup(QFrame):
                 ),
             )
         alt.alt_matches = new_alts[:3]
+        self._token.verb_type = ""
+        self._token.part_of_speech = ""
         self._token.lookup = alt
         self._token.lemma = alt.lemma
         self._token.reading = alt.reading

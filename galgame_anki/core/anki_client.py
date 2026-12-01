@@ -14,6 +14,7 @@ import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -54,6 +55,7 @@ class AnkiCardPayload:
     screenshot_bytes: bytes | None = None
     screenshot_filename: str = ""
     tags: list[str] = field(default_factory=list)
+    word_usage_html: str = ""
 
 
 @dataclass
@@ -80,7 +82,8 @@ class AnkiConnectClient:
     def _get_client(self) -> httpx.Client:
         with self._client_lock:
             if self._client is None or self._client.is_closed:
-                self._client = httpx.Client(timeout=self.timeout)
+                local = urlsplit(self.url).hostname in {"localhost", "127.0.0.1", "::1"}
+                self._client = httpx.Client(timeout=self.timeout, trust_env=not local)
             return self._client
 
     def close(self) -> None:
@@ -316,9 +319,30 @@ class AnkiConnectClient:
         except AnkiConnectError:
             return []
 
+    def find_sentence_note(self, deck: str, model: str, target: str, sentence: str, source: str) -> dict:
+        """舊版只存片名、台詞和所點詞的位置。三者皆吻合且只有一筆時才允許補卡。"""
+        terms = {"deck": deck, "note": model, "TargetWord": target}
+        query = " ".join(f'"{field}:{self._escape_anki_query(value)}"' for field, value in terms.items())
+        ids = self.invoke("findNotes", query=query)
+        matches = []
+        for offset in range(0, len(ids), 100):
+            for info in self.invoke("notesInfo", notes=ids[offset:offset + 100]):
+                fields = {name: field["value"] for name, field in info.get("fields", {}).items()}
+                if (info.get("modelName") == model and fields.get("TargetWord") == target
+                        and fields.get("SourceGame") == source and fields.get("Sentence") == sentence):
+                    matches.append(info)
+        if not matches:
+            raise AnkiConnectError("找不到片名、台詞和所選詞都吻合的舊卡。請確認牌組和選取的詞。")
+        if len(matches) > 1:
+            raise AnkiConnectError("有多張卡的片名、台詞和詞都相同。請在 Anki 瀏覽器確認要補的是哪張。")
+        return matches[0]
+
     def store_media_bytes(self, filename: str, data: bytes) -> str:
         encoded = base64.b64encode(data).decode("ascii")
-        return str(self.invoke("storeMediaFile", filename=filename, data=encoded))
+        stored = self.invoke("storeMediaFile", filename=filename, data=encoded)
+        if not isinstance(stored, str) or not stored.strip():
+            raise AnkiConnectError(f"Anki 沒有確認收到媒體檔 {filename}。")
+        return stored
 
     def add_card(
         self,
@@ -372,6 +396,7 @@ class AnkiConnectClient:
                 "RelatedWords": card.related_words_html,
                 "SourceGame": card.source_game,
                 "StageMode": card.stage_mode,
+                "WordUsage": card.word_usage_html,
             },
             "options": {
                 "allowDuplicate": allow_duplicate,

@@ -47,6 +47,7 @@ def build_phrase_token(phrase: PhraseMatch) -> Token:
         is_function_word=False,
         has_dict_entry=True,
         lookup=m,
+        is_phrase=True,
     )
 
 

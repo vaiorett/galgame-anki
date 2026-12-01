@@ -27,6 +27,7 @@ NOTE_FIELDS: list[str] = [
     "RelatedWords",
     "SourceGame",
     "StageMode",
+    "WordUsage",
 ]
 
 # 嚴格繼承 Anki 原生默認底色與文字色（日間/夜間模式自動融合，絕不硬寫突兀色塊）
@@ -391,6 +392,13 @@ BACK_TEMPLATE = r"""
     <div style="margin-top:8px; white-space:pre-wrap;">{{DefinitionBilingual}}</div>
   </details>
   {{/DefinitionBilingual}}
+
+  {{#WordUsage}}
+  <details class="fold-box">
+    <summary>這個詞還能怎麼用？</summary>
+    <div class="grammar-body">{{WordUsage}}</div>
+  </details>
+  {{/WordUsage}}
 
   {{#AIGrammarNotes}}
   <details class="fold-box">

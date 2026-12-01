@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.study_map import CONCEPTS
 from galgame_anki.core.study_steps import (
     EXAMPLES,
@@ -122,7 +123,7 @@ class LogicWorkbench(QWidget):
         self.queue_list.itemClicked.connect(self._on_queue_item_clicked)
         left_layout.addWidget(self.queue_list)
 
-        tree_lbl = QLabel("邏輯概念先備樹")
+        tree_lbl = QLabel("先學什麼、再學什麼")
         tree_lbl.setStyleSheet(f"font-weight: 500; font-size: 12px; color: {p.text_muted}; margin-top: 2px;")
         left_layout.addWidget(tree_lbl)
 
@@ -158,7 +159,7 @@ class LogicWorkbench(QWidget):
         top_bar.setSpacing(6)
         self.expand_all_btn = QPushButton("全部展開")
         self.expand_all_btn.setCheckable(True)
-        self.expand_all_btn.setToolTip("一鍵展開完整 4 步推導，或切回 3 秒輕互動預判模式")
+        self.expand_all_btn.setToolTip("一次看完四步，也可以逐題練習")
         self.expand_all_btn.toggled.connect(self._on_expand_toggled)
         top_bar.addWidget(self.expand_all_btn)
 
@@ -216,7 +217,7 @@ class LogicWorkbench(QWidget):
         mf_layout.setContentsMargins(10, 7, 10, 7)
         mf_layout.setSpacing(5)
 
-        self.mutation_header_label = QLabel("單變因實驗室（點任一變因，只改 1 個條件比較句意位移）")
+        self.mutation_header_label = QLabel("換個說法，看看意思怎麼變")
         self.mutation_header_label.setStyleSheet(
             f"font-weight: 500; font-size: 11.5px; color: {p.accent_lilac}; background: transparent;"
         )
@@ -446,7 +447,7 @@ class LogicWorkbench(QWidget):
             return
         step_idx = min(self.step, len(pipeline.steps) - 1)
         lstep = pipeline.steps[step_idx]
-        self.quiz_question_label.setText(f"[{lstep.title} · 3 秒預判] {lstep.question}")
+        self.quiz_question_label.setText(f"[{lstep.title} · 試著選] {lstep.question}")
         chosen = self._quiz_answered.get(step_idx)
         p = self._palette
 
@@ -678,6 +679,8 @@ class LogicWorkbench(QWidget):
             if matches:
                 parts.append('<p><a href="reference:search">在離線速查表查這個詞</a></p>')
             parts.append(f"<p>{sources}</p>")
+        if matches and self._token and not self.review:
+            parts.append('<p><a href="usage:word">看這個詞的變化與其他用法</a></p>')
         self.reader.setHtml("".join(parts))
 
     def _render_spoken_drill_html(self, pipeline: LogicPipeline) -> str:
@@ -698,7 +701,13 @@ class LogicWorkbench(QWidget):
         )
 
     def follow(self, link: QUrl) -> None:
-        if link.scheme() == "topic":
+        if link.scheme() == "usage" and self._token:
+            particle = self.grammar.get_particle_info(self._token.surface) if self.grammar else None
+            self.reader.setHtml(word_usage_html(self._token, particle=particle) +
+                                '<p><a href="back:lesson">返回這句的說明</a></p>')
+        elif link.scheme() == "back":
+            self.render()
+        elif link.scheme() == "topic":
             self.select(link.path())
         elif link.scheme() == "edges":
             self.show_relations = not self.show_relations

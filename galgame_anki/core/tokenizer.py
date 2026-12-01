@@ -203,6 +203,8 @@ class Token:
     lookup: LookupMatch | None = None
     is_te_form: bool = False
     verb_type: str = ""
+    part_of_speech: str = ""
+    is_phrase: bool = False
 
     @property
     def is_content_word(self) -> bool:
@@ -442,6 +444,7 @@ class JapaneseTokenizer:
                     is_punctuation=is_punct,
                     is_function_word=is_func,
                     has_dict_entry=lookup is not None,
+                    part_of_speech=" ".join(m.part_of_speech()[:2]),
                     verb_type=m.part_of_speech()[4] if pos0 == "動詞" and lemma == m.dictionary_form() else "",
                     lookup=lookup,
                 )
@@ -686,6 +689,7 @@ class JapaneseTokenizer:
                     lookup=lookup,
                     is_te_form=nd.get("te_end") == end,
                     verb_type=nd.get("verb_type", "") if lemma == base_hint else "",
+                    part_of_speech=f"{nd.get('pos0', '')} {nd.get('pos1', '')}",
                 )
             )
         return tokens

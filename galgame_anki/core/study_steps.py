@@ -462,7 +462,7 @@ def build_logic_pipeline(
         )
         step2 = LogicStep(
             step_no=2,
-            title="2. 剝詞尾",
+            title="2. 找出詞尾怎麼變",
             input_text=lesson.surface,
             question=f"把「{lesson.surface}」還原回原形「{lesson.lemma}」，這個詞尾加上了哪一層邏輯？",
             options=s2_opts,
@@ -478,12 +478,12 @@ def build_logic_pipeline(
         )
         step2 = LogicStep(
             step_no=2,
-            title="2. 剝詞尾",
+            title="2. 找出詞尾怎麼變",
             input_text=surf,
-            question=f"「{surf}」是從原形「{lemma}」變來的，它疊上了哪層活用？",
+            question=f"「{surf}」是從原形「{lemma}」變來的，它的結尾多說了什麼？",
             options=s2_opts,
             conclusion=f"{lemma} → {surf}（{reasons_txt}）",
-            explanation="由外往內一層一層剝除詞尾，就能瞬間看穿複雜的否定、可能與過去組合。",
+            explanation="從最後幾個字往回看。例如「食べられなかった」先看出「なかった」是當時沒有，再看「食べられる」可以是吃得下。",
         )
     else:
         target_label = surf or lemma or pred_clean
@@ -494,7 +494,7 @@ def build_logic_pipeline(
         )
         step2 = LogicStep(
             step_no=2,
-            title="2. 剝詞尾",
+            title="2. 找出詞尾怎麼變",
             input_text=target_label,
             question=f"觀察焦點詞「{target_label}」，它目前處於什麼形態？",
             options=s2_opts,
@@ -541,7 +541,7 @@ def build_logic_pipeline(
         }
         good_p, bad_p1, bad_p2 = p_desc_map[particle_found]
         s3_opts = (
-            QuizOption(good_p, True, f"答對！助詞「{particle_found}」負責把前面的名詞／子句精準掛載到句尾述語。"),
+            QuizOption(good_p, True, f"答對！助詞「{particle_found}」的用法可以和前面的詞一起記。"),
             QuizOption(bad_p1, False, f"這不是「{particle_found}」在這句的任務；它實際上{good_p}。"),
             QuizOption(bad_p2, False, f"記住「{particle_found}」的核心職責：{good_p}。"),
         )
@@ -549,10 +549,10 @@ def build_logic_pipeline(
             step_no=3,
             title="3. 辨助詞與視角",
             input_text=step2.conclusion,
-            question=f"看句中的助詞「{particle_found}」——它把前面的詞掛載成什麼邏輯角色？",
+            question=f"看句中的助詞「{particle_found}」——它告訴你前面的詞跟後面有什麼關係？",
             options=s3_opts,
             conclusion=f"助詞「{particle_found}」：{good_p}",
-            explanation="每個助詞就像程式碼的參數名稱；認清助詞，語序再怎麼變動都不會讀反主客關係。",
+            explanation="先把助詞跟它前面的詞一起讀，例如「駅で」是在車站，「駅まで」是到車站為止。",
         )
     else:
         s3_opts = (
@@ -581,17 +581,17 @@ def build_logic_pipeline(
         )
         step4 = LogicStep(
             step_no=4,
-            title="4. 單變因驗證",
+            title="4. 換個說法",
             input_text=step3.conclusion,
-            question=f"單變因實驗：如果只做「{m0.label}」（{m0.before_form} → {m0.after_form}），句意會如何變化？",
+            question=f"把「{m0.before_form}」換成「{m0.after_form}」，意思有什麼不同？",
             options=s4_opts,
             conclusion=f"{m0.before_sentence}  ⇒  {m0.after_sentence}",
-            explanation=m0.diff_note + " 點下方其他變因按鈕可繼續做最小對比實驗。",
+            explanation=m0.diff_note + " 點下面的按鈕，試試其他說法。",
         )
     else:
         step4 = LogicStep(
             step_no=4,
-            title="4. 單變因驗證",
+            title="4. 換個說法",
             input_text=step3.conclusion,
             question="把這句內化成聽說能力時，下一步最有效的是哪個動作？",
             options=(

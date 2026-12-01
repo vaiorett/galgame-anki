@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import math
 import shutil
 import subprocess
 import tempfile
@@ -44,50 +46,26 @@ def extract_video_audio_mp3(
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not video_path or not Path(video_path).exists():
         return None
+    if not all(map(math.isfinite, (start_sec, end_sec))) or end_sec <= start_sec:
+        return None
     ss = max(0.0, start_sec - pad_sec)
-    dur = max(0.4, min(18.0, (end_sec - start_sec) + pad_sec * 2))
-
-    def _run_extract(stream_idx: int | None) -> bytes | None:
-        cmd = [
-            ffmpeg,
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-ss",
-            f"{ss:.3f}",
-            "-i",
-            video_path,
-            "-t",
-            f"{dur:.3f}",
-            *(["-map", f"0:{stream_idx}"] if stream_idx is not None else []),
-            "-vn",
-            "-ac",
-            "1",
-            "-ar",
-            str(AUDIO_SAMPLE_RATE),
-            "-codec:a",
-            "libmp3lame",
-            "-b:a",
-            "64k",
-            "-f",
-            "mp3",
-            "pipe:1",
-        ]
-        try:
-            res = subprocess.run(cmd, capture_output=True, timeout=15, check=False)
-        except (OSError, subprocess.SubprocessError):
-            return None
-        if res.returncode == 0 and res.stdout:
-            return res.stdout
+    duration = end_sec + pad_sec - ss
+    stream = "0:a:0" if audio_stream_index is None else f"0:{audio_stream_index}"
+    cmd = [
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.3f}",
+        "-i", video_path, "-t", f"{duration:.3f}", "-map", stream,
+        "-vn", "-ac", "1", "-ar", str(AUDIO_SAMPLE_RATE),
+        "-codec:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "0",
+        "-write_xing", "0", "-f", "mp3", "pipe:1",
+    ]
+    try:
+        res = subprocess.run(cmd, capture_output=True, timeout=15, check=False)
+    except (OSError, subprocess.SubprocessError):
         return None
-
-    out = _run_extract(audio_stream_index)
-    if out is None and audio_stream_index is not None:
-        out = _run_extract(None)
-    if not out:
+    if res.returncode != 0 or not res.stdout:
         return None
-    fname = f"gal_mpv_{int(time.time() * 1000)}.mp3"
-    return out, fname
+    digest = hashlib.sha256(res.stdout).hexdigest()[:24]
+    return res.stdout, f"gal_mpv_{digest}.mp3"
 
 
 def extract_video_frame_webp(

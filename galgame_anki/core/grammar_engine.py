@@ -100,7 +100,7 @@ class SentenceGrammarAnalysis:
                 blocks.append(lesson.html())
 
         if self.chunks:
-            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">結構分塊</div>')
+            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">分段讀這句話</div>')
             chunk_rows: list[str] = []
             for ch in self.chunks:
                 gl = f" — {html.escape(ch.gloss)}" if ch.gloss else ""
@@ -123,7 +123,7 @@ class SentenceGrammarAnalysis:
                 )
 
         if self.grammar_hits:
-            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin:9px 0 6px 0;">命中句型</div>')
+            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin:9px 0 6px 0;">這句用到的說法</div>')
             for hit in self.grammar_hits:
                 blocks.append(
                     f'<div style="margin-bottom:7px; padding:7px 10px; border-left:3px solid {accent_color}; '
@@ -180,24 +180,24 @@ def explain_pos_friendly(pos_raw: str) -> str:
     tags: list[str] = []
 
     if "v1" in p or "一段" in p or "下一" in p or "上一" in p:
-        tags.append("一段動詞")
+        tags.append("一段動詞（如食べる去掉る，加た變成食べた）")
     elif "v5" in p or "五段" in p:
-        tags.append("五段動詞")
+        tags.append("五段動詞（換詞尾時會換音，如書く → 書かない）")
     elif "vs" in p or "サ変" in p:
-        tags.append("サ變動詞")
+        tags.append("する這一類（做 → 做了是する → した）")
     elif "vk" in p or "カ変" in p:
-        tags.append("カ變動詞")
-    elif p == "v" or "verb" in p or "動詞" in p:
+        tags.append("来る這一類（來 → 來了讀作くる → きた）")
+    elif p == "v" or p == "verb" or ("動詞" in p and "形容動詞" not in p):
         tags.append("動詞")
 
     if "vt" in p or "他" in pos_raw:
-        tags.append("他動詞")
+        tags.append("他動詞（如「開門」，說誰對什麼做了動作）")
     elif "vi" in p or "自" in pos_raw:
-        tags.append("自動詞")
+        tags.append("自動詞（如「門開了」，說發生了什麼）")
 
     if "adj-i" in p or "形容詞" in pos_raw:
         tags.append("い形容詞")
-    elif "adj-na" in p or "形容動詞" in pos_raw:
+    elif "adj-na" in p or "形容動詞" in pos_raw or "形状詞" in pos_raw:
         tags.append("な形容詞")
     elif "adv" in p or "副" in pos_raw:
         tags.append("副詞")
@@ -908,18 +908,18 @@ def _analyze_sentence_logic(
     # 生成 1 句精準的閱讀語序提示
     if top_premise is not None and top_topic is None:
         if top_premise.role_key == "concession":
-            hint = f"讓步結構：先看前半「{top_premise.text}」鋪設前提，核心結論在句尾「{main_pred.text}」。"
+            hint = f"先讀「{top_premise.text}」，再看「{main_pred.text}」。後半說的是事情最後怎樣，往往和前半讓人期待的情況不同。"
         elif top_premise.role_key == "condition":
             hint = f"條件結構：前半「{top_premise.text}」是條件，句尾「{main_pred.text}」是隨之發生的結果。"
         else:
             hint = f"因果結構：前半「{top_premise.text}」交代原因，句尾「{main_pred.text}」是結論。"
     elif top_topic is not None and embedded_indices:
-        hint = f"日語修飾在左、結論在右：先抓主幹「{top_topic.text} → {main_pred.text}」，再往左補上修飾內容。"
+        hint = f"先連起來讀「{top_topic.text} → {main_pred.text}」，看這句在說誰、說了什麼，再回頭看中間補充的細節。"
     elif skeleton_topic == "（省略主語）":
-        hint = f"日語口語常省略主語（你／我），直接抓句尾核心述語「{main_pred.text}」與前方修飾語即可。"
+        hint = f"這句沒有明說是誰。先看句尾「{main_pred.text}」說了什麼，再看前後對話，判斷說的是誰。"
     elif len(primary_chunks) <= 2:
         t_head = top_topic.text if top_topic else (top_subject.text if top_subject else "")
-        hint = f"簡潔主述句：「{t_head}」是談論對象，句尾「{main_pred.text}」直接給出結論。"
+        hint = f"這句在說「{t_head}」。讀到句尾「{main_pred.text}」，就知道說話的人想告訴你什麼。"
     else:
         t_head = top_topic.text if top_topic else (top_subject.text if top_subject else "")
         hint = f"日語結論在句尾：先抓主幹「{t_head} → {main_pred.text}」，中間都是動作的對象與修飾。"

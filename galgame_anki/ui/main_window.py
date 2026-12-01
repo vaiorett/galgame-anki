@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -73,6 +74,7 @@ from galgame_anki.core.tokenizer import (
     highlight_target_in_sentence,
 )
 from galgame_anki.core.voice_pack import VoicePackManager
+from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.word_associations import WordAssociationEngine, WordAssociationTree
 from galgame_anki.ui.blueprint_dialog import LearningBlueprintDialog
 from galgame_anki.ui.card_forge_dialog import CardForgeDialog, ForgedCardData
@@ -478,6 +480,10 @@ class MainWindow(QMainWindow):
         act_cond.triggered.connect(lambda: self.open_voice_pack_manager(initial_tab=1))
         self.more_menu.addAction(act_cond)
 
+        repair = self.more_menu.addAction("補齊這句的舊卡")
+        repair.setToolTip("在 mpv 重播原句，再點選原先收錄的詞，補上缺少的原聲和用法。")
+        repair.triggered.connect(self._repair_current_note)
+
         self.more_menu.addSeparator()
 
         # 系統
@@ -697,6 +703,7 @@ class MainWindow(QMainWindow):
             fast_speed=self.config.mpv_fast_speed,
             auto_pause_sub_end=self.config.mpv_auto_pause_sub_end,
         )
+        self.mpv_bridge.media_title_changed.connect(self._show_mpv_title)
         self.mpv_bridge.subtitle_received.connect(self._on_mpv_subtitle)
         self.mpv_bridge.connection_changed.connect(self._on_mpv_state_changed)
         self.mpv_bridge.start()
@@ -1104,6 +1111,10 @@ class MainWindow(QMainWindow):
         analysis = self.grammar_engine.analyze(tokenized)
         merged = self.store.merge_previous_into_record(cur.record_id, tokenized, grammar_analysis=analysis)
         if merged is None:
+            msg = "只能依播放順序合併同一部影片、同一音軌的字幕。"
+            self.statusBar().showMessage(msg, 4000)
+            if self.overlay.isVisible():
+                self.overlay.show_toast(msg)
             return
 
         self._refresh_history_list(select_record_id=merged.record_id)
@@ -1113,15 +1124,15 @@ class MainWindow(QMainWindow):
             self.overlay.show_toast("➕ 已合併上一句（時間軸原聲同步合併）")
         self.statusBar().showMessage("➕ 已將上一句與本句合併為完整台詞（製卡時將切出合併後完整原聲）", 4500)
 
+    def _show_mpv_title(self, title: str) -> None:
+        if not self._closing and title:
+            self.game_badge.setText(title[:24] + ("…" if len(title) > 24 else ""))
+            self.game_badge.setToolTip(title)
+
     def _on_mpv_subtitle(self, ev: MpvSubtitleEvent) -> None:
         if self._closing or self.ingestion.paused:
             return
-        if ev.media_title:
-            short = ev.media_title[:24] + ("…" if len(ev.media_title) > 24 else "")
-            self.game_badge.setText(f"🎬 {short}")
-            self.game_badge.setObjectName("PillOk")
-            self.game_badge.style().unpolish(self.game_badge)
-            self.game_badge.style().polish(self.game_badge)
+        self._show_mpv_title(ev.media_title)
         self._ingest_sentence(
             ev.text,
             source="mpv",
@@ -1152,13 +1163,12 @@ class MainWindow(QMainWindow):
             video_path=video_path,
             sub_start=sub_start,
             sub_end=sub_end,
+            audio_stream_index=mpv_event.audio_stream_index if mpv_event else None,
+            external_audio_path=mpv_event.external_audio_path if mpv_event else "",
             grammar_analysis=analysis,
         )
-        if mpv_event is not None:
-            rec.audio_stream_index = mpv_event.audio_stream_index
-            rec.external_audio_path = mpv_event.external_audio_path
-            if mpv_event.chinese_subtitle:
-                rec.pack_translation = mpv_event.chinese_subtitle
+        if mpv_event is not None and mpv_event.chinese_subtitle:
+            rec.pack_translation = mpv_event.chinese_subtitle
         # 1. 若已索引遊戲純淨人聲包，新台詞到達時即刻背景抽出 0% BGM 聲優原聲並推進劇情游標
         self._prefetch_voice_pack_in_background(rec)
 
@@ -1483,6 +1493,44 @@ class MainWindow(QMainWindow):
             self.overlay.show_toast("已複製提問詞，可貼給 Gemini / GPT")
 
     # === Refold 精煉製卡（精選核心釋義 + 聲優原聲 + 畫面 CG + 語境理解 + 離線語序句型） ===
+    def _repair_current_note(self) -> None:
+        record = self._current_record
+        token = self.lookup_panel._current_token or self._selected_token
+        if not record or record.source != "mpv" or not record.media_title or not token:
+            self.statusBar().showMessage("先在 mpv 重播舊卡那句台詞，再點選原先收錄的詞。", 6500)
+            return
+        target = token.lookup.lemma if token.lookup else token.lemma
+        sentence = highlight_target_in_sentence(record.raw_text, token.start, token.end)
+        deck, model, title = self.config.deck_name, self.config.note_type, record.media_title
+        particle = self.grammar_engine.get_particle_info(token.surface)
+
+        def repair() -> str:
+            old = self.anki.find_sentence_note(deck, model, target, sentence, title)
+            fields = old["fields"]
+            updates = {}
+            if not fields.get("WordUsage", {}).get("value", "").strip():
+                meaning = fields.get("DefinitionBilingual", {}).get("value", "")
+                updates["WordUsage"] = word_usage_html(token, meaning, particle)
+            if not fields.get("SentenceAudio", {}).get("value", "").strip():
+                clip = self._extract_audio_for_record(record)
+                if not clip:
+                    raise ValueError("這句的原聲還沒取得。請確認影片、音軌和字幕時間，再重播一次。")
+                data, filename = clip
+                stored = self.anki.store_media_bytes(filename, data)
+                updates["SentenceAudio"] = f"[sound:{stored}]"
+            if not updates:
+                return f"「{target}」的舊卡已經有原聲和用法。"
+            if "WordUsage" not in fields:
+                self.anki.ensure_note_type(model)
+            self.anki.invoke("updateNoteFields", note={"id": old["noteId"], "fields": updates})
+            return f"已補齊「{target}」的舊卡，複習進度已保留。"
+
+        self.statusBar().showMessage(f"正在尋找「{target}」的舊卡…")
+        worker = FunctionWorker(repair)
+        worker.signals.finished.connect(lambda message: self.statusBar().showMessage(message, 6500))
+        worker.signals.failed.connect(lambda message: self.statusBar().showMessage(message, 8500))
+        self._start_worker(worker)
+
     def _on_panel_mine(self, token: Token) -> None:
         if self._current_record is not None:
             self._mine_record_token(self._current_record, token)
@@ -1568,13 +1616,13 @@ class MainWindow(QMainWindow):
         need_assoc = particle is None and bool(lemma)
         known_snap = set(self.store.known_words)
         pack_id_snap = self._resolve_voice_pack_id(record) or ""
-        want_audio = self.config.capture_audio_on_mine
+        want_audio = self.config.mpv_audio_on_mine if record.source == "mpv" else self.config.capture_audio_on_mine
         want_shot = self.config.capture_screenshot_on_mine
 
         if should_open_forge:
             audio_clip = self._extract_audio_for_record(record)
             shot_clip = record.screenshot_clip
-            include_audio_default = want_audio and (audio_clip is not None)
+            include_audio_default = want_audio and (record.source == "mpv" or audio_clip is not None)
 
             assoc_html = ""
             assoc_preview = ""
@@ -1648,6 +1696,16 @@ class MainWindow(QMainWindow):
 
         target_final = forged.target_word or lemma
         grammar_html = analysis.to_compact_html(accent_color="#d9468f", muted_color="#7a7a8c", focus_word=target_final)
+        guide_token = token
+        if target_final != token.lemma:
+            selected_match = next((m for m in ([match] + match.alt_matches if match else [])
+                                   if m.lemma == target_final), None)
+            if selected_match is None:
+                selected_match = self.dictionary.lookup_exact_or_deinflect(target_final, lemma_hint=target_final)
+                if selected_match and selected_match.lemma != target_final:
+                    selected_match = None
+            guide_token = replace(token, lemma=target_final, lookup=selected_match, verb_type="", part_of_speech="")
+        usage_html = word_usage_html(guide_token, forged.definition_bilingual, particle if target_final == lemma else None)
         was_known_before = target_final in self.store.known_words
 
         def _do_mine() -> dict:
@@ -1657,6 +1715,11 @@ class MainWindow(QMainWindow):
             audio_clip_local = forged.audio_clip
             if forged.include_audio and audio_clip_local is None:
                 audio_clip_local = self._extract_audio_for_record(record)
+            if record.source == "mpv" and forged.include_audio and not audio_clip_local:
+                reason = ("缺少字幕起訖時間" if None in (record.sub_start, record.sub_end)
+                          else "FFmpeg 無法讀取影片檔或所選音軌")
+                raise ValueError(f"這句沒有寫入 Anki：{reason}。可重播這句後再收錄，"
+                                 "或按住 Shift 收錄並取消「附帶原聲」。")
             audio_bytes, audio_name = (audio_clip_local if audio_clip_local else (None, ""))
 
             screenshot_bytes, screenshot_name = (
@@ -1695,6 +1758,7 @@ class MainWindow(QMainWindow):
                 stage_mode=forged.stage_mode,
                 ai_grammar_notes=grammar_html,
                 related_words_html=related_html_local,
+                word_usage_html=usage_html,
                 audio_bytes=audio_bytes,
                 audio_filename=audio_name,
                 screenshot_bytes=screenshot_bytes,

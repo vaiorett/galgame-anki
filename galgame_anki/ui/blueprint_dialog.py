@@ -109,7 +109,7 @@ class LearningBlueprintDialog(QDialog):
 
         # 視圖 1：邏輯拆解工作台（整合原「知識地圖」＋「動詞變化比較」＋ 待拆解隊列 ＋ 4 步輕互動 ＋ 單變因實驗室）
         self.study_map = LogicWorkbench(self.progress_store, self.theme_name, grammar=self.grammar)
-        self.tabs.addTab(self.study_map, "邏輯拆解工作台")
+        self.tabs.addTab(self.study_map, "逐步讀懂台詞")
         self.study_map.pattern_requested.connect(self.select_pattern)
         self.study_map.reference_requested.connect(self.find_reference)
         self.study_map.audio_requested.connect(self.audio_preview_requested.emit)
@@ -132,7 +132,7 @@ class LearningBlueprintDialog(QDialog):
         layout.addWidget(self.tabs, 1)
 
         bottom = QHBoxLayout()
-        hint_lbl = QLabel("提示：本視窗為非模態工作台，可放在螢幕旁與覆蓋層同步使用（Ctrl+F 離線速查）。")
+        hint_lbl = QLabel("看影片時可以把這個視窗留在旁邊。按 Ctrl+F 查日語用法。")
         hint_lbl.setObjectName("MutedLabel")
         bottom.addWidget(hint_lbl)
         bottom.addStretch()
@@ -140,7 +140,14 @@ class LearningBlueprintDialog(QDialog):
         close_btn.setObjectName("PrimaryBtn")
         close_btn.clicked.connect(self.close)
         bottom.addWidget(close_btn)
+        beginner = QPushButton("日語從零開始")
+        beginner.clicked.connect(self._open_beginner_guide)
+        bottom.insertWidget(0, beginner)
         layout.addLayout(bottom)
+
+    def _open_beginner_guide(self) -> None:
+        self.tabs.setCurrentWidget(self.reference)
+        self.reference.open_topic("first-verb")
 
     def find_reference(self, query=None) -> None:
         self.tabs.setCurrentWidget(self.reference)

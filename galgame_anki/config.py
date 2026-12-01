@@ -69,6 +69,7 @@ class AppConfig:
     recent_games: list[dict[str, str]] = field(default_factory=list)
 
     # 媒體擷取與 Refold 精煉製卡（預設一鍵直寫 Anki＋右下角可撤銷；按住 Shift 點擊可先編輯）
+    mpv_audio_on_mine: bool = True
     capture_audio_on_mine: bool = True
     capture_screenshot_on_mine: bool = True
     quick_forge_before_mine: bool = False
