@@ -1791,7 +1791,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(msg, 5000)
         self.undo_toast.show_info(msg, duration_ms=4000)
 
-    def _mine_grammar_card(self, pattern: dict[str, Any], example_sentence: str) -> None:
+    def _mine_grammar_card(
+        self, pattern: dict[str, Any], example_sentence: str, translation: str = "",
+    ) -> None:
         """從「🗺️ 系統化學習藍圖」一鍵把 N5→N1 核心語法與真實例句收錄至 Anki。"""
         tokenized = self.tokenizer.tokenize(example_sentence, self.store.known_words)
         analysis = self.grammar_engine.analyze(tokenized)
@@ -1808,10 +1810,13 @@ class MainWindow(QMainWindow):
             self.anki.ensure_note_type(self.config.note_type)
             payload = AnkiCardPayload(
                 target_word=title,
-                target_reading=str(pattern["formula"]),
+                target_reading="",
+                pitch_accent="",
                 sentence=example_sentence,
                 sentence_furigana=tokenized.furigana_html,
+                sentence_translation=translation,
                 definition_bilingual=bi_def,
+                definition_monolingual="",
                 source_game=f"學習藍圖 · {pattern['level']}",
                 stage_mode=self.config.stage_mode,
                 ai_grammar_notes=grammar_html,

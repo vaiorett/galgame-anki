@@ -20,7 +20,7 @@ from galgame_anki.ui.theme import get_palette
 class FloatingUndoToast(QWidget):
     """螢幕右下角置頂浮動提示條：顯示「已收錄『xxx』｜↩ 撤銷」，6 秒後自動收起。"""
 
-    undo_requested = Signal(int, str)  # (note_id, lemma)
+    undo_requested = Signal("qint64", str)  # Anki 的筆記 ID 為毫秒時間戳。
 
     def __init__(self, theme_name: str = "starlight", parent: QWidget | None = None) -> None:
         super().__init__(

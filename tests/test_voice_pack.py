@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
@@ -251,7 +252,9 @@ class TestVoicePackEngine(unittest.TestCase):
 
             mgr = VoicePackManager(db_path=Path(tmp) / "vp_xp3.db")
             try:
-                summary = mgr.index_game_directory(game_dir)
+                with patch("galgame_anki.core.voice_pack.ensure_formats_dat") as download:
+                    summary = mgr.index_game_directory(game_dir)
+                download.assert_not_called()
                 self.assertEqual(summary.mode, "xp3_cx")
                 self.assertEqual(summary.line_count, 2)
                 self.assertEqual(summary.voiced_line_count, 1)

@@ -516,31 +516,9 @@ class VoicePackManager:
         formats_dat_path: Path | None,
         progress_cb: Callable[[str], None] | None,
     ) -> VoicePackSummary:
-        scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=formats_dat_path)
-        if scheme is None:
-            if progress_cb:
-                progress_cb("尚未在本機找到該遊戲的解密參數，嘗試檢查／下載 Formats.dat...")
-            dat_file = ensure_formats_dat(formats_dat_path, progress_cb=progress_cb)
-            scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=dat_file)
-
-        decryptor: CxDecryptor | None = CxDecryptor(scheme) if scheme is not None else None
-        scheme_json = ""
-        if scheme is not None:
-            scheme_json = json.dumps(
-                {
-                    "title": scheme.title,
-                    "mask": scheme.mask,
-                    "offset": scheme.offset,
-                    "prolog_order": scheme.prolog_order,
-                    "odd_branch_order": scheme.odd_branch_order,
-                    "even_branch_order": scheme.even_branch_order,
-                    "control_block": scheme.control_block,
-                },
-                ensure_ascii=False,
-            )
-
         assets: list[tuple[str, str, str, str, int, int, int, str]] = []
         script_metas: list[Xp3EntryMeta] = []
+        has_protected_audio = False
 
         for xp3 in xp3_files:
             if progress_cb:
@@ -552,6 +530,7 @@ class VoicePackManager:
             for m in entries:
                 suf = Path(m.internal_name).suffix.lower()
                 if suf in AUDIO_EXTS:
+                    has_protected_audio = has_protected_audio or bool(m.flags)
                     assets.append(
                         (
                             Path(m.internal_name).stem.lower(),
@@ -574,6 +553,29 @@ class VoicePackManager:
         # 優先讀取 .scn (PSB 完整劇情腳本)，若全遊戲無 .scn 再讀取 .ks
         scn_metas = sorted((m for m in script_metas if m.internal_name.lower().endswith(".scn")), key=lambda x: x.internal_name)
         chosen_metas = scn_metas if scn_metas else sorted(script_metas, key=lambda x: x.internal_name)
+
+        scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=formats_dat_path)
+        if scheme is None and (has_protected_audio or any(meta.flags for meta in chosen_metas)):
+            if progress_cb:
+                progress_cb("尚未在本機找到該遊戲的解密參數，嘗試檢查／下載 Formats.dat...")
+            dat_file = ensure_formats_dat(formats_dat_path, progress_cb=progress_cb)
+            scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=dat_file)
+
+        decryptor: CxDecryptor | None = CxDecryptor(scheme) if scheme is not None else None
+        scheme_json = ""
+        if scheme is not None:
+            scheme_json = json.dumps(
+                {
+                    "title": scheme.title,
+                    "mask": scheme.mask,
+                    "offset": scheme.offset,
+                    "prolog_order": scheme.prolog_order,
+                    "odd_branch_order": scheme.odd_branch_order,
+                    "even_branch_order": scheme.even_branch_order,
+                    "control_block": scheme.control_block,
+                },
+                ensure_ascii=False,
+            )
 
         lines: list[PsbDialogueEntry] = []
         seq_cursor = 0

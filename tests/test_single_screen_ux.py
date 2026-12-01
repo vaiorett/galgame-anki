@@ -115,6 +115,7 @@ class TestSingleScreenUX(unittest.TestCase):
             assert rec is not None
             tok = next((t for t in rec.tokenized.tokens if t.lemma == "募る"), rec.tokenized.tokens[0])
             deleted_ids: list[int] = []
+            note_id = 1_796_100_000_123
 
             def _fake_delete(ids: list[int]) -> None:
                 deleted_ids.extend(ids)
@@ -122,7 +123,7 @@ class TestSingleScreenUX(unittest.TestCase):
             with (
                 patch.object(win.anki, "ensure_deck", return_value=None),
                 patch.object(win.anki, "ensure_note_type", return_value=None),
-                patch.object(win.anki, "add_card", return_value=778899),
+                patch.object(win.anki, "add_card", return_value=note_id),
                 patch.object(win.anki, "delete_notes", side_effect=_fake_delete),
                 patch("galgame_anki.ui.main_window.CardForgeDialog") as mock_forge_cls,
             ):
@@ -148,7 +149,7 @@ class TestSingleScreenUX(unittest.TestCase):
                         break
                     time.sleep(0.02)
 
-                self.assertEqual(deleted_ids, [778899])
+                self.assertEqual(deleted_ids, [note_id])
                 self.assertEqual(win.store.today_mined_count, 0)
                 self.assertNotIn(tok.lemma, win.store.known_words)
 
@@ -166,6 +167,57 @@ class TestSingleScreenUX(unittest.TestCase):
             dlg._save_and_accept()
             self.assertTrue(cfg.auto_launch_anki)
             dlg.close()
+
+    def test_mine_grammar_from_blueprint(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"XDG_DATA_HOME": tmp}):
+            cfg = AppConfig(ws_enabled=False, clipboard_watch=False, auto_launch_anki=False)
+            win = MainWindow(config=cfg)
+            self.addCleanup(win.close)
+            dlg = win._ensure_blueprint_dialog()
+            self.assertTrue(dlg.select_pattern("n5_masu"))
+            with (
+                patch.object(win, "_start_worker", side_effect=lambda worker: worker.run()),
+                patch.object(win.anki, "ensure_deck"),
+                patch.object(win.anki, "ensure_note_type"),
+                patch.object(win.anki, "invoke", return_value=1_796_100_000_123) as rpc,
+                patch.object(win, "_on_mine_failed") as failure,
+            ):
+                dlg.mine_grammar_btn.click()
+                failure.assert_not_called()
+                action, = rpc.call_args.args
+                self.assertEqual(action, "addNote")
+                fields = rpc.call_args.kwargs["note"]["fields"]
+                self.assertEqual(fields["Sentence"], "明日、学園へ行きます。")
+                self.assertEqual(fields["SentenceTranslation"], "明天要去學園。")
+                self.assertNotIn("明天", fields["SentenceFurigana"])
+                self.assertIn("動詞ます形詞幹", fields["DefinitionBilingual"])
+                self.assertEqual(fields["TargetReading"], "")
+                self.assertEqual(win.store.today_mined_count, 1)
+
+                # 實際遇到的台詞可能含日文括號，必須完整保留。
+                dialogue = "私も行きます。（本当だよ）"
+                win._ingest_sentence(dialogue, source="manual")
+                dlg.refresh_progress()
+                self.assertTrue(dlg.select_pattern("n5_masu"))
+                dlg.mine_grammar_btn.click()
+                fields = rpc.call_args.kwargs["note"]["fields"]
+                self.assertEqual(fields["Sentence"], dialogue)
+                self.assertEqual(fields["SentenceTranslation"], "")
+                self.assertEqual(win.store.today_mined_count, 2)
+
+                self.assertTrue(dlg.select_pattern("n5_noda"))
+                dlg.mine_grammar_btn.click()
+                fields = rpc.call_args.kwargs["note"]["fields"]
+                self.assertEqual(fields["Sentence"], "答えを知るために歩いた場所が、やがて道となるのだ。")
+                self.assertEqual(fields["SentenceTranslation"], "")
+                self.assertEqual(win.store.today_mined_count, 3)
+
+                dlg.search_edit.setText("no-matching-pattern")
+                self.assertFalse(dlg.mine_grammar_btn.isEnabled())
+                self.assertFalse(dlg.mark_mastered_btn.isEnabled())
+                self.assertFalse(dlg.grammar_detail.toPlainText().strip())
+                dlg.mine_grammar_btn.click()
+                self.assertEqual(rpc.call_count, 3)
 
     def test_clean_definitions_compressed_tools_and_comprehensive_grammar_tree(self) -> None:
         """驗證去重無重複主釋義、零花俏廢話與 emoji、工具選單壓縮、以及 170+ 條 8 領域語法技能樹。"""

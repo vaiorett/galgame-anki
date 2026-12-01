@@ -35,7 +35,7 @@ from galgame_anki.ui.theme import apply_soft_bold_document, get_palette, soften_
 class LearningBlueprintDialog(QDialog):
     """非模態 3 視圖日語系統學習工作台（與主視窗／覆蓋層並排，絕不凍結主程式）。"""
 
-    mine_grammar_requested = Signal(dict, str)  # (pattern_dict, real_example_sentence)
+    mine_grammar_requested = Signal(dict, str, str)  # 句型、日文例句、對應譯文
     audio_preview_requested = Signal(str)       # sentence
     mine_sentence_requested = Signal(str, str)  # (sentence, lemma)
     queue_sentence_selected = Signal(str, str)  # (sentence, focus_surface)
@@ -349,6 +349,10 @@ class LearningBlueprintDialog(QDialog):
 
     def _on_grammar_selected(self, row: int) -> None:
         if row < 0:
+            self._selected_pattern = None
+            self.grammar_detail.clear()
+            self.mark_mastered_btn.setEnabled(False)
+            self.mine_grammar_btn.setEnabled(False)
             return
         item = self.grammar_list.item(row)
         if not item:
@@ -408,5 +412,10 @@ class LearningBlueprintDialog(QDialog):
         if not self._selected_pattern:
             return
         prog = self._progress_map.get(self._selected_pattern["id"], {})
-        example = str(prog.get("last_example") or self._selected_pattern["example"])
-        self.mine_grammar_requested.emit(self._selected_pattern, example)
+        example = prog.get("last_example")
+        translation = ""
+        if not example:
+            # 內建例句將中譯附於全形括號中。遊戲實句的括號屬於原文。
+            example, _, gloss = self._selected_pattern["example"].partition("（")
+            translation = gloss.removesuffix("）")
+        self.mine_grammar_requested.emit(self._selected_pattern, example, translation)
