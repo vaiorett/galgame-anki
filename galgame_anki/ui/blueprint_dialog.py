@@ -1,12 +1,12 @@
-"""系統化日語學習工作台（收斂為 3 個核心非模態視圖：邏輯拆解工作台 · N5→N1 系統圖譜 · 離線速查表）。"""
+"""台詞拆解、句型地圖、離線速查與日本官方教材導讀。"""
 
 from __future__ import annotations
 
 import html
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -126,6 +126,11 @@ class LearningBlueprintDialog(QDialog):
         self.reference.pattern_requested.connect(self.select_pattern)
         self.reference.lesson_requested.connect(self._open_concept)
 
+        self.official = JapaneseReference(self.grammar, self.theme_name, course_only=True)
+        self.tabs.addTab(self.official, "日本官方課程")
+        self.official.lesson_requested.connect(self._open_concept)
+        self.study_map.course_requested.connect(self._open_official)
+
         self.reference_shortcut = QShortcut(QKeySequence.StandardKey.Find, self)
         self.reference_shortcut.activated.connect(self.find_reference)
 
@@ -155,6 +160,10 @@ class LearningBlueprintDialog(QDialog):
             self.reference.search.setText(query)
         self.reference.search.setFocus()
         self.reference.search.selectAll()
+
+    def _open_official(self, key: str) -> None:
+        self.official.open_topic(key)
+        self.tabs.setCurrentWidget(self.official)
 
     def _open_concept(self, key: str) -> None:
         self.study_map.select(key)
@@ -272,6 +281,11 @@ class LearningBlueprintDialog(QDialog):
         self.mine_grammar_btn.setEnabled(False)
         self.mine_grammar_btn.clicked.connect(self._mine_selected_grammar)
         act_row.addWidget(self.mine_grammar_btn)
+        official_exam = QPushButton("JLPT 官方試題")
+        official_exam.setToolTip("連線開啟 N5 到 N1 的官方問題集與聽力")
+        official_exam.clicked.connect(lambda: QDesktopServices.openUrl(
+            QUrl("https://www.jlpt.jp/samples/sampleindex.html")))
+        act_row.addWidget(official_exam)
         act_row.addStretch()
         dl.addLayout(act_row)
 

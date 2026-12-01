@@ -36,6 +36,16 @@ from galgame_anki.ui.theme import RICHTEXT_WEIGHT_CSS, get_palette, soften_rich_
 from galgame_anki.ui.web_dictionary import show_web_dictionary
 
 
+# 從看台詞的疑問直接回到對應的教材單元。
+COURSE_FOR_CONCEPT = {
+    "roles": "tufs-08", "form": "tufs-11", "negative": "tufs-07",
+    "ability": "tufs-18", "connect": "tufs-13", "state": "tufs-12",
+    "completion": "elementary02-11", "prepare": "tufs-23", "condition": "tufs-21",
+    "stance": "tufs-19", "word": "tufs-03", "pair": "tufs-12", "compound": "starter-11",
+    "register": "tufs-24", "feelings": "pre-intermediate-14", "trend": "elementary01-03",
+}
+
+
 PATTERNS = {
     "ability": "n4_potential",
     "state": "n5_teiru",
@@ -53,6 +63,7 @@ class LogicWorkbench(QWidget):
 
     pattern_requested = Signal(str)
     reference_requested = Signal(str)
+    course_requested = Signal(str)
     audio_requested = Signal(str)            # sentence
     mine_sentence_requested = Signal(str, str)  # (sentence, lemma)
     queue_sentence_selected = Signal(str, str)  # (sentence, focus_surface)
@@ -711,6 +722,9 @@ class LogicWorkbench(QWidget):
             if matches:
                 parts.append('<p><a href="reference:search">在離線速查表查這個詞</a></p>')
             parts.append(f"<p>{sources}</p>")
+        if not self.review and key in COURSE_FOR_CONCEPT:
+            target = COURSE_FOR_CONCEPT[key]
+            parts.append(f'<p><a href="course:{target}">到日本官方課程看相關例句</a></p>')
         if matches and self._token and not self.review:
             parts.append('<p><a href="usage:word">看這個詞的變化與其他用法</a></p>')
         self.reader.setHtml("".join(parts))
@@ -733,7 +747,9 @@ class LogicWorkbench(QWidget):
         )
 
     def follow(self, link: QUrl) -> None:
-        if link.scheme() == "usage" and self._token:
+        if link.scheme() == "course":
+            self.course_requested.emit("course-" + link.path())
+        elif link.scheme() == "usage" and self._token:
             particle = self.grammar.get_particle_info(self._token.surface) if self.grammar else None
             self.reader.setHtml(word_usage_html(self._token, particle=particle) +
                                 '<p><a href="back:lesson">返回這句的說明</a></p>')

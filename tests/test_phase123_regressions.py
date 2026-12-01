@@ -275,7 +275,7 @@ class TestPhase123Regressions(unittest.TestCase):
             bp1 = win._blueprint_dialog
             self.assertIsNotNone(bp1)
             assert bp1 is not None
-            self.assertEqual(bp1.tabs.count(), 3)
+            self.assertEqual(bp1.tabs.count(), 4)
             self.assertFalse(bp1.isModal())
             self.assertEqual(bp1.study_map.queue_list.count(), 1)
             # 重開為同一個單例視窗

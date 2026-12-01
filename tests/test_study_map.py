@@ -100,7 +100,7 @@ class StudyMapTests(unittest.TestCase):
             db_path = Path(tmp) / "progress.db"
             store = LearningProgressStore(db_path)
             dialog = LearningBlueprintDialog(OfflineGrammarEngine(), store, 0, "lv2")
-            self.assertEqual(dialog.tabs.count(), 3)
+            self.assertEqual(dialog.tabs.count(), 4)
             self.assertFalse(dialog.isModal())
             study = dialog.study_map
             panel.study_link.requested.connect(study.show_focus)

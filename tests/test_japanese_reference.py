@@ -1,6 +1,8 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlsplit
 
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import QApplication
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import QApplication
 from galgame_anki.core.grammar_engine import OfflineGrammarEngine
 from galgame_anki.core.japanese_reference import ReferenceIndex, reference_topics
 from galgame_anki.core.learning_progress import LearningProgressStore
+from galgame_anki.ui.study_map import COURSE_FOR_CONCEPT
 from galgame_anki.ui.blueprint_dialog import LearningBlueprintDialog
 
 
@@ -70,6 +73,51 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(self.index.find("は")[0][0], "particle-は")
         self.assertTrue(self.index.find("被动"))
         self.assertTrue(self.index.find("动词"))
+
+    def test_official_courses_and_reading_practice(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = LearningProgressStore(Path(tmp) / "course.db")
+            self.addCleanup(store.close)
+            dlg = LearningBlueprintDialog(self.grammar, store, 0, "lv2")
+            self.addCleanup(dlg.close)
+            page = dlg.official
+            self.assertEqual(len(page.groups), 5)
+            for target in COURSE_FOR_CONCEPT.values():
+                self.assertIn("course-" + target, self.index.topics)
+            for volume in ("tufs", "starter", "elementary01", "elementary02", "pre-intermediate"):
+                count = 24 if volume == "tufs" else 18
+                for number in range(1, count + 1):
+                    key = f"course-{volume}-{number:02}"
+                    topic = self.index.topics[key]
+                    page.open_topic(key)
+                    self.assertEqual(page.results.count(), count)
+                    jp, reading, zh = topic.rows[0]
+                    doc = page.reader.toPlainText()
+                    for field in (jp, reading, zh, topic.rule):
+                        self.assertIn(field, doc)
+                    self.assertIn("官方教材", doc)
+                    self.assertTrue(all(urlsplit(target).hostname in
+                                        ("www.irodori.jpf.go.jp", "www.coelang.tufs.ac.jp")
+                                        for label, target in topic.sources))
+                    self.assertIn("study-" + topic.concept, page.index.topics)
+            dlg.study_map.follow(QUrl("course:tufs-11"))
+            self.assertIs(dlg.tabs.currentWidget(), page)
+            topic = page.index.topics["course-tufs-11"]
+            page.follow(QUrl("practice:current"))
+            self.assertNotIn(topic.rows[0][0], page.reader.toPlainText())
+            self.assertIn(topic.rows[0][2], page.reader.toPlainText())
+            page.follow(QUrl("answer:current"))
+            self.assertIn(topic.rows[0][1], page.reader.toPlainText())
+            with patch("galgame_anki.ui.japanese_reference.QDesktopServices.openUrl") as open_url:
+                url = QUrl(topic.sources[-1][1])
+                page.follow(url)
+                open_url.assert_called_once_with(url)
+            page.follow(QUrl("concept:form"))
+            self.assertIs(dlg.tabs.currentWidget(), dlg.study_map)
+            self.assertEqual(dlg.study_map.selected_key(), "form")
+            page.search.setText("面試")
+            self.assertGreater(page.results.count(), 0)
+            self.assertTrue(all("course-" in key for key, row in page.index.find("面試", course_only=True)))
 
     def test_search_from_dialog_and_navigate_relations(self):
         with tempfile.TemporaryDirectory() as tmp:
