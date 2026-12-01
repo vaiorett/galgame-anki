@@ -108,6 +108,12 @@ class StudyMapTests(unittest.TestCase):
             self.assertIs(dialog.tabs.currentWidget(), study)
             self.assertIn(sentence, study.reader.toPlainText())
             self.assertEqual(study.step, 0)
+            self.assertTrue(study.quiz_frame.isHidden())
+            self.assertIn("門開了就進來", study.reader.toPlainText())
+            self.assertNotIn("完整 4 步推導", study.reader.toPlainText())
+            study.recall.click()
+            self.assertIn("要是地球毀了", study.reader.toPlainText())
+            study.detail_btn.click()
             # 驗證 3 秒輕互動小選擇、一鍵全部展開與單變因實驗室
             self.assertTrue(study.quiz_frame.isVisibleTo(study) or study.quiz_frame.isVisible() or not study.quiz_frame.isHidden())
             study.quiz_buttons[0].click()

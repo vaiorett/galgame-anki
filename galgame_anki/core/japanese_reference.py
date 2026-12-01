@@ -148,8 +148,9 @@ def reference_topics(grammar):
     for item in json.loads(data.read_text(encoding="utf-8")):
         topics.append(Topic(**{**item, "rows": tuple(map(tuple, item["rows"]))}))
     for key, concept in CONCEPTS.items():
-        topics.append(Topic("study-" + key, "逐步拆解", concept.title, concept.rule, (
-            (concept.first, "", concept.contrast), (concept.second, "", ""),
+        topics.append(Topic("study-" + key, "逐步拆解", concept.title, concept.rule + " " + concept.contrast, (
+            (concept.first, concept.first_reading, concept.first_zh),
+            (concept.second, concept.second_reading, concept.second_zh),
             (concept.prompt, "", concept.solution)), "study-" + concept.parent if concept.parent else "", concept.branch))
     for key, (title, form, meaning) in FORMS.items():
         rows = []

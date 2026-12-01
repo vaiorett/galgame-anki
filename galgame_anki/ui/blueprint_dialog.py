@@ -394,10 +394,9 @@ class LearningBlueprintDialog(QDialog):
         self.grammar_detail.setHtml(
             f'<h3 style="color:{p.accent_pink}; margin:0 0 4px 0;">[{html.escape(pat["level"])}] {html.escape(pat["name"])}</h3>'
             f'<div style="font-size:12px; color:{p.text_muted}; margin-bottom:10px;">{html.escape(pat["category"])}</div>'
-            f'<div style="padding:8px 12px; background:{p.bg_input}; border-radius:8px; margin-bottom:8px;">'
-            f'<b>接續：</b>{html.escape(pat["formula"])}</div>'
-            f'<div style="line-height:1.7; margin-bottom:8px;"><b>用法：</b>{html.escape(pat["meaning"])}</div>'
-            f'<div style="line-height:1.7;"><b>例句：</b>{html.escape(pat["example"])}</div>'
+            f'<p><big>{html.escape(pat["example"])}</big></p>'
+            f'<p>{html.escape(pat["meaning"])}</p>'
+            f'<p><b>前面怎麼接</b><br>{html.escape(pat["formula"])}</p>'
             f"{seen_html}"
         )
 

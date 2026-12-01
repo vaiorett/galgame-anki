@@ -157,6 +157,10 @@ class LogicWorkbench(QWidget):
 
         top_bar = QHBoxLayout()
         top_bar.setSpacing(6)
+        self.detail_btn = QPushButton("詳細拆解")
+        self.detail_btn.setCheckable(True)
+        self.detail_btn.toggled.connect(self._switch_detail)
+        top_bar.addWidget(self.detail_btn)
         self.expand_all_btn = QPushButton("全部展開")
         self.expand_all_btn.setCheckable(True)
         self.expand_all_btn.setToolTip("一次看完四步，也可以逐題練習")
@@ -241,7 +245,7 @@ class LogicWorkbench(QWidget):
         self.reader.document().setDefaultStyleSheet(
             f"{RICHTEXT_WEIGHT_CSS} a {{ color: {p.pill_info_fg}; }} h2, h3 {{ color: {p.accent_lilac}; }}"
         )
-        self.reader.document().setDocumentMargin(10)
+        self.reader.document().setDocumentMargin(18)
         self.reader.setOpenLinks(False)
         self.reader.anchorClicked.connect(self.follow)
         right_layout.addWidget(self.reader, 1)
@@ -288,6 +292,8 @@ class LogicWorkbench(QWidget):
         if not hasattr(self.store, "list_study_queue"):
             return
         items = self.store.list_study_queue(include_done=False, limit=40)
+        self.queue_title_label.setVisible(bool(items))
+        self.queue_list.setVisible(bool(items))
         self.queue_title_label.setText(f"待拆解難句 ({len(items)})")
         if not items:
             ph = QListWidgetItem("Shift+點「拆解」可先暫存難句")
@@ -400,8 +406,13 @@ class LogicWorkbench(QWidget):
         self._active_mutation = None
         self.render()
 
+    def _switch_detail(self, detailed: bool) -> None:
+        self.revealed = False
+        self.detail_btn.setText("回到白話解說" if detailed else "詳細拆解")
+        self.render()
+
     def _on_expand_toggled(self, checked: bool) -> None:
-        self.expand_all_btn.setText("切回 3 秒輕互動" if checked else "全部展開")
+        self.expand_all_btn.setText("逐步練習" if checked else "全部展開")
         self.render()
 
     def toggle_answer(self) -> None:
@@ -580,19 +591,26 @@ class LogicWorkbench(QWidget):
         self.walk = live or EXAMPLES[key]
         count = len(self.walk.steps)
         summary = self.step == count
-        expand_all = self.expand_all_btn.isChecked()
+        detailed = self.detail_btn.isChecked()
+        self.detail_btn.setVisible(not self.review)
+        self.expand_all_btn.setVisible(detailed and not self.review)
+        expand_all = detailed and self.expand_all_btn.isChecked()
 
-        self.previous_step.setVisible(not self.review and not expand_all)
+        self.previous_step.setVisible(detailed and not self.review and not expand_all)
         self.previous_step.setEnabled(self.step > 0)
-        self.step_label.setVisible(not self.review and not expand_all)
+        self.step_label.setVisible(detailed and not self.review and not expand_all)
         self.step_label.setText("綜合練習" if summary else f"第 {self.step + 1} 步，共 {count} 步")
-        self.next_step.setVisible(not self.review and not summary and not expand_all)
+        self.next_step.setVisible(detailed and not self.review and not summary and not expand_all)
         if not summary:
             self.next_step.setText("比較與練習" if self.step == count - 1 else "用這個結果，走下一步")
-        self.recall.setVisible(self.review or summary)
+        self.recall.setVisible(self.review or not detailed or summary)
 
-        self._update_quiz_widget(pipeline)
-        self._update_mutation_widget(pipeline)
+        if detailed:
+            self._update_quiz_widget(pipeline)
+            self._update_mutation_widget(pipeline)
+        else:
+            self.quiz_frame.hide()
+            self.mutation_frame.hide()
 
         p = self._palette
         if self.review and examples:
@@ -604,6 +622,20 @@ class LogicWorkbench(QWidget):
             ]
             if self.revealed:
                 parts.append(f'<p><a name="answer"></a>{escape(row["excerpt"])}</p>')
+        elif not detailed:
+            parts = [f"<h2>{escape(item.title)}</h2>"]
+            if matches:
+                evidence = self.focus.evidence if key == self.focus.key else self.focus.vocabulary
+                parts.extend([f"<h3>你正在讀的台詞</h3><p>{escape(self.sentence)}</p>",
+                              f"<p>{escape(evidence)}</p>"])
+            parts.append("<h3>讀兩句，比一比</h3>")
+            for jp, reading, zh in ((item.first, item.first_reading, item.first_zh),
+                                    (item.second, item.second_reading, item.second_zh)):
+                parts.append(f"<p><big><b>{escape(jp)}</b></big><br>"
+                             f"<span style='color:{p.text_secondary}'>{escape(reading)}</span><br>{escape(zh)}</p>")
+            parts.append(f"<p>{escape(item.contrast)}</p><h3>換你試試</h3><p>{escape(item.prompt)}</p>")
+            if self.revealed:
+                parts.append(f'<p><a name="answer"></a>{escape(item.solution)}</p>')
         elif expand_all:
             parts = [f"<h2>{escape(item.title)} · 完整 4 步推導</h2>"]
             if matches:

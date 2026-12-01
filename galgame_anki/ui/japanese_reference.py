@@ -2,7 +2,7 @@
 from html import escape
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
                                QPushButton, QSplitter, QTextBrowser, QVBoxLayout, QWidget)
 
 from galgame_anki.core.japanese_reference import get_reference_index
@@ -16,83 +16,88 @@ class JapaneseReference(QWidget):
     def __init__(self, grammar, theme_name):
         super().__init__()
         self.index = get_reference_index(grammar)
-        self.group = None
+        self.groups = tuple(dict.fromkeys(t.group for t in self.index.topics.values()))
         layout = QVBoxLayout(self)
         bar = QHBoxLayout()
-        self.browse = QPushButton("全部分類")
+        self.browse = QPushButton("回到入門")
         self.browse.clicked.connect(self.home)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
-        self.search.setPlaceholderText("搜尋中文、日文、假名或羅馬音（例如 4月、三個人、はつか、shi、被動、上手）")
+        self.search.setPlaceholderText("搜尋全部教材，例如「五段」、「4月」或「shi」")
         self.search.setAccessibleName("搜尋全部日語要點")
         bar.addWidget(self.browse)
         bar.addWidget(self.search, 1)
         layout.addLayout(bar)
+        self.split = QSplitter(Qt.Orientation.Horizontal)
+        layout.addWidget(self.split, 1)
+        sidebar = QWidget()
+        nav = QVBoxLayout(sidebar)
+        nav.setContentsMargins(0, 0, 4, 0)
+        self.categories = QComboBox()
+        self.categories.setAccessibleName("選擇教材分類")
+        self.categories.addItems(self.groups)
+        self.categories.activated.connect(self._browse_category)
+        nav.addWidget(self.categories)
         self.count = QLabel()
-        layout.addWidget(self.count)
-        split = QSplitter(Qt.Orientation.Horizontal)
-        layout.addWidget(split)
+        nav.addWidget(self.count)
         self.results = QListWidget()
-        self.results.setAccessibleName("分類與搜尋結果")
+        self.results.setAccessibleName("主題")
+        self.results.setWordWrap(True)
+        self.results.setSpacing(3)
+        self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        nav.addWidget(self.results)
         self.reader = QTextBrowser()
-        palette = get_palette(theme_name)
+        palette = self.colors = get_palette(theme_name)
         self.reader.document().setDefaultStyleSheet(
             f"{RICHTEXT_WEIGHT_CSS} a {{ color: {palette.pill_info_fg}; }} h2 {{ color: {palette.accent_lilac}; }}"
         )
         self.reader.setOpenLinks(False)
-        self.reader.document().setDocumentMargin(12)
-        split.addWidget(self.results)
-        split.addWidget(self.reader)
-        split.setSizes([235, 550])
-        split.setStretchFactor(1, 1)
+        self.reader.document().setDocumentMargin(18)
+        self.split.addWidget(sidebar)
+        self.split.addWidget(self.reader)
+        self.split.setChildrenCollapsible(False)
+        self.split.setSizes([210, 580])
+        self.split.setStretchFactor(1, 1)
         self.results.currentItemChanged.connect(self.display)
         self.search.textChanged.connect(self.refresh)
         self.reader.anchorClicked.connect(self.follow)
         self.home()
 
     def home(self):
-        self.group = None
-        self.search.clear()
-        self.refresh()
+        self.categories.setCurrentText("日語從零開始")
+        self._browse_category()
+
+    def _browse_category(self):
+        if self.search.text():
+            self.search.clear()
+        else:
+            self.refresh()
 
     def refresh(self):
         query = self.search.text().strip()
         self.results.clear()
         self.reader.clear()
-        if not query and self.group is None:
-            groups = dict.fromkeys(t.group for t in self.index.topics.values())
-            for group in groups:
-                item = QListWidgetItem(group, self.results)
-                item.setData(Qt.ItemDataRole.UserRole, ("group", group, None))
-            self.count.setText(f"{len(groups)} 個分類 · {len(self.index.topics)} 個主題")
-        else:
-            matches = [(key, row) for key, row in self.index.find(query)
-                       if query or self.index.topics[key].group == self.group]
-            for key, row in matches:
-                topic = self.index.topics[key]
-                item = QListWidgetItem(topic.title, self.results)
-                item.setData(Qt.ItemDataRole.UserRole, ("topic", key, row))
-                item.setToolTip(topic.group)
-            self.count.setText(f"搜尋結果 · {len(matches)} 個主題" if query else f"{self.group} · {len(matches)} 個主題")
-            if not matches:
-                self.reader.setPlainText("沒有找到相符項目。可改用較短的詞、假名或中文意思，也可點「全部分類」瀏覽。")
+        matches = self.index.find(query) if query else (
+            (t.key, None) for t in self.index.topics.values() if t.group == self.categories.currentText()
+        )
+        for key, row in matches:
+            topic = self.index.topics[key]
+            item = QListWidgetItem(topic.title, self.results)
+            item.setData(Qt.ItemDataRole.UserRole, (key, row))
+            item.setToolTip(topic.group)
+        total = self.results.count()
+        self.count.setText(f"全部分類的搜尋結果 · {total}" if query else f"{total} 個主題")
+        if not total:
+            self.reader.setPlainText("沒有找到相符項目。可以試試較短的詞、假名或中文意思。")
         if self.results.count():
             self.results.setCurrentRow(0)
 
     def display(self, current):
         if not current:
             return
-        kind, key, row = current.data(Qt.ItemDataRole.UserRole)
-        if kind == "group":
-            parts = [f"<h2>{escape(key)}</h2>"]
-            for t in self.index.topics.values():
-                if t.group == key:
-                    parts.append(f'<p><a href="topic:{escape(t.key)}">{escape(t.title)}</a></p>')
-            self.reader.setHtml("".join(parts))
-            return
+        key, row = current.data(Qt.ItemDataRole.UserRole)
         t = self.index.topics[key]
-        parts = [f'<p><a href="group:current">{escape(t.group)}</a></p><h2>{escape(t.title)}</h2>',
-                 f"<p>{escape(t.rule)}</p>"]
+        parts = [f"<small>{escape(t.group)}</small><h2>{escape(t.title)}</h2>"]
         date = self.index.date_parts(self.search.text())
         if date:
             month, day = date
@@ -101,47 +106,54 @@ class JapaneseReference(QWidget):
             parts.append(f"<p><b>{month_text}{day_text}</b>　{month_kana}　{day_kana}</p>")
         if row is not None:
             parts.append("<p><b>命中條目</b>　" + "　".join(escape(f) for f in t.rows[row] if f) + "</p>")
+        parts.append(f"<p>{escape(t.rule)}</p>")
+        compact = t.group in {"日曆與時間", "數字與數量"} or key in {"kana", "voicing", "kana-combinations"}
+        colors = self.colors
+        if compact:
+            headings = ("寫法", "讀法", "意思")
+            parts.append('<table width="100%" cellspacing="0" cellpadding="6"><tr>' + "".join(
+                f'<td bgcolor="{colors.bg_input}"><b>{label}</b></td>' for label in headings) + "</tr>")
+            for i, fields in enumerate(t.rows):
+                background = colors.pill_info_bg if i == row else (colors.bg_card if i % 2 else colors.bg_surface)
+                parts.append("<tr>" + "".join(
+                    f'<td bgcolor="{background}">{escape(field)}</td>' for field in fields) + "</tr>")
+            parts.append("</table>")
+        else:
+            for first, second, third in t.rows:
+                parts.append(f"<p><big><b>{escape(first)}</b></big>")
+                if second:
+                    parts.append(f"<br><span style='color:{colors.text_secondary}'>{escape(second)}</span>")
+                if third and third != t.rule:
+                    parts.append(f"<br>{escape(third)}")
+                parts.append("</p>")
         if t.before:
             prev = self.index.topics[t.before]
-            parts.append(f'<p>先掌握　<a href="topic:{escape(prev.key)}">{escape(prev.title)}</a></p>')
+            parts.append(f'<p>想先補基礎？　<a href="topic:{escape(prev.key)}">{escape(prev.title)}</a></p>')
         if key.startswith(("study-", "pattern-")):
             label = "逐步看懂這個用法" if key.startswith("study-") else "開啟句型練習"
             parts.append(f'<p><a href="lesson:current">{label}</a></p>')
-        parts.append('<table cellpadding="5">')
-        for first, second, third in t.rows:
-            parts.append(f"<tr><td><b>{escape(first)}</b></td><td>{escape(second)}</td><td>{escape(third)}</td></tr>")
-        parts.append("</table>")
         related = [p for p in self.index.topics.values() if p.before == key]
         if related:
-            parts.append("<h3>接著可以查</h3>" + "　".join(f'<a href="topic:{escape(p.key)}">{escape(p.title)}</a>' for p in related))
+            parts.append("<h3>接著可以查</h3>" + "<br>".join(f'<a href="topic:{escape(p.key)}">{escape(p.title)}</a>' for p in related))
         self.reader.setHtml("".join(parts))
 
     def follow(self, url):
         if url.scheme() == "topic":
             self.open_topic(url.path())
         elif self.results.currentItem():
-            kind, key, _ = self.results.currentItem().data(Qt.ItemDataRole.UserRole)
-            if url.scheme() == "group":
-                if kind == "topic" and key in self.index.topics:
-                    self.group = self.index.topics[key].group
-                elif kind == "group":
-                    self.group = key
-                else:
-                    return
-                self.search.clear()
-                self.refresh()
-            elif kind == "topic" and key.startswith("study-"):
-                self.lesson_requested.emit(key.removeprefix("study-"))
-            elif kind == "topic" and key.startswith("pattern-"):
-                self.pattern_requested.emit(key.removeprefix("pattern-"))
+            key, _ = self.results.currentItem().data(Qt.ItemDataRole.UserRole)
+            if url.scheme() == "lesson":
+                if key.startswith("study-"):
+                    self.lesson_requested.emit(key.removeprefix("study-"))
+                elif key.startswith("pattern-"):
+                    self.pattern_requested.emit(key.removeprefix("pattern-"))
 
     def open_topic(self, key):
         if key not in self.index.topics:
             return
-        self.group = self.index.topics[key].group
-        self.search.clear()
-        self.refresh()
+        self.categories.setCurrentText(self.index.topics[key].group)
+        self._browse_category()
         for i in range(self.results.count()):
-            if self.results.item(i).data(Qt.ItemDataRole.UserRole)[1] == key:
+            if self.results.item(i).data(Qt.ItemDataRole.UserRole)[0] == key:
                 self.results.setCurrentRow(i)
                 break
