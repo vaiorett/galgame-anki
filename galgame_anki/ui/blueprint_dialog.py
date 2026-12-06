@@ -39,6 +39,7 @@ class LearningBlueprintDialog(QDialog):
     audio_preview_requested = Signal(str)       # sentence
     mine_sentence_requested = Signal(str, str)  # (sentence, lemma)
     queue_sentence_selected = Signal(str, str)  # (sentence, focus_surface)
+    concept_progress_changed = Signal()
 
     def __init__(
         self,
@@ -50,8 +51,8 @@ class LearningBlueprintDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("語法與詞彙地圖")
-        self.resize(880, 620)
+        self.setWindowTitle("Amber.L 日語系統微課與地圖")
+        self.resize(960, 660)
         self.setModal(False)
 
         self.grammar = grammar
@@ -77,6 +78,7 @@ class LearningBlueprintDialog(QDialog):
         if stage_mode is not None:
             self.stage_mode = stage_mode
         self.study_map.refresh_queue()
+        self.study_map.refresh_roadmap_progress()
         self._refresh_overview()
         cur_row = self.grammar_list.currentRow()
         self._refresh_grammar_list()
@@ -107,14 +109,15 @@ class LearningBlueprintDialog(QDialog):
 
         self.tabs = QTabWidget()
 
-        # 視圖 1：邏輯拆解工作台（整合原「知識地圖」＋「動詞變化比較」＋ 待拆解隊列 ＋ 4 步輕互動 ＋ 單變因實驗室）
+        # 視圖 1：Amber.L 六階系統微課工作台（6 階 26 關闖關 ＋ 待拆解隊列 ＋ 預設展開 3 秒互動測驗與單變因實驗室）
         self.study_map = LogicWorkbench(self.progress_store, self.theme_name, grammar=self.grammar)
-        self.tabs.addTab(self.study_map, "逐步讀懂台詞")
+        self.tabs.addTab(self.study_map, "Amber.L 系統微課")
         self.study_map.pattern_requested.connect(self.select_pattern)
         self.study_map.reference_requested.connect(self.find_reference)
         self.study_map.audio_requested.connect(self.audio_preview_requested.emit)
         self.study_map.mine_sentence_requested.connect(self.mine_sentence_requested.emit)
         self.study_map.queue_sentence_selected.connect(self.queue_sentence_selected.emit)
+        self.study_map.progress_updated.connect(self.concept_progress_changed.emit)
 
         # 視圖 2：N5→N1 系統圖譜（整合原「句型索引」＋ 頂部精簡進度總覽列）
         self.grammar_tab = self._build_grammar_tab()

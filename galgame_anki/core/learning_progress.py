@@ -114,6 +114,13 @@ class LearningProgressStore:
                     created_at REAL NOT NULL DEFAULT 0,
                     UNIQUE(sentence, focus_surface)
                 );
+                CREATE TABLE IF NOT EXISTS concept_progress (
+                    concept_key TEXT PRIMARY KEY,
+                    status TEXT NOT NULL DEFAULT 'completed',
+                    quiz_attempts INTEGER NOT NULL DEFAULT 0,
+                    quiz_correct INTEGER NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL DEFAULT 0
+                );
                 """
             )
             self._conn.commit()
@@ -252,4 +259,76 @@ class LearningProgressStore:
                 "SELECT value FROM study_stats WHERE key = 'sentences_read'"
             ).fetchone()
             return int(row["value"]) if row else 0
+
+    def mark_concept_completed(self, concept_key: str, completed: bool = True) -> None:
+        """記錄 Amber 六階系統微課的過關狀態（支援通關打勾與取消）。"""
+        key = (concept_key or "").strip()
+        if not key:
+            return
+        now = time.time()
+        with self._lock:
+            if self._closed:
+                return
+            status = "completed" if completed else "in_progress"
+            self._conn.execute(
+                """
+                INSERT INTO concept_progress (concept_key, status, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(concept_key) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+                """,
+                (key, status, now),
+            )
+            self._conn.commit()
+
+    def mark_stage_completed(self, concept_keys: list[str] | tuple[str, ...]) -> None:
+        """批次標記整個階段已完成（例如已有五十音基礎者一鍵跳過 Stage 0）。"""
+        now = time.time()
+        with self._lock:
+            if self._closed:
+                return
+            for raw_k in concept_keys:
+                key = (raw_k or "").strip()
+                if not key:
+                    continue
+                self._conn.execute(
+                    """
+                    INSERT INTO concept_progress (concept_key, status, updated_at)
+                    VALUES (?, 'completed', ?)
+                    ON CONFLICT(concept_key) DO UPDATE SET status = 'completed', updated_at = excluded.updated_at
+                    """,
+                    (key, now),
+                )
+            self._conn.commit()
+
+    def get_completed_concepts(self) -> set[str]:
+        with self._lock:
+            if self._closed:
+                return set()
+            rows = self._conn.execute(
+                "SELECT concept_key FROM concept_progress WHERE status = 'completed'"
+            ).fetchall()
+            return {str(r["concept_key"]) for r in rows}
+
+    def record_warmup_attempt(self, concept_key: str, correct: bool) -> None:
+        """記錄首頁 3 秒語感熱身的答題次數與答對次數。"""
+        key = (concept_key or "").strip()
+        if not key:
+            return
+        now = time.time()
+        inc_ok = 1 if correct else 0
+        with self._lock:
+            if self._closed:
+                return
+            self._conn.execute(
+                """
+                INSERT INTO concept_progress (concept_key, status, quiz_attempts, quiz_correct, updated_at)
+                VALUES (?, 'in_progress', 1, ?, ?)
+                ON CONFLICT(concept_key) DO UPDATE SET
+                    quiz_attempts = quiz_attempts + 1,
+                    quiz_correct = quiz_correct + ?,
+                    updated_at = excluded.updated_at
+                """,
+                (key, inc_ok, now, inc_ok),
+            )
+            self._conn.commit()
 

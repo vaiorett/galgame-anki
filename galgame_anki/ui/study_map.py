@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QListWidget,
     QListWidgetItem,
+    QProgressBar,
     QPushButton,
     QSplitter,
     QTextBrowser,
@@ -25,7 +26,13 @@ from PySide6.QtWidgets import (
 
 from galgame_anki.core.grammar_engine import split_modifier_and_head
 from galgame_anki.core.word_usage import word_usage_html
-from galgame_anki.core.study_map import CONCEPTS
+from galgame_anki.core.study_map import (
+    AMBER_STAGES,
+    CONCEPTS,
+    get_amber_roadmap_summary,
+    next_concept_after,
+    stage_for_concept,
+)
 from galgame_anki.core.study_steps import (
     EXAMPLES,
     REQUIRES,
@@ -37,10 +44,12 @@ from galgame_anki.ui.theme import RICHTEXT_WEIGHT_CSS, get_palette, soften_rich_
 from galgame_anki.ui.web_dictionary import show_web_dictionary
 
 
-# 從看台詞的疑問直接回到對應的日本官方教材單元（完整覆蓋 Amber.L 22 個系統概念）。
+# 從看台詞的疑問直接回到對應的日本官方教材單元（完整覆蓋 Amber.L 6 階 26 個系統概念）。
 COURSE_FOR_CONCEPT = {
+    "kana_rows": "tufs-01", "kana_voicing": "starter-01", "pitch_accent": "starter-02",
     "skeleton_mod": "tufs-03", "roles": "tufs-08", "particle_wa_ga": "tufs-01",
-    "particle_space": "tufs-08", "form": "tufs-11", "negative": "tufs-07",
+    "particle_space": "tufs-08", "adj_modifier": "tufs-03",
+    "form": "tufs-11", "negative": "tufs-07",
     "ability": "tufs-18", "connect": "tufs-13", "state": "tufs-12",
     "perspective_dir": "tufs-14", "giving_receiving": "tufs-20",
     "completion": "elementary02-11", "prepare": "tufs-23", "condition": "tufs-21",
@@ -71,6 +80,7 @@ class LogicWorkbench(QWidget):
     audio_requested = Signal(str)            # sentence
     mine_sentence_requested = Signal(str, str)  # (sentence, lemma)
     queue_sentence_selected = Signal(str, str)  # (sentence, focus_surface)
+    progress_updated = Signal()
 
     def __init__(self, store, theme_name: str = "sakura", grammar=None) -> None:
         super().__init__()
@@ -89,6 +99,7 @@ class LogicWorkbench(QWidget):
         self._active_mutation: MutationVariant | None = None
         self._quiz_answered: dict[int, int] = {}  # step_index -> chosen option idx
         self._active_queue_id: int | None = None
+        self._shadow_masked: bool = False
 
         self.step = 0
         self.walk = EXAMPLES["roles"]
@@ -99,7 +110,8 @@ class LogicWorkbench(QWidget):
 
         self._build_ui()
         self.refresh_queue()
-        self.select("roles")
+        self.refresh_roadmap_progress()
+        self.focus_next_recommended()
 
     def _build_ui(self) -> None:
         p = self._palette
@@ -138,29 +150,37 @@ class LogicWorkbench(QWidget):
         self.queue_list.itemClicked.connect(self._on_queue_item_clicked)
         left_layout.addWidget(self.queue_list)
 
-        tree_lbl = QLabel("日語系統邏輯地圖（Amber.L 五大軸）")
-        tree_lbl.setStyleSheet(f"font-weight: 500; font-size: 12px; color: {p.text_muted}; margin-top: 2px;")
-        left_layout.addWidget(tree_lbl)
+        self.roadmap_progress_label = QLabel("Amber.L 六階闖關路線")
+        self.roadmap_progress_label.setStyleSheet(
+            f"font-weight: 500; font-size: 12px; color: {p.accent_pink}; margin-top: 2px;"
+        )
+        left_layout.addWidget(self.roadmap_progress_label)
+
+        self.roadmap_progress_bar = QProgressBar()
+        self.roadmap_progress_bar.setRange(0, 100)
+        self.roadmap_progress_bar.setMaximumHeight(7)
+        self.roadmap_progress_bar.setTextVisible(False)
+        left_layout.addWidget(self.roadmap_progress_bar)
 
         self.tree = QTreeWidget()
         self.tree.setHeaderHidden(True)
         self.tree.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.tree.setAccessibleName("語法與詞彙的先備關係")
         self.tree.setIndentation(13)
-        self.tree.setMinimumWidth(160)
+        self.tree.setMinimumWidth(195)
         left_layout.addWidget(self.tree, 1)
 
         self.nodes: dict[str, QTreeWidgetItem] = {}
-        branches: dict[str, QTreeWidgetItem] = {}
-        for key, item in CONCEPTS.items():
-            if item.branch not in branches:
-                branch = QTreeWidgetItem(self.tree, [item.branch])
-                branch.setFlags(branch.flags() & ~Qt.ItemFlag.ItemIsSelectable)
-                branches[item.branch] = branch
-            parent = self.nodes[item.parent] if item.parent else branches[item.branch]
-            node = QTreeWidgetItem(parent, [item.title])
-            node.setData(0, Qt.ItemDataRole.UserRole, key)
-            self.nodes[key] = node
+        self.stage_branches: dict[str, QTreeWidgetItem] = {}
+        for st in AMBER_STAGES:
+            branch = QTreeWidgetItem(self.tree, [f"Stage {st.order} · {st.short_title}"])
+            branch.setFlags(branch.flags() & ~Qt.ItemFlag.ItemIsSelectable)
+            self.stage_branches[st.stage_id] = branch
+            for key in st.concept_keys:
+                item = CONCEPTS[key]
+                node = QTreeWidgetItem(branch, [f"○  {item.title}"])
+                node.setData(0, Qt.ItemDataRole.UserRole, key)
+                self.nodes[key] = node
         self.tree.expandAll()
         split.addWidget(left_panel)
 
@@ -198,6 +218,25 @@ class LogicWorkbench(QWidget):
         top_bar.addWidget(self.web_dict_btn)
         top_bar.addStretch()
         right_layout.addLayout(top_bar)
+
+        # 3 步微課引導條（讓初學者一眼知道本堂課只要 3 步就通關）
+        self.guide_strip = QFrame()
+        self.guide_strip.setObjectName("CardPanel")
+        gsl = QHBoxLayout(self.guide_strip)
+        gsl.setContentsMargins(10, 5, 10, 5)
+        gsl.setSpacing(6)
+        self.guide_step_label = QLabel("① 心法與兩句對比  →  ② 3 秒直覺測 & 單變因實驗  →  ③ 跟讀說出口並過關")
+        self.guide_step_label.setStyleSheet(
+            f"font-size: 11.5px; font-weight: 500; color: {p.text_secondary}; background: transparent;"
+        )
+        gsl.addWidget(self.guide_step_label)
+        gsl.addStretch()
+        self.guide_stage_pill = QLabel("")
+        self.guide_stage_pill.setStyleSheet(
+            f"font-size: 11px; font-weight: 500; color: {p.accent_pink}; background: transparent;"
+        )
+        gsl.addWidget(self.guide_stage_pill)
+        right_layout.addWidget(self.guide_strip)
 
         # Amber.L 視覺化「修飾部 ──▶ ★ 主要部」句子骨架條（收到實際台詞時顯示）
         self.skeleton_frame = QFrame()
@@ -293,7 +332,7 @@ class LogicWorkbench(QWidget):
         right_layout.addWidget(self.reader, 1)
 
         split.addWidget(right_panel)
-        split.setSizes([230, 600])
+        split.setSizes([265, 680])
         split.setStretchFactor(1, 1)
 
         # 底部步驟導覽與個人例句複習列
@@ -324,7 +363,17 @@ class LogicWorkbench(QWidget):
         self.more = QPushButton("下一句")
         self.more.clicked.connect(self.next_example)
         bottom.addWidget(self.more)
+        self.shadow_mask_btn = QPushButton("遮字自己說")
+        self.shadow_mask_btn.setCheckable(True)
+        self.shadow_mask_btn.setToolTip("遮住微課對比句的日文，只看中文開口說一遍（Amber 口語輸出練習）")
+        self.shadow_mask_btn.toggled.connect(self._on_shadow_mask_toggled)
+        bottom.addWidget(self.shadow_mask_btn)
         bottom.addStretch()
+        self.complete_next_btn = QPushButton("✓ 我懂了，前往下一關 →")
+        self.complete_next_btn.setObjectName("PrimaryBtn")
+        self.complete_next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.complete_next_btn.clicked.connect(self._mark_completed_and_advance)
+        bottom.addWidget(self.complete_next_btn)
 
         self.tree.currentItemChanged.connect(self.changed)
 
@@ -377,6 +426,15 @@ class LogicWorkbench(QWidget):
         self._palette = get_palette(theme_name)
         p = self._palette
         self.queue_title_label.setStyleSheet(f"font-weight: 500; font-size: 12px; color: {p.accent_pink};")
+        self.roadmap_progress_label.setStyleSheet(
+            f"font-weight: 500; font-size: 12px; color: {p.accent_pink}; margin-top: 2px;"
+        )
+        self.guide_step_label.setStyleSheet(
+            f"font-size: 11.5px; font-weight: 500; color: {p.text_secondary}; background: transparent;"
+        )
+        self.guide_stage_pill.setStyleSheet(
+            f"font-size: 11px; font-weight: 500; color: {p.accent_pink}; background: transparent;"
+        )
         self.skeleton_title_label.setStyleSheet(
             f"font-weight: 500; font-size: 11px; color: {p.accent_pink}; background: transparent;"
         )
@@ -405,9 +463,82 @@ class LogicWorkbench(QWidget):
         if word:
             show_web_dictionary(word, self, "kotobank")
 
+    def _completed_set(self) -> set[str]:
+        if hasattr(self.store, "get_completed_concepts"):
+            return self.store.get_completed_concepts()
+        return set()
+
+    def refresh_roadmap_progress(self) -> None:
+        """刷新左側 6 階 26 關進度條與每關的 ✓ / ● / ○ 狀態。"""
+        completed = self._completed_set()
+        summary = get_amber_roadmap_summary(completed)
+        next_key = str(summary["next_key"])
+        self.roadmap_progress_label.setText(
+            f"Amber.L 六階闖關：{summary['done_total']} / {summary['total']} 關（{summary['percent']}%）"
+        )
+        self.roadmap_progress_bar.setValue(int(summary["percent"]))
+        for row in summary["stages"]:
+            st = row["stage"]
+            branch = self.stage_branches.get(st.stage_id)
+            if branch is not None:
+                done_mark = " ✓" if row["done"] >= row["total"] else ""
+                branch.setText(0, f"Stage {st.order} · {st.short_title} ({row['done']}/{row['total']}{done_mark})")
+            for key in st.concept_keys:
+                node = self.nodes.get(key)
+                if node is None:
+                    continue
+                if key in completed:
+                    prefix = "✓  "
+                elif key == next_key:
+                    prefix = "●  "
+                else:
+                    prefix = "○  "
+                node.setText(0, prefix + CONCEPTS[key].title)
+
+    def focus_next_recommended(self) -> None:
+        """自動定位在目前該學的下一堂 Amber 微課，避免打開捲到底部。"""
+        summary = get_amber_roadmap_summary(self._completed_set())
+        self.select(str(summary["next_key"]))
+
+    def open_guided_concept(self, concept_key: str) -> None:
+        """從「開始學習」首頁直接進入指定微課關卡。"""
+        self.review = False
+        self._shadow_masked = False
+        if hasattr(self, "shadow_mask_btn"):
+            self.shadow_mask_btn.blockSignals(True)
+            self.shadow_mask_btn.setChecked(False)
+            self.shadow_mask_btn.blockSignals(False)
+        self.refresh_roadmap_progress()
+        if concept_key in self.nodes:
+            self.select(concept_key)
+        else:
+            self.focus_next_recommended()
+
+    def _on_shadow_mask_toggled(self, checked: bool) -> None:
+        self._shadow_masked = bool(checked)
+        self.shadow_mask_btn.setText("顯示日文" if checked else "遮字自己說")
+        self.render()
+
+    def _mark_completed_and_advance(self) -> None:
+        key = self.selected_key()
+        if not key or key not in CONCEPTS:
+            return
+        if hasattr(self.store, "mark_concept_completed"):
+            self.store.mark_concept_completed(key, True)
+        completed = self._completed_set()
+        self.refresh_roadmap_progress()
+        self.progress_updated.emit()
+        nxt = next_concept_after(key, completed)
+        if nxt and nxt in self.nodes:
+            self.select(nxt)
+        else:
+            self.render()
+
     def select(self, key: str) -> None:
         if key in self.nodes:
-            self.tree.setCurrentItem(self.nodes[key])
+            node = self.nodes[key]
+            self.tree.setCurrentItem(node)
+            self.tree.scrollToItem(node)
 
     def selected_key(self):
         current = self.tree.currentItem()
@@ -453,6 +584,12 @@ class LogicWorkbench(QWidget):
         self.show_relations = False
         self.revealed = self.review = False
         self.saved_index = 0
+        self._shadow_masked = False
+        if hasattr(self, "shadow_mask_btn"):
+            self.shadow_mask_btn.blockSignals(True)
+            self.shadow_mask_btn.setChecked(False)
+            self.shadow_mask_btn.setText("遮字自己說")
+            self.shadow_mask_btn.blockSignals(False)
         self._quiz_answered.clear()
         self._active_mutation = None
         self.render()
@@ -656,13 +793,28 @@ class LogicWorkbench(QWidget):
             self.next_step.setText("比較與練習" if self.step == count - 1 else "用這個結果，走下一步")
         self.recall.setVisible(self.review or not detailed or summary)
 
-        if detailed:
-            self._update_quiz_widget(pipeline)
-            self._update_mutation_widget(pipeline)
-        else:
-            self.quiz_frame.hide()
-            self.mutation_frame.hide()
+        # 預設直接展開「3 秒直覺測驗」與「單變因實驗室」，打開微課即可立刻互動（無須先找隱藏按鈕）
+        self._update_quiz_widget(pipeline)
+        self._update_mutation_widget(pipeline)
         self._update_skeleton_widget(matches)
+
+        st = stage_for_concept(key)
+        completed = self._completed_set()
+        is_done = key in completed
+        if st is not None:
+            pos_in_st = st.concept_keys.index(key) + 1 if key in st.concept_keys else 1
+            self.guide_stage_pill.setText(
+                f"Stage {st.order} · 第 {pos_in_st}/{len(st.concept_keys)} 關" + (" · ✓ 已過關" if is_done else "")
+            )
+        else:
+            self.guide_stage_pill.setText("✓ 已過關" if is_done else "")
+        self.complete_next_btn.setVisible(not self.review)
+        self.shadow_mask_btn.setVisible(not self.review and not detailed)
+        nxt = next_concept_after(key, completed | {key})
+        if is_done:
+            self.complete_next_btn.setText("✓ 已過關 · 前往下一關 →" if nxt else "✓ 全部 26 關已完成")
+        else:
+            self.complete_next_btn.setText("✓ 我懂了，前往下一關 →" if nxt else "✓ 我懂了，標記過關")
 
         p = self._palette
         if self.review and examples:
@@ -675,19 +827,37 @@ class LogicWorkbench(QWidget):
             if self.revealed:
                 parts.append(f'<p><a name="answer"></a>{escape(row["excerpt"])}</p>')
         elif not detailed:
-            parts = [f"<h2>{escape(item.title)}</h2>"]
+            st_prefix = f"Stage {st.order} · " if st is not None else ""
+            parts = [
+                f"<h2>{escape(st_prefix + item.title)}</h2>",
+                f"<p style='color:{p.text_secondary};'><b>Amber 心法：</b>{escape(item.rule)}</p>",
+            ]
             if matches:
                 evidence = self.focus.evidence if key == self.focus.key else self.focus.vocabulary
                 parts.extend([f"<h3>你正在讀的台詞</h3><p>{escape(self.sentence)}</p>",
                               f"<p>{escape(evidence)}</p>"])
-            parts.append("<h3>讀兩句，比一比</h3>")
-            for jp, reading, zh in ((item.first, item.first_reading, item.first_zh),
-                                    (item.second, item.second_reading, item.second_zh)):
-                parts.append(f"<p><big><b>{escape(jp)}</b></big><br>"
-                             f"<span style='color:{p.text_secondary}'>{escape(reading)}</span><br>{escape(zh)}</p>")
+            parts.append("<h3>讀兩句，比一比（跟讀說出口）</h3>")
+            cells = []
+            for label_tag, jp, reading, zh in (
+                ("句 A", item.first, item.first_reading, item.first_zh),
+                ("句 B", item.second, item.second_reading, item.second_zh),
+            ):
+                if self._shadow_masked:
+                    jp_html = f"<span style='color:{p.text_muted};'>（已遮住日文，先看中文自己唸出日語，再點「顯示日文」核對）</span>"
+                    rd_html = ""
+                else:
+                    jp_html = f"<big><b>{escape(jp)}</b></big>"
+                    rd_html = f"<br><span style='color:{p.text_secondary};'>{escape(reading)}</span>"
+                cells.append(
+                    f"<td width='50%' valign='top' bgcolor='{p.bg_input}' style='padding:9px 11px;'>"
+                    f"<div style='font-size:11px; color:{p.accent_pink}; font-weight:500;'>{label_tag}</div>"
+                    f"<div>{jp_html}{rd_html}<br>{escape(zh)}</div></td>"
+                )
+            parts.append(f"<table width='100%' cellspacing='8' cellpadding='0'><tr>{''.join(cells)}</tr></table>")
             parts.append(f"<p>{escape(item.contrast)}</p><h3>換你試試</h3><p>{escape(item.prompt)}</p>")
             if self.revealed:
-                parts.append(f'<p><a name="answer"></a>{escape(item.solution)}</p>')
+                parts.append(f'<p><a name="answer"></a><b>參考解答：</b>{escape(item.solution)}</p>')
+            parts.append(self._render_spoken_drill_html(pipeline))
         elif expand_all:
             parts = [f"<h2>{escape(item.title)} · 完整 4 步推導</h2>"]
             if matches:

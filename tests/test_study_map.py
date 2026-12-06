@@ -108,7 +108,8 @@ class StudyMapTests(unittest.TestCase):
             self.assertIs(dialog.tabs.currentWidget(), study)
             self.assertIn(sentence, study.reader.toPlainText())
             self.assertEqual(study.step, 0)
-            self.assertTrue(study.quiz_frame.isHidden())
+            # 3 秒直覺測驗於預設微課模式即直接展開，方便立即開始互動
+            self.assertFalse(study.quiz_frame.isHidden())
             self.assertIn("門開了就進來", study.reader.toPlainText())
             self.assertNotIn("完整 4 步推導", study.reader.toPlainText())
             study.recall.click()

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html as _html
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -24,6 +25,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSplitter,
+    QStackedWidget,
     QStatusBar,
     QSystemTrayIcon,
     QVBoxLayout,
@@ -57,11 +59,12 @@ from galgame_anki.core.anki_client import (
 )
 from galgame_anki.core.context_meaning import context_gloss_is_chinese, explain_lookup_in_sentence, format_contextual_meaning, rank_senses_by_context
 from galgame_anki.core.dictionary import DictionaryEngine
-from galgame_anki.core.study_map import focus_for
+from galgame_anki.core.study_map import AMBER_STAGES, focus_for
 from galgame_anki.core.verb_lesson import VerbLesson
 from galgame_anki.core.grammar_engine import (
     OfflineGrammarEngine,
     build_web_ai_prompt,
+    split_modifier_and_head,
     translate_sentence_free,
 )
 from galgame_anki.core.learning_progress import LearningProgressStore
@@ -76,6 +79,7 @@ from galgame_anki.core.tokenizer import (
 from galgame_anki.core.voice_pack import VoicePackManager
 from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.word_associations import WordAssociationEngine, WordAssociationTree
+from galgame_anki.ui.amber_home_widget import AmberStartHomeWidget
 from galgame_anki.ui.blueprint_dialog import LearningBlueprintDialog
 from galgame_anki.ui.card_forge_dialog import CardForgeDialog, ForgedCardData
 from galgame_anki.ui.extra_dialogs import DifficultyGuideDialog, DictionaryManagerDialog
@@ -87,7 +91,7 @@ from galgame_anki.ui.sentence_bank_dialog import SentenceBankDialog
 from galgame_anki.ui.sentence_widget import InteractiveSentenceWidget
 from galgame_anki.ui.settings_dialog import SettingsDialog
 from galgame_anki.ui.setup_wizard import SetupWizardDialog
-from galgame_anki.ui.theme import build_stylesheet
+from galgame_anki.ui.theme import build_stylesheet, get_palette
 from galgame_anki.ui.toast_widget import FloatingUndoToast
 from galgame_anki.ui.voice_pack_dialog import VoicePackDialog
 from galgame_anki.ui.workers import FunctionWorker
@@ -112,8 +116,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.preview_failed.connect(self._report_preview_failure)
         self.setWindowTitle("GalAnki")
-        self.resize(740, 500)
-        self.setMinimumSize(600, 400)
+        self.resize(960, 620)
+        self.setMinimumSize(680, 440)
 
         self.config = config or AppConfig.load()
         self.adapter = create_platform_adapter()
@@ -237,9 +241,25 @@ class MainWindow(QMainWindow):
         tl.setContentsMargins(10, 7, 10, 7)
         tl.setSpacing(6)
 
+        # 0. 雙模式極簡切換膠囊（開始學習 ｜ 實戰伴讀）
+        self.mode_switcher_frame = QFrame()
+        ms_lay = QHBoxLayout(self.mode_switcher_frame)
+        ms_lay.setContentsMargins(3, 3, 3, 3)
+        ms_lay.setSpacing(3)
+        self.mode_home_btn = QPushButton("開始學習")
+        self.mode_home_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_home_btn.setToolTip("Amber.L 六階自學首頁：今日微課、3 秒語感熱身與一鍵沉浸")
+        self.mode_home_btn.clicked.connect(lambda: self._set_workspace_mode("home"))
+        self.mode_live_btn = QPushButton("實戰伴讀")
+        self.mode_live_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_live_btn.setToolTip("即時日語台詞分詞、Amber 句子骨架與一鍵收錄 Anki")
+        self.mode_live_btn.clicked.connect(lambda: self._set_workspace_mode("live"))
+        ms_lay.addWidget(self.mode_home_btn)
+        ms_lay.addWidget(self.mode_live_btn)
+        tl.addWidget(self.mode_switcher_frame)
+
         # 1. 來源選單（遊戲 / mpv）
         self.game_btn = QPushButton("來源")
-        self.game_btn.setObjectName("PrimaryBtn")
         self.game_menu = QMenu(self)
         self.game_btn.setMenu(self.game_menu)
         self._rebuild_game_menu()
@@ -382,6 +402,25 @@ class MainWindow(QMainWindow):
         self.sentence_widget.token_clicked.connect(self._on_main_token_clicked)
         sf.addWidget(self.sentence_widget)
 
+        # Amber.L 1 行內聯「修飾部 ▶ ★ 主要部」句子骨架條（實戰伴讀即刻看懂語序）
+        self.inline_skeleton_frame = QFrame()
+        self.inline_skeleton_frame.setObjectName("InlineSkeletonBar")
+        sk_row = QHBoxLayout(self.inline_skeleton_frame)
+        sk_row.setContentsMargins(9, 5, 9, 5)
+        sk_row.setSpacing(6)
+        self.inline_skeleton_tag = QLabel("句子骨架")
+        sk_row.addWidget(self.inline_skeleton_tag)
+        self.inline_skeleton_label = QLabel("")
+        self.inline_skeleton_label.setWordWrap(True)
+        self.inline_skeleton_label.setTextFormat(Qt.TextFormat.RichText)
+        sk_row.addWidget(self.inline_skeleton_label, 1)
+        self.inline_skeleton_btn = QPushButton("逐步拆解這句 →")
+        self.inline_skeleton_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.inline_skeleton_btn.clicked.connect(self._open_current_map)
+        sk_row.addWidget(self.inline_skeleton_btn)
+        self.inline_skeleton_frame.hide()
+        sf.addWidget(self.inline_skeleton_frame)
+
         self.translation_label = QLabel("")
         self.translation_label.setObjectName("MutedLabel")
         self.translation_label.setWordWrap(True)
@@ -426,15 +465,41 @@ class MainWindow(QMainWindow):
 
         self.history_drawer.hide()
         self.splitter.addWidget(self.history_drawer)
-        self.splitter.setSizes([560, 180])
+        self.splitter.setSizes([660, 200])
 
-        body_layout.addWidget(self.splitter, 1)
+        # === 雙模式堆疊容器：Page 0 零摩擦開始學習首頁 ｜ Page 1 實戰伴讀 ===
+        self.main_stack = QStackedWidget()
+        self.amber_home = AmberStartHomeWidget(self.progress_store, self.config.ui_theme)
+        self.amber_home.start_lesson_requested.connect(self._open_amber_concept)
+        self.amber_home.open_official_requested.connect(lambda: self.open_learning_blueprint(open_tab="official"))
+        self.amber_home.open_kana_requested.connect(lambda: self._open_amber_concept("kana_rows"))
+        self.amber_home.skip_stage0_requested.connect(self._skip_amber_stage0)
+        self.amber_home.start_mpv_requested.connect(self._start_mpv_from_home)
+        self.amber_home.start_galgame_requested.connect(self._start_galgame_from_home)
+        self.amber_home.start_novel_paste_requested.connect(self._start_novel_paste_from_home)
+        self.amber_home.open_queue_requested.connect(self._open_study_queue_from_home)
+        if self.config.recent_games:
+            self.amber_home.set_live_context(recent_game_name=self.config.recent_games[0].get("name", ""))
+        self.main_stack.addWidget(self.amber_home)
+
+        live_page = QWidget()
+        live_lay = QVBoxLayout(live_page)
+        live_lay.setContentsMargins(10, 8, 10, 4)
+        live_lay.setSpacing(0)
+        live_lay.addWidget(self.splitter, 1)
+        self.main_stack.addWidget(live_page)
+
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.addWidget(self.main_stack, 1)
         root.addWidget(body, 1)
+
+        self._workspace_mode = "home"
+        self._set_workspace_mode("home")
 
         status_bar = QStatusBar()
         self.setStatusBar(status_bar)
         self.statusBar().showMessage(
-            "1. 來源接遊戲/mpv  →  2. 懸停或點詞查義  →  3. 左鍵直寫 Anki（Shift 編輯 · 覆蓋層常駐）"
+            "點「開始這堂微課」3 分鐘上手，或直接點右側啟動動畫 / Galgame / 小說實戰伴讀"
         )
 
     def _rebuild_game_menu(self) -> None:
@@ -769,10 +834,123 @@ class MainWindow(QMainWindow):
         self.lookup_panel.set_theme_name(theme_name)
         self.overlay.apply_theme(theme_name)
         self.undo_toast.apply_theme(theme_name)
+        if hasattr(self, "amber_home"):
+            self.amber_home.set_theme_name(theme_name)
+        self._refresh_mode_switcher_style()
+        self._update_inline_skeleton(self._current_record)
         if self._blueprint_dialog is not None:
             self._blueprint_dialog.theme_name = theme_name
             self._blueprint_dialog.study_map.set_theme_name(theme_name)
             self._blueprint_dialog.refresh_progress()
+
+    def _refresh_mode_switcher_style(self) -> None:
+        if not hasattr(self, "mode_switcher_frame"):
+            return
+        p = get_palette(self.config.ui_theme)
+        self.mode_switcher_frame.setStyleSheet(
+            f"QFrame {{ background:{p.bg_input}; border:1px solid {p.border}; border-radius:9px; }}"
+        )
+        active_css = (
+            f"background:{p.accent_pink}; color:#FDFBF7; border:none; border-radius:6px; "
+            "padding:4px 11px; font-size:12px; font-weight:500;"
+        )
+        idle_css = (
+            f"background:transparent; color:{p.text_secondary}; border:none; border-radius:6px; "
+            "padding:4px 11px; font-size:12px; font-weight:500;"
+        )
+        is_home = getattr(self, "_workspace_mode", "home") == "home"
+        self.mode_home_btn.setStyleSheet(active_css if is_home else idle_css)
+        self.mode_live_btn.setStyleSheet(idle_css if is_home else active_css)
+
+    def _set_workspace_mode(self, mode: str) -> None:
+        normalized = "home" if mode == "home" else "live"
+        self._workspace_mode = normalized
+        if hasattr(self, "main_stack"):
+            self.main_stack.setCurrentIndex(0 if normalized == "home" else 1)
+        if normalized == "home" and hasattr(self, "amber_home"):
+            self.amber_home.refresh_state()
+        self._refresh_mode_switcher_style()
+
+    def _open_amber_concept(self, concept_key: str) -> None:
+        self.open_learning_blueprint(concept_key=concept_key)
+
+    def _skip_amber_stage0(self) -> None:
+        self.progress_store.mark_stage_completed(AMBER_STAGES[0].concept_keys)
+        if hasattr(self, "amber_home"):
+            self.amber_home.refresh_state()
+        if self._blueprint_dialog is not None:
+            self._blueprint_dialog.refresh_progress()
+        self.statusBar().showMessage("已標記 Stage 0（五十音與音調）完成，直接從 Stage 1 句子骨架開始！", 4500)
+
+    def _start_mpv_from_home(self) -> None:
+        self._set_workspace_mode("live")
+        if self.mpv_bridge.is_connected:
+            self._toggle_overlay(True)
+            self.statusBar().showMessage("已開啟 mpv 透明電影字幕覆蓋層！", 3500)
+        else:
+            self.open_media_bridge()
+
+    def _start_galgame_from_home(self) -> None:
+        self._set_workspace_mode("live")
+        if self.config.recent_games:
+            first = self.config.recent_games[0]
+            p = Path(first.get("path", ""))
+            if p.exists():
+                self._launch_specific_game(p, first.get("name", p.stem))
+                return
+        self._detect_and_attach_running_game()
+
+    def _start_novel_paste_from_home(self) -> None:
+        self._set_workspace_mode("live")
+        self.manual_toggle_btn.setChecked(True)
+        self.manual_input.show()
+        self.manual_input.setFocus()
+        self.statusBar().showMessage("可直接貼上日語句按 Enter 拆出句子骨架，或在閱讀器複製文字自動接句！", 5000)
+
+    def _open_study_queue_from_home(self) -> None:
+        self.open_learning_blueprint()
+
+    def _update_inline_skeleton(self, rec: SentenceRecord | None) -> None:
+        if not hasattr(self, "inline_skeleton_frame"):
+            return
+        if rec is None or not rec.raw_text.strip():
+            self.inline_skeleton_frame.hide()
+            return
+        split = split_modifier_and_head(rec.grammar_analysis, rec.raw_text)
+        if split is None:
+            self.inline_skeleton_frame.hide()
+            return
+        p = get_palette(self.config.ui_theme)
+        self.inline_skeleton_frame.setStyleSheet(
+            f"QFrame#InlineSkeletonBar {{ background:{p.bg_input}; border:1px solid {p.border}; border-radius:8px; }}"
+        )
+        self.inline_skeleton_tag.setStyleSheet(
+            f"font-size:11px; font-weight:500; color:{p.accent_pink}; background:transparent; border:none;"
+        )
+        self.inline_skeleton_btn.setStyleSheet(
+            f"background:{p.bg_surface}; color:{p.accent_pink}; border:1px solid {p.border_accent}; "
+            "border-radius:7px; padding:2px 9px; font-size:11px; font-weight:500;"
+        )
+        mod_bg = p.bg_surface
+        mod_fg = p.text_secondary
+        head_bg = p.pill_ok_bg
+        head_fg = p.accent_pink
+        chips: list[str] = []
+        for lbl, txt in split.modifiers:
+            chips.append(
+                f'<span style="background:{mod_bg}; color:{mod_fg}; padding:1px 6px; border-radius:4px;">'
+                f'{_html.escape(lbl)}：{_html.escape(txt)}</span>'
+            )
+        chips.append(
+            f'<span style="background:{head_bg}; color:{head_fg}; padding:1px 7px; border-radius:4px; font-weight:500;">'
+            f'★ 主要部：{_html.escape(split.head_text)}</span>'
+        )
+        arrow = f' <span style="color:{p.accent_pink};">▶</span> '
+        self.inline_skeleton_label.setText(arrow.join(chips))
+        self.inline_skeleton_label.setStyleSheet(
+            f"font-size:12px; color:{p.text_primary}; background:transparent; border:none;"
+        )
+        self.inline_skeleton_frame.show()
 
     def _toggle_theme(self) -> None:
         next_theme = "starlight" if self.config.ui_theme == "sakura" else "sakura"
@@ -1135,6 +1313,8 @@ class MainWindow(QMainWindow):
         was_connected = self._active_mpv_connected
         self._active_mpv_connected = bool(connected)
         self.overlay.set_mpv_connected(connected)
+        if hasattr(self, "amber_home"):
+            self.amber_home.set_live_context(mpv_connected=connected)
         self.mpv_replay_btn.setVisible(connected)
         self.mpv_speed_btn.setVisible(connected)
         if connected:
@@ -1261,6 +1441,8 @@ class MainWindow(QMainWindow):
         if source != "demo":
             src_label = media_title or self.config.current_game_name or source
             self.progress_store.record_sentence_seen(analysis.grammar_hits, text, src_label)
+            if self._workspace_mode != "live":
+                self._set_workspace_mode("live")
 
         self._prepend_history_record(rec)
         self._display_record(rec, force_ui=False)
@@ -1447,6 +1629,7 @@ class MainWindow(QMainWindow):
         self._main_panel_dirty = False
 
         self.sentence_widget.set_sentence(rec.tokenized)
+        self._update_inline_skeleton(rec)
         self.lookup_panel.set_sentence_analysis(rec.grammar_analysis)
 
         if rec.sentence_translation:
@@ -2343,7 +2526,13 @@ class MainWindow(QMainWindow):
     def _open_current_map(self) -> None:
         link = self.lookup_panel.study_link
         record = self._current_record
-        if self._selected_token and record and link.focus is not None and link.sentence == record.raw_text:
+        if (
+            getattr(self, "_workspace_mode", "live") == "live"
+            and self._selected_token
+            and record
+            and link.focus is not None
+            and link.sentence == record.raw_text
+        ):
             self._open_study_focus(link.focus, link.sentence, link.lemma)
         else:
             self.open_learning_blueprint()
@@ -2360,6 +2549,8 @@ class MainWindow(QMainWindow):
         if not sentence:
             return
         self.progress_store.enqueue_study_sentence(sentence, surface, lemma)
+        if hasattr(self, "amber_home"):
+            self.amber_home.refresh_state()
         if self._blueprint_dialog is not None:
             self._blueprint_dialog.study_map.refresh_queue()
         label = surface or lemma or sentence[:12]
@@ -2381,6 +2572,9 @@ class MainWindow(QMainWindow):
             dlg.audio_preview_requested.connect(self._preview_audio_for_sentence)
             dlg.mine_sentence_requested.connect(self._mine_from_workbench)
             dlg.queue_sentence_selected.connect(self._open_queued_sentence_in_workbench)
+            dlg.concept_progress_changed.connect(
+                lambda: self.amber_home.refresh_state() if hasattr(self, "amber_home") else None
+            )
             dlg.destroyed.connect(lambda: setattr(self, "_blueprint_dialog", None))
             self._blueprint_dialog = dlg
         else:
@@ -2507,9 +2701,13 @@ class MainWindow(QMainWindow):
         study=None,
         *,
         open_tab: str = "",
+        concept_key: str = "",
     ) -> None:
         dlg = self._ensure_blueprint_dialog()
-        if study:
+        if concept_key:
+            dlg.tabs.setCurrentWidget(dlg.study_map)
+            dlg.study_map.open_guided_concept(concept_key)
+        elif study:
             focus, sent, lemma = study[:3]
             tok = study[3] if len(study) > 3 else None
             toks = study[4] if len(study) > 4 else ()
@@ -2539,11 +2737,14 @@ class MainWindow(QMainWindow):
             dlg.select_pattern(pattern_id)
         elif open_tab == "grammar":
             dlg.tabs.setCurrentWidget(dlg.grammar_tab)
+        elif open_tab == "official":
+            dlg.tabs.setCurrentWidget(dlg.official)
         elif open_tab == "reference":
             dlg.tabs.setCurrentWidget(dlg.reference)
             dlg.reference.search.setFocus()
         else:
             dlg.tabs.setCurrentWidget(dlg.study_map)
+            dlg.study_map.focus_next_recommended()
         dlg.show()
         dlg.raise_()
         dlg.activateWindow()

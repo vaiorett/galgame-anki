@@ -363,9 +363,10 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
 
     # === 4. Amber.L 五大語言學系統工作台 & 與 96 課官方課程相容 ===
     def test_amber_five_axis_structure_skeleton_split_and_official_course_links(self) -> None:
-        # 5 大語言學軸全部到位、DAG 無循環、同軸 lineage 完整、所有官方課程連結真實存在
+        # Stage 0（五十音與音調）＋ 5 大語言學軸全部到位、DAG 無循環、同軸 lineage 完整、所有官方課程連結真實存在
         branches = list(dict.fromkeys(c.branch for c in CONCEPTS.values()))
-        self.assertEqual(len(branches), 5)
+        self.assertEqual(len(branches), 6)
+        self.assertTrue(any("五十音" in b for b in branches))
         self.assertTrue(any("主要部" in b for b in branches))
         self.assertTrue(any("助詞思維" in b for b in branches))
         self.assertTrue(any("動詞語幹" in b for b in branches))

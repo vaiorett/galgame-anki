@@ -114,6 +114,18 @@ def conjugation_walk(lesson):
 
 
 EXAMPLES = {
+    "kana_rows": Walk("書く（かく）", (
+        ("定位詞尾在五十音的『行與段』", "「く」位於か行（k）的 u 段（第三段）。", "か・き・【く】・け・こ"),
+        ("上下移動段位就能活用", "往上移到 a 段（か）接ない＝書かない；移到 i 段（き）接ます＝書きます。", "書かない（a段） ／ 書きます（i段）"))),
+    "kana_voicing": Walk("きて vs きって", (
+        ("逐拍數清楚假名節拍", "「き・て」只有 2 拍；促音「っ」必須完整停頓 1 拍。", "き・て（2拍） ↔ き・っ・て（3拍）"),
+        ("對照長音與濁音差異", "長音拉長 1 拍（おばさん→おばあさん）、加兩點變濁音（か→が），都會直接改變意思。", "拍數準確＝聽懂關鍵"))),
+    "pitch_accent": Walk("あめ（雨 vs 糖果）", (
+        ("先分辨第 1 拍與第 2 拍的高低", "日語靠高低落差區分詞義，[1] 代表第 1 拍高、之後下降；[0] 代表低起高平。", "あ↘め [1]（雨） ↔ あ↗め [0]（糖果）"),
+        ("跟讀時一起記住高低線", "不用背抽象規則，聽台詞時把高低起伏連同節奏一起模仿。", "開口跟著高低線念兩遍"))),
+    "adj_modifier": Walk("静かな部屋", (
+        ("先辨認形容詞類型", "「広い」是い形容詞直接接名詞；「静か／きれい」是な形容詞，接名詞必補「な」。", "静か ＋ な ＋ 部屋"),
+        ("放回『修飾部 ▶ 名詞』骨架", "日語修飾詞永遠放在被修飾名詞之前。", "［静かな］▶ 部屋（安靜的房間）"))),
     "skeleton_mod": Walk("昨日駅で偶然会った友達に声をかけた。", (
         ("先跳到句尾鎖定「主要部」", "別從頭硬翻！核心動作結論一定在最後面。", "声をかけた（搭話了）"),
         ("再往前剝出「修飾部」", "「昨日駅で偶然会った」整個修飾「友達」，再用「に」接到動作。", "［昨日駅で偶然会った友達に］▶ 声をかけた"))),
@@ -172,10 +184,14 @@ EXAMPLES = {
 
 # 每條邊的文字解釋為什麼下一個概念要用到上一個，反查同一份資料即可得到後續用途。
 REQUIRES = {
+    "kana_rows": (),
+    "kana_voicing": (("kana_rows", "先看懂五十音 5 段 × 10 行座標，再加入濁音、促音與長音拍數。"),),
+    "pitch_accent": (("kana_voicing", "先能精準分辨長短拍與濁音，再疊加高低音調核。"),),
     "skeleton_mod": (("word", "先認出名詞與動詞，才能分辨前方修飾部與句尾主要部。"),),
     "roles": (("skeleton_mod", "先鎖定句尾主要部，再看前面名詞透過助詞扮演什麼角色。"),),
     "particle_wa_ga": (("roles", "先看懂主語與核心動詞，再區分主題「は」與焦點「が」。"),),
     "particle_space": (("particle_wa_ga", "掌握基本助詞思維後，再用靜態落點與動態舞台區分 に／で／を。"),),
+    "adj_modifier": (("particle_space", "分清名詞與助詞位置後，再練習用い／な形容詞從前方修飾名詞。"),),
     "form": (("word", "先認出詞典原形，才能比較台詞裡換掉了哪個詞尾。"),),
     "negative": (("form", "ない須接在動詞相應的變形後。"),),
     "ability": (("form", "要先把『做』變成『能做』。"), ("negative", "還要能否定『能做』，才能讀出『沒能做』。")),
@@ -652,4 +668,179 @@ def build_logic_pipeline(
         steps=(step1, step2, step3, step4),
         mutations=mutations,
         spoken_drill=drill,
+    )
+
+
+@dataclass(frozen=True)
+class AmberWarmupQuestion:
+    """首頁「3 秒語感熱身」題目：點一下選項就能立刻開始學，並直通對應系統微課。"""
+
+    concept_key: str
+    tag: str
+    prompt: str
+    options: tuple[str, str]
+    correct_index: int
+    explanation: str
+
+
+AMBER_WARMUP_QUESTIONS: tuple[AmberWarmupQuestion, ...] = (
+    AmberWarmupQuestion(
+        concept_key="particle_wa_ga",
+        tag="助詞思維",
+        prompt="別人問「誰が作ったの？（誰做的？）」，想回答「是我做的」更自然的是：",
+        options=("A. 私は作りました", "B. 私が作りました"),
+        correct_index=1,
+        explanation="「が」把聚光燈打在前面的名詞（回答疑問詞的新資訊）。若用「私は」語氣會變成『至於我嘛…我有做（隱含對比別人）』。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="particle_space",
+        tag="空間助詞",
+        prompt="想說「在車站等朋友」，「待つ（等）」是動態動作，車站後面應該接：",
+        options=("A. 駅に友達を待つ", "B. 駅で友達を待つ"),
+        correct_index=1,
+        explanation="靜態存在（いる／ある）用落點「に」；在某個空間裡執行動作（等、讀書、吃飯）要用動態舞台「で」！",
+    ),
+    AmberWarmupQuestion(
+        concept_key="skeleton_mod",
+        tag="句子骨架",
+        prompt="長句「昨日駅で偶然会った友達に声をかけた」的核心結論（主要部）是：",
+        options=("A. 昨日駅で偶然会った（昨天偶遇）", "B. 友達に声をかけた（向朋友搭話了）"),
+        correct_index=1,
+        explanation="Amber 核心心法：日語的結論永遠在句尾「主要部」！前面整個「昨日駅で偶然会った」都是在修飾「友達」。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="state",
+        tag="時態真相",
+        prompt="動漫台詞「彼はもう死んでいる」的正確語意是：",
+        options=("A. 他正在死去", "B. 他已經死了（結果狀態）"),
+        correct_index=1,
+        explanation="「ている」絕不等於英文 -ing！像「死ぬ／知る／開く」這類瞬間變化動詞接「ている」，表示『已經完成且維持至今的結果狀態』。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="adj_modifier",
+        tag="形容詞修飾",
+        prompt="「きれい（美麗）」是な形容詞，想說「美麗的花」正確說法是：",
+        options=("A. きれいな花", "B. きれいの花"),
+        correct_index=0,
+        explanation="な形容詞修飾名詞一定要補連結器「な」！注意「きれい／有名」雖然長得以「い」結尾，卻是な形容詞。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="pair",
+        tag="自他動詞",
+        prompt="想描述「窗戶自己打開了（沒有強調誰推開）」，應該選哪一句？",
+        options=("A. 窓が開いた", "B. 窓を開けた"),
+        correct_index=0,
+        explanation="自動詞「開く」配「が」描述事物自己發生變化；他動詞「開ける」配「を」強調有人施力把窗打開。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="giving_receiving",
+        tag="內外視點",
+        prompt="朋友主動借書給我，想以朋友為主語表達感謝對方的好意，應該用：",
+        options=("A. 友達が本を貸してくれた", "B. 友達が本を貸してあげた"),
+        correct_index=0,
+        explanation="外人朝向我（己方）施惠永遠用「くれる」；「あげる」是我給外人，絕對不能說別人「てあげた」給我！",
+    ),
+    AmberWarmupQuestion(
+        concept_key="perspective_dir",
+        tag="方向視點",
+        prompt="想說「天氣從之前到現在越來越冷了」，變化一路逼近『現在』，應該用：",
+        options=("A. 寒くなってきた", "B. 寒くなっていった"),
+        correct_index=0,
+        explanation="以說話者的『現在／這裡』為原點：從過去演變至今朝向自己用「〜てきた」；往未來持續遠去才用「〜ていく」。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="ability",
+        tag="動詞活用",
+        prompt="知道答案卻太緊張說不出口，想表達「當時沒能說出口」應該是：",
+        options=("A. 言わなかった", "B. 言えなかった"),
+        correct_index=1,
+        explanation="「言わなかった」只是單純沒說（意志）；「言えなかった」是由可能形「言える（能說）」疊加否定＋過去，代表『當時沒能說出口』。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="kana_voicing",
+        tag="五十音節拍",
+        prompt="「おばさん（4 拍）」多拉長一拍變成「おばあさん（5 拍）」，稱呼會從阿姨變成：",
+        options=("A. 姊姊", "B. 奶奶／老奶奶"),
+        correct_index=1,
+        explanation="日語嚴格計算每一拍（モーラ），長音與促音都會直接改變詞義，聽讀時務必把拍數唸足！",
+    ),
+    AmberWarmupQuestion(
+        concept_key="kana_rows",
+        tag="行段規律",
+        prompt="五段動詞「書く（かく）」想改成否定「書かない」，詞尾「く」在五十音要移到哪一段？",
+        options=("A. a 段（か）→ 書かない", "B. i 段（き）→ 書きない"),
+        correct_index=0,
+        explanation="五段動詞接「ない」固定移到同行的 a 段（か・さ・た・な…）；移到 i 段（き）則用來接禮貌形「書きます」。",
+    ),
+    AmberWarmupQuestion(
+        concept_key="stance",
+        tag="自然口語",
+        prompt="和朋友聊天想自然解釋「我剛才一直在等啊」，最像日本人日常說法的是：",
+        options=("A. 待っていたのです", "B. 待ってたんだよ"),
+        correct_index=1,
+        explanation="真實對話常把「ていた」縮成「てた」、「のだ」縮成「んだ」，再補句尾「よ」帶出解釋語氣，聽起來自然不僵硬。",
+    ),
+)
+
+
+def build_amber_token_intuition(
+    token: Token,
+    sentence: str,
+    analysis: SentenceGrammarAnalysis | None,
+    focus: Focus | None = None,
+) -> tuple[tuple[str, str], ...]:
+    """為「實戰伴讀」查詞面板產生 3 格精簡 Amber 語感卡片（所在位置・搭配活用・跟讀語調）。"""
+    from galgame_anki.core.grammar_engine import split_modifier_and_head
+
+    surf = token.surface or token.lemma
+    lemma = token.lookup.lemma if token.lookup else token.lemma
+    reading = (token.lookup.reading if token.lookup else "") or token.reading or surf
+
+    # ① 所在骨架位置
+    pos_tip = "位於句子主體中，可先看句尾主要部再回頭對照它的角色。"
+    split = split_modifier_and_head(analysis, sentence) if sentence else None
+    if split is not None:
+        if surf and surf in split.head_text:
+            pos_tip = f"位於句尾【★ 主要部】「{split.head_text}」，是整句話最核心的結論動作。"
+        else:
+            hit_mod = next((f"{lbl}「{txt}」" for lbl, txt in split.modifiers if surf and surf in txt), "")
+            if hit_mod:
+                pos_tip = f"位於前方【修飾部】{hit_mod}，用來鋪陳或限定句尾主要部「{split.head_text}」。"
+            else:
+                pos_tip = f"先抓住句尾主要部「{split.head_text}」，再回頭看「{surf}」如何修飾它。"
+
+    # ② 搭配與活用邏輯
+    lesson = lesson_for_token(token)
+    if lesson is not None:
+        logic_tip = f"由原形「{lesson.lemma}」變化成「{lesson.surface}」（{FORMS[lesson.form][0]}）：{lesson.rule}"
+    elif focus is not None and focus.evidence:
+        from galgame_anki.core.study_map import CONCEPTS
+
+        if len(focus.evidence) <= 14 and focus.key in CONCEPTS:
+            logic_tip = f"「{focus.evidence}」：{CONCEPTS[focus.key].rule}"
+        else:
+            logic_tip = focus.evidence
+    elif lemma and surf != lemma:
+        logic_tip = f"在台詞裡活用成「{surf}」，原形是「{lemma}」；記住語幹不變、詞尾決定時態與語氣。"
+    else:
+        logic_tip = f"以「{surf}」為中心，連同相鄰的助詞或動詞當作一整組語塊來記，語感最牢。"
+
+    # ③ 跟讀語調與節奏
+    pitches = token.lookup.pitches if (token.lookup and token.lookup.pitches) else []
+    if pitches:
+        p0 = str(pitches[0])
+        if p0 == "0":
+            tone_desc = "平板型 [0]（低起高平不降）"
+        elif p0 == "1":
+            tone_desc = "頭高型 [1]（第 1 拍高，之後下降）"
+        else:
+            tone_desc = f"第 {p0} 拍後下降 [{p0}]"
+        shadow_tip = f"讀音「{reading}」· {tone_desc}。開口連著前後詞一起跟讀兩遍，把聲音節奏刻進耳朵。"
+    else:
+        shadow_tip = f"讀音「{reading}」。別逐字拆唸，試著配合句尾語氣一整串跟讀兩遍。"
+
+    return (
+        ("① 句子骨架位置", pos_tip),
+        ("② 活用與搭配邏輯", logic_tip),
+        ("③ 跟讀語調提示", shadow_tip),
     )

@@ -14,6 +14,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMenu,
@@ -27,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from galgame_anki.core.study_map import CONCEPTS, focus_for
+from galgame_anki.core.study_steps import build_amber_token_intuition
 from galgame_anki.core.verb_lesson import FORMS, VerbLesson, lesson_for_token
 from galgame_anki.core.context_meaning import (
     analyze_lookup_context,
@@ -1431,10 +1433,74 @@ class LookupDetailPanel(QFrame):
             self.en_view.clear()
             self.en_view.add_muted_hint(f"日英詞典無「{token.surface}」詞條。", p)
 
+        self._append_amber_intuition_card(token, sentence)
+
         if dict_preference == "monolingual" and match and match.monolingual_entries:
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.mono_view))
         else:
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.bi_view))
+
+    def _append_amber_intuition_card(self, token: Token, sentence: str) -> None:
+        """在「本句義」下方附上 3 格精簡 Amber 語感卡片（消除空白並引導進入系統微課）。"""
+        p = get_palette(self._theme_name)
+        items = build_amber_token_intuition(token, sentence, self._current_analysis, self.study_link.focus)
+        self._last_intuition_items = items
+        if not items:
+            return
+
+        box = QFrame()
+        box.setObjectName("AmberIntuitionBox")
+        box.setStyleSheet(
+            f"QFrame#AmberIntuitionBox {{ background:{p.bg_input}; border:1px solid {p.border}; border-radius:9px; }}"
+        )
+        vl = QVBoxLayout(box)
+        vl.setContentsMargins(11, 8, 11, 9)
+        vl.setSpacing(6)
+
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        title_lbl = QLabel("💡 Amber 語感一句話 · 為什麼這句這樣說？")
+        title_lbl.setStyleSheet(
+            f"font-size:12px; font-weight:500; color:{p.accent_lilac}; background:transparent; border:none;"
+        )
+        head.addWidget(title_lbl)
+        head.addStretch()
+        if self.study_link.focus is not None:
+            concept_title = CONCEPTS[self.study_link.focus.key].title if self.study_link.focus.key in CONCEPTS else "系統微課"
+            short_ct = concept_title[:12] + ("…" if len(concept_title) > 12 else "")
+            link_btn = QPushButton(f"打開「{short_ct}」微課 →")
+            link_btn.setObjectName("GhostBtn")
+            link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            link_btn.setStyleSheet("padding:2px 8px; font-size:11.5px;")
+            link_btn.clicked.connect(lambda _c=False: self.study_link.open_focus())
+            head.addWidget(link_btn)
+        vl.addLayout(head)
+
+        grid = QGridLayout()
+        grid.setSpacing(7)
+        for col, (k, v) in enumerate(items):
+            cell = QFrame()
+            cell.setStyleSheet(
+                f"QFrame {{ background:{p.bg_surface}; border:1px solid {p.border}; border-radius:7px; }}"
+            )
+            cl = QVBoxLayout(cell)
+            cl.setContentsMargins(9, 7, 9, 7)
+            cl.setSpacing(2)
+            kl = QLabel(k)
+            kl.setStyleSheet(
+                f"font-size:11px; font-weight:500; color:{p.accent_pink}; background:transparent; border:none;"
+            )
+            vlbl = QLabel(v)
+            vlbl.setWordWrap(True)
+            vlbl.setStyleSheet(
+                f"font-size:11.5px; color:{p.text_primary}; background:transparent; border:none;"
+            )
+            cl.addWidget(kl)
+            cl.addWidget(vlbl)
+            grid.addWidget(cell, 0, col)
+        vl.addLayout(grid)
+        # plain_text 留空以維持 bi_view.toPlainText() 純淨為詞典與語境釋義
+        self.bi_view.add_block(box, "")
 
 
 @lru_cache(maxsize=1)

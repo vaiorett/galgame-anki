@@ -27,14 +27,29 @@ class Concept:
     second_reading: str
 
 
-# 對齊 Amber.L (@amberjapanese) 語言學架構：五大系統邏輯軸
+# 對齊 Amber.L (@amberjapanese) 語言學架構：零基礎打底 ＋ 五大系統邏輯軸（共 6 階 26 關）
+_B_FOUNDATION = "⓪ 五十音與音調打底"
 _B_SKELETON = "① 句子骨架（主要部 vs 修飾部）"
-_B_PARTICLE = "② 助詞思維（非死背翻譯）"
+_B_PARTICLE = "② 助詞思維與修飾"
 _B_VERB = "③ 動詞語幹活用系統"
 _B_VIEW = "④ 視點・動詞體・時態真相"
 _B_NUANCE = "⑤ 語感與母語者自然度"
 
 CONCEPTS = {
+    # === Stage 0：五十音與音調打底 ===
+    "kana_rows": Concept(_B_FOUNDATION, "五十音行段規律（動詞活用鑰匙）", "", "別死背 46 個零散符號！五十音是『5 個母音（あいうえお段）× 子音行』的座標表——日後五段動詞活用，全靠這 5 個段位上下移動。",
+        "書く → 書かない（か段）", "書く → 書きます（き段）", "「く（u段）」往上移到「か（a段）」接ない表否定，移到「き（i段）」接ます表禮貌；看懂行段座標，動詞變化不必死背。",
+        "五段動詞「行く（いく）」的詞尾「く」往下移到 e 段（能去）會變成哪個音？", "け → 行ける（能去）。か・き・く・け・こ 正好對應五個活用段！", "gmod/", "寫 → 不寫（u段 → a段）。", "寫 → 寫（禮貌：u段 → i段）。",
+        "かく → かかない", "かく → かきます"),
+    "kana_voicing": Concept(_B_FOUNDATION, "清濁音・促音・長音節拍", "kana_rows", "日語是嚴格算拍子的語言（モーラ）：促音「っ」佔一整拍停頓、長音拉長一拍，漏拍或濁音混掉會變成完全不同的詞。",
+        "きて（2 拍）", "きって（3 拍）", "「きて」是 ki-te 兩拍（來吧）；「きって」中間多了促音小「っ」停頓一拍成 ki-Q-te（郵票／切）。長音同理：おばさん（阿姨）vs おばあさん（奶奶）。",
+        "「おじさん」和「おじいさん」差在一個長音「い」，意思各自是什麼？", "おじさん＝叔叔／大叔；おじいさん＝爺爺。長短拍直接改變詞義。", "gmod/", "來吧（来て · 2 拍）。", "郵票／請切開（切手／切って · 3 拍）。",
+        "き・て", "き・っ・て"),
+    "pitch_accent": Concept(_B_FOUNDATION, "高低音調直覺（平板・頭高・尾高）", "kana_voicing", "日語不是中文四聲，而是『高／低』兩階落差：[0] 平板低起高平不降，[1] 頭高第一拍降，[2] 以上在該拍後下降。",
+        "あめ [1]（雨 · 高→低）", "あめ [0]（糖果 · 低→高）", "同樣讀音「あめ」，頭高 [1] 是天空下的雨；平板 [0] 是吃的糖果。看動漫跟讀時跟著高低線模仿，就能快速聽出母語節奏。",
+        "音調「はし [1]（高→低）」和「はし [2]（低→高→低）」，哪一個是吃飯用的『筷子』？", "はし [1]（頭高）是筷子；はし [2]（尾高）是橋。", "gmod/", "雨（第一拍高、第二拍降）。", "糖果（第一拍低、第二拍升平）。",
+        "あ↘め [1]", "あ↗め [0]"),
+
     # === 軸一：句子骨架（主要部 vs 修飾部） ===
     "skeleton_mod": Concept(_B_SKELETON, "主要部 vs 修飾部拆解", "", "日語核心結論永遠在句尾『主要部』；前方所有形容詞、子句與助詞片語都是限定它的『修飾部』。",
         "友達に声をかけた。", "昨日駅で偶然会った友達に声をかけた。", "不管句子拉得多長，先跳到句尾抓主要部「声をかけた（搭話了）」，再回頭看「昨日駅で偶然会った」如何修飾「友達」。",
@@ -62,6 +77,10 @@ CONCEPTS = {
         "部屋にいる。", "部屋で勉強する。", "單純存在於空間（いる／ある）是靜態落點用「に」；在空間裡執行動作（勉強する）是動態舞台用「で」。",
         "『在車站等朋友』因為『等』是動作，車站後面要用「に」還是「で」？", "駅で待つ。動態動作的發生地點用「で」。", "gmod/", "在房間裡。", "在房間讀書。",
         "へやに いる", "へやで べんきょうする"),
+    "adj_modifier": Concept(_B_PARTICLE, "い形容詞 vs な形容詞修飾", "particle_space", "修飾名詞永遠放前面：い形容詞直接「〜い＋名詞」；な形容詞修飾名詞時一定要補上連結器「な」。",
+        "広い部屋。", "静かな部屋。", "「広い」是い形容詞直接接名詞；「静か」是な形容詞，接名詞必補「な」。注意「きれい／有名」雖以い結尾卻屬於な形容詞！",
+        "想說『美麗的花』，「きれい」是な形容詞，應說「きれいの花」還是「きれいな花」？", "きれいな花。な形容詞修飾名詞固定加「な」，不加「の」。", "gmod/", "寬敞的房間。", "安靜的房間。",
+        "ひろい へや", "しずかな へや"),
 
     # === 軸三：動詞語幹活用系統 ===
     "form": Concept(_B_VERB, "語幹不變，系統化換詞尾", "", "不死背零散口訣：先分清五段／一段／不規則，保留詞幹不變，只替換詞尾段音來加一層語法意義。",
@@ -351,3 +370,148 @@ def lineage(key):
     while CONCEPTS[result[-1]].parent:
         result.append(CONCEPTS[result[-1]].parent)
     return list(reversed(result))
+
+
+@dataclass(frozen=True)
+class AmberStage:
+    """Amber.L（@amberjapanese）六階系統自學路線中的單一階段。"""
+
+    stage_id: str
+    order: int
+    short_title: str
+    full_title: str
+    mindset: str
+    concept_keys: tuple[str, ...]
+    duration_hint: str = "每關約 3 分鐘"
+
+
+AMBER_STAGES: tuple[AmberStage, ...] = (
+    AmberStage(
+        stage_id="stage_0_kana",
+        order=0,
+        short_title="五十音與音調",
+        full_title="Stage 0 · 五十音與音調打底",
+        mindset="五十音不是零散符號表——看懂行段座標與高低音調，未來五段動詞活用與聽力一次打通。",
+        concept_keys=("kana_rows", "kana_voicing", "pitch_accent"),
+    ),
+    AmberStage(
+        stage_id="stage_1_skeleton",
+        order=1,
+        short_title="句子骨架",
+        full_title="Stage 1 · 句子骨架（主要部 vs 修飾部）",
+        mindset="別用中文語序從頭硬翻！日語核心結論永遠在最後面的「主要部」，前面全是層層疊加的「修飾部」。",
+        concept_keys=("skeleton_mod", "roles", "condition", "trend"),
+    ),
+    AmberStage(
+        stage_id="stage_2_particles",
+        order=2,
+        short_title="助詞與修飾",
+        full_title="Stage 2 · 助詞思維與形容詞修飾",
+        mindset="助詞不是死背的中文翻譯，而是日本人的思考座標：主題は vs 焦點が、靜態落點に vs 動態舞台で。",
+        concept_keys=("particle_wa_ga", "particle_space", "adj_modifier"),
+    ),
+    AmberStage(
+        stage_id="stage_3_verbs",
+        order=3,
+        short_title="動詞活用系統",
+        full_title="Stage 3 · 動詞語幹活用系統",
+        mindset="拒絕死背零散公式：先分五段・一段・不規則，保留語幹不變，逐層替換詞尾加上否定、可能與補助意義。",
+        concept_keys=("form", "negative", "ability", "connect", "completion", "prepare"),
+    ),
+    AmberStage(
+        stage_id="stage_4_viewpoint",
+        order=4,
+        short_title="視點與時態",
+        full_title="Stage 4 · 視點・動詞體・時態真相",
+        mindset="學會用日本人鏡頭看事件：自他動詞看誰施力、ている分清進行與結果狀態、てくる／ていく／くれる看內外方向。",
+        concept_keys=("pair", "state", "perspective_dir", "giving_receiving"),
+    ),
+    AmberStage(
+        stage_id="stage_5_immersion",
+        order=5,
+        short_title="語感與跟讀",
+        full_title="Stage 5 · 母語語感・跟讀與實戰沉浸",
+        mindset="從看懂走向聽懂與說出口：搭配語塊、自然口語縮音，搭配每天 10 分鐘動畫／遊戲實戰跟讀。",
+        concept_keys=("word", "stance", "register", "compound", "feelings", "idiom"),
+    ),
+)
+
+ALL_STAGE_CONCEPT_KEYS: tuple[str, ...] = tuple(
+    key for st in AMBER_STAGES for key in st.concept_keys
+)
+
+
+def stage_for_concept(key: str) -> AmberStage | None:
+    for st in AMBER_STAGES:
+        if key in st.concept_keys:
+            return st
+    return None
+
+
+def next_recommended_concept(completed: set[str]) -> str:
+    """依 Amber 六階順序回傳下一堂尚未過關的微課鍵名；全數通關時回到核心骨架。"""
+    for key in ALL_STAGE_CONCEPT_KEYS:
+        if key not in completed:
+            return key
+    return "skeleton_mod"
+
+
+def next_concept_after(current_key: str, completed: set[str]) -> str | None:
+    """完成目前關卡後，優先推往後續第一個未過關關卡（若後半部都過關則回頭補前面未完成關卡）。"""
+    if current_key in ALL_STAGE_CONCEPT_KEYS:
+        idx = ALL_STAGE_CONCEPT_KEYS.index(current_key)
+        for key in ALL_STAGE_CONCEPT_KEYS[idx + 1 :]:
+            if key not in completed:
+                return key
+    for key in ALL_STAGE_CONCEPT_KEYS:
+        if key != current_key and key not in completed:
+            return key
+    return None
+
+
+def get_amber_roadmap_summary(completed: set[str]) -> dict[str, object]:
+    """統整 Amber 六階自學路線的整體進度、各階完成度與今日推薦微課。"""
+    valid_done = {k for k in completed if k in CONCEPTS}
+    next_key = next_recommended_concept(valid_done)
+    next_stage = stage_for_concept(next_key) or AMBER_STAGES[0]
+    stage_rows = []
+    for st in AMBER_STAGES:
+        done_cnt = sum(1 for k in st.concept_keys if k in valid_done)
+        tot_cnt = len(st.concept_keys)
+        if done_cnt >= tot_cnt:
+            state = "done"
+        elif st.stage_id == next_stage.stage_id:
+            state = "current"
+        elif done_cnt > 0:
+            state = "started"
+        else:
+            state = "todo"
+        first_pending = next((k for k in st.concept_keys if k not in valid_done), st.concept_keys[0])
+        stage_rows.append(
+            {
+                "stage": st,
+                "done": done_cnt,
+                "total": tot_cnt,
+                "state": state,
+                "first_pending": first_pending,
+            }
+        )
+    step_in_stage = (
+        next_stage.concept_keys.index(next_key) + 1
+        if next_key in next_stage.concept_keys
+        else 1
+    )
+    total_all = len(ALL_STAGE_CONCEPT_KEYS)
+    done_all = len(valid_done)
+    return {
+        "done_total": done_all,
+        "total": total_all,
+        "percent": int(round(done_all * 100 / max(1, total_all))),
+        "next_key": next_key,
+        "next_concept": CONCEPTS[next_key],
+        "next_stage": next_stage,
+        "step_in_stage": step_in_stage,
+        "stage_total": len(next_stage.concept_keys),
+        "stage0_done": all(k in valid_done for k in AMBER_STAGES[0].concept_keys),
+        "stages": stage_rows,
+    }
