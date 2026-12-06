@@ -74,10 +74,11 @@ class AppConfig:
     capture_screenshot_on_mine: bool = True
     quick_forge_before_mine: bool = False
     active_voice_pack_id: str = ""                # 可手動指定目前優先使用的人聲索引包（空字串＝自動依遊戲配對）
-    # mpv 動畫進階沉浸（sub-transition 無字幕自動倍速 ＋ 精讀句尾暫停）
+    # mpv 動畫進階沉浸（sub-transition 無字幕自動倍速 ＋ 精讀句尾暫停 ＋ 覆蓋層動態隱藏原字幕）
     mpv_auto_speedup: bool = False
     mpv_fast_speed: float = 2.0
     mpv_auto_pause_sub_end: bool = False
+    mpv_hide_native_sub_with_overlay: bool = True
 
     # 啟動預設直接顯示主視窗，覆蓋層僅於手動開啟時顯示（勾選後才啟動即收進系統匣）
     start_in_tray_overlay: bool = False
@@ -95,6 +96,14 @@ class AppConfig:
     overlay_replace_mode: bool = True      # 預設開啟「遮蓋替換模式」：不透明蓋住遊戲原對話文字，不看 2 份字幕！
     overlay_backdrop: str = "vn_dark"      # vn_dark (深黑對話框) | vn_paper (暖白對話框) | cinema_black (純黑字幕條)
     overlay_text_align: str = "left"       # left (左對齊) | center (居中對齊)
+    overlay_mpv_auto_fit: bool = True      # mpv 播放時依每句字幕長度自動調整覆蓋層寬高（不覆寫 Galgame 固定尺寸）
+    overlay_auto_hide_on_source_close: bool = True  # Galgame 或 mpv 關閉時自動隱藏覆蓋層
+    overlay_font_family: str = "Noto Sans CJK JP"   # 覆蓋層字幕字體家族
+    overlay_font_weight: int = 500                  # 覆蓋層字重（400 Regular / 500 Medium）
+    overlay_text_color: str = "#EAE5DA"             # 覆蓋層護眼柔和字幕色（預設柔暖象牙白，取代刺眼純白）
+    overlay_stroke_enabled: bool = True             # 覆蓋層字幕黑色外描邊（確保暗景亮景皆清晰）
+    overlay_stroke_width: float = 2.2               # 黑色描邊寬度（px）
+    overlay_shadow_enabled: bool = True             # 覆蓋層字幕柔和陰影
     overlay_blind_listen: bool = False     # 選用「先聽後看／盲聽模式」：預設關閉；開啟後隱藏台詞直到滑鼠懸停或按 ↺ 重聽
     overlay_guide_dismissed: bool = False
     first_run_completed: bool = False

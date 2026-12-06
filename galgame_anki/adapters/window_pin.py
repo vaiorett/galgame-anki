@@ -186,12 +186,14 @@ def build_kwin_pin_script(
     initial_geometry: tuple[int, int, int, int] | None = None,
     toast_title: str = TOAST_WINDOW_TITLE,
     position_service: str = "",
+    anchor_center: bool = False,
 ) -> str:
-    """產生 KWin 6 JS 腳本：控制覆蓋層、查詞浮窗與右下角收錄通知置頂、記憶拖曳位置並在字幕改變尺寸時維持螢幕邊界。"""
+    """產生 KWin 6 JS 腳本：控制覆蓋層、查詞浮窗與右下角收錄通知置頂、記憶拖曳位置並在字幕改變尺寸時維持錨點與螢幕邊界。"""
     ov_js = json.dumps(overlay_title, ensure_ascii=False)
     pop_js = json.dumps(popup_title, ensure_ascii=False)
     toast_js = json.dumps(toast_title, ensure_ascii=False)
     pin_js = "true" if pinned else "false"
+    center_js = "true" if anchor_center else "false"
     if initial_geometry is not None:
         ix, iy, iw, ih = initial_geometry
         init_geom_js = f"{{ x: {int(ix)}, y: {int(iy)}, width: {int(iw)}, height: {int(ih)} }}"
@@ -203,8 +205,10 @@ const OVERLAY_TITLE = {ov_js};
 const POPUP_TITLE = {pop_js};
 const TOAST_TITLE = {toast_js};
 const PINNED = {pin_js};
+const ANCHOR_CENTER = {center_js};
 const positionService = {json.dumps(position_service)};
 let savedOverlayGeom = {init_geom_js};
+let anchorOverlayGeom = {init_geom_js};
 let placingOverlay = false;
 let placingToast = false;
 
@@ -228,28 +232,43 @@ function rememberOverlayPosition(w) {{
     const g = w.frameGeometry;
     if (w.move || w.resize || !savedOverlayGeom || (savedOverlayGeom.width === g.width && savedOverlayGeom.height === g.height)) {{
         savedOverlayGeom = {{ x: g.x, y: g.y, width: g.width, height: g.height }};
+        anchorOverlayGeom = {{ x: g.x, y: g.y, width: g.width, height: g.height }};
         return;
     }}
-    let desiredX = g.x;
-    let desiredY = g.y;
+    const base = anchorOverlayGeom || savedOverlayGeom;
+    let desiredX = base.x;
+    let desiredY = base.y;
     let area;
     try {{
         area = workspace.clientArea(KWin.MaximizeArea, w);
     }} catch (_e) {{
         area = null;
     }}
-    if (area) {{
-        if (Math.abs(area.x + area.width - (savedOverlayGeom.x + savedOverlayGeom.width)) <= 24)
-            desiredX = savedOverlayGeom.x + savedOverlayGeom.width - g.width;
-        if (Math.abs(area.y + area.height - (savedOverlayGeom.y + savedOverlayGeom.height)) <= 24)
-            desiredY = savedOverlayGeom.y + savedOverlayGeom.height - g.height;
+    if (area && area.width > 0 && area.height > 0) {{
+        const areaRight = area.x + area.width;
+        const areaBottom = area.y + area.height;
+        const baseRight = base.x + base.width;
+        const baseBottom = base.y + base.height;
+        const baseCenterX = base.x + base.width / 2;
+        const areaCenterX = area.x + area.width / 2;
+        const baseCenterY = base.y + base.height / 2;
+        const areaCenterY = area.y + area.height / 2;
+
+        if (Math.abs(areaRight - baseRight) <= 24) {{
+            desiredX = baseRight - g.width;
+        }} else if (ANCHOR_CENTER || Math.abs(baseCenterX - areaCenterX) <= 80) {{
+            desiredX = Math.round(baseCenterX - g.width / 2);
+        }}
+        if (Math.abs(areaBottom - baseBottom) <= 24 || baseCenterY >= areaCenterY) {{
+            desiredY = baseBottom - g.height;
+        }}
     }}
     const rect = clampRect(w, desiredX, desiredY, g.width, g.height);
-    savedOverlayGeom = rect;
+    savedOverlayGeom = {{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }};
     if (g.x === rect.x && g.y === rect.y) return;
     placingOverlay = true;
     try {{
-        w.frameGeometry = rect;
+        w.frameGeometry = {{ x: rect.x, y: rect.y, width: rect.width, height: rect.height }};
     }} finally {{
         placingOverlay = false;
     }}
@@ -300,6 +319,9 @@ function applyToWindow(w) {{
         if (w.frameGeometry) {{
             const geometry = w.frameGeometry;
             savedOverlayGeom = {{ x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }};
+            if (!anchorOverlayGeom) {{
+                anchorOverlayGeom = {{ x: geometry.x, y: geometry.y, width: geometry.width, height: geometry.height }};
+            }}
         }}
     }} else if (w.caption === POPUP_TITLE) {{
         w.keepAbove = PINNED;
@@ -318,12 +340,16 @@ function applyToWindow(w) {{
 function trackWindow(w) {{
     if (!w) return;
     applyToWindow(w);
-    if (positionService && w.interactiveMoveResizeFinished) {{
+    if (w.interactiveMoveResizeFinished) {{
         w.interactiveMoveResizeFinished.connect(() => {{
             if (w.caption !== OVERLAY_TITLE || !w.frameGeometry) return;
             const g = w.frameGeometry;
-            callDBus(positionService, "{POSITION_PATH}", "{POSITION_INTERFACE}", "rememberPosition",
-                     String(Math.round(g.x)), String(Math.round(g.y)));
+            savedOverlayGeom = {{ x: g.x, y: g.y, width: g.width, height: g.height }};
+            anchorOverlayGeom = {{ x: g.x, y: g.y, width: g.width, height: g.height }};
+            if (positionService) {{
+                callDBus(positionService, "{POSITION_PATH}", "{POSITION_INTERFACE}", "rememberPosition",
+                         String(Math.round(g.x)), String(Math.round(g.y)));
+            }}
         }});
     }}
     if (w.captionChanged) {{

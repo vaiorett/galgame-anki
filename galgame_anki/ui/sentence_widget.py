@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor
+import math
+
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
-    QGraphicsDropShadowEffect,
     QLayout,
     QLayoutItem,
     QPushButton,
@@ -20,6 +21,226 @@ from galgame_anki.core.tokenizer import (
     contains_kanji,
 )
 from galgame_anki.ui.theme import get_palette
+
+# 護眼柔和字幕配色預設（取代刺眼純白 #FFFFFF）
+SUBTITLE_COLOR_PRESETS: tuple[tuple[str, str], ...] = (
+    ("柔暖象牙白（推薦）", "#EAE5DA"),
+    ("護眼米白", "#EDE7D5"),
+    ("柔霧灰白", "#E2E4EA"),
+    ("淺霧青白", "#DCE6EC"),
+)
+
+# 精選常見日文字體優先排序與中文標註
+_PREFERRED_JP_FONTS: tuple[tuple[str, str], ...] = (
+    ("Noto Sans CJK JP", "現代黑體"),
+    ("BIZ UDPGothic", "森澤護眼黑體"),
+    ("BIZ UDGothic", "森澤黑體"),
+    ("M+ 1p", "圓潤現代黑體"),
+    ("M+ 2p", "圓潤黑體"),
+    ("M+ 1c", "圓角黑體"),
+    ("Source Han Sans JP", "思源黑體"),
+    ("Noto Serif CJK JP", "日系明朝體"),
+    ("BIZ UDPMincho", "森澤護眼明朝"),
+    ("Source Han Serif JP", "思源宋體"),
+    ("IPAexGothic", "IPA 標準黑體"),
+    ("IPAexMincho", "IPA 標準明朝"),
+    ("IPAGothic", "IPA 黑體"),
+    ("IPAMincho", "IPA 明朝"),
+    ("Noto Sans Mono CJK JP", "等寬黑體"),
+    ("Droid Sans Japanese", "經典日文字體"),
+    ("VL PGothic", "VL 比例黑體"),
+)
+
+
+def discover_japanese_fonts() -> list[tuple[str, str]]:
+    """偵測系統目前已安裝的日文字體，回傳 [(font_family, display_label), ...]。"""
+    try:
+        ja_families = set(QFontDatabase.families(QFontDatabase.WritingSystem.Japanese))
+        all_families = set(QFontDatabase.families())
+    except Exception:
+        ja_families = set()
+        all_families = set()
+
+    results: list[tuple[str, str]] = []
+    seen: set[str] = set()
+
+    for fam, desc in _PREFERRED_JP_FONTS:
+        if fam in ja_families or fam in all_families:
+            results.append((fam, f"{fam}（{desc}）"))
+            seen.add(fam)
+
+    for fam in sorted(ja_families):
+        if fam in seen:
+            continue
+        low = fam.lower()
+        # 略過純繁簡或韓文變體以保持清單俐落
+        if any(tag in low for tag in ("cjk tc", "cjk sc", "cjk hk", "cjk kr")):
+            continue
+        results.append((fam, fam))
+        seen.add(fam)
+        if len(results) >= 16:
+            break
+
+    if not results:
+        results.append(("Noto Sans CJK JP", "Noto Sans CJK JP（現代黑體）"))
+    return results
+
+
+def _normalize_hex_color(color_str: str, fallback: str = "#EAE5DA") -> str:
+    c = QColor((color_str or "").strip())
+    return c.name().upper() if c.isValid() else fallback
+
+
+class _OutlinedTokenButton(QPushButton):
+    """自繪電影級字幕詞元按鈕：支援 crisp 黑色圓角外描邊（QPainterPath）＋柔和陰影＋護眼柔白填色。"""
+
+    def __init__(self, raw_text: str, parent: QWidget | None = None) -> None:
+        super().__init__(raw_text.replace("&", "&&"), parent)
+        self._raw_text = raw_text
+        self._font = QFont("Noto Sans CJK JP")
+        self._font.setPixelSize(22)
+        self._font.setWeight(QFont.Weight.Medium)
+        self._fill_color = QColor("#EAE5DA")
+        self._hover_fill = QColor("#F5F1E8")
+        self._bg_color = QColor(0, 0, 0, 0)
+        self._hover_bg = QColor(244, 114, 182, 72)
+        self._underline_color = QColor(0, 0, 0, 0)
+        self._underline_dotted = False
+        self._stroke_enabled = True
+        self._stroke_width = 2.2
+        self._stroke_color = QColor("#0B0D14")
+        self._shadow_enabled = True
+        self._is_punctuation = False
+        self._hovered = False
+        self.setFlat(True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0px; }")
+
+    def configure_visuals(
+        self,
+        *,
+        font: QFont,
+        fill_color: QColor,
+        hover_fill: QColor,
+        bg_color: QColor,
+        hover_bg: QColor,
+        underline_color: QColor,
+        underline_dotted: bool,
+        stroke_enabled: bool,
+        stroke_width: float,
+        stroke_color: QColor,
+        shadow_enabled: bool,
+        is_punctuation: bool,
+    ) -> None:
+        self._font = QFont(font)
+        self._fill_color = QColor(fill_color)
+        self._hover_fill = QColor(hover_fill)
+        self._bg_color = QColor(bg_color)
+        self._hover_bg = QColor(hover_bg)
+        self._underline_color = QColor(underline_color)
+        self._underline_dotted = bool(underline_dotted)
+        self._stroke_enabled = bool(stroke_enabled)
+        self._stroke_width = max(0.0, min(4.5, float(stroke_width)))
+        self._stroke_color = QColor(stroke_color)
+        self._shadow_enabled = bool(shadow_enabled)
+        self._is_punctuation = bool(is_punctuation)
+        self.setFont(self._font)
+        self.updateGeometry()
+        self.update()
+
+    def _paddings(self) -> tuple[int, int, int, int]:
+        sw = math.ceil(self._stroke_width) if self._stroke_enabled else 0
+        extra_shadow = 2 if self._shadow_enabled else 0
+        # 緊湊橫向留白：剛好包住黑色外描邊，讓相鄰日文詞元呈現自然連貫的電影字幕間距
+        pad_x = sw + (0 if self._is_punctuation else 1)
+        pad_top = sw + 2
+        pad_bottom = sw + extra_shadow + 3
+        return pad_x, pad_top, pad_x, pad_bottom
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        fm = QFontMetrics(self._font)
+        pl, pt, pr, pb = self._paddings()
+        text_w = max(4, fm.horizontalAdvance(self._raw_text))
+        text_h = max(12, fm.height())
+        return QSize(text_w + pl + pr, text_h + pt + pb)
+
+    def minimumSizeHint(self) -> QSize:  # noqa: N802
+        return self.sizeHint()
+
+    def enterEvent(self, event) -> None:  # noqa: N802
+        if self.isEnabled():
+            self._hovered = True
+            self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:  # noqa: N802
+        if self._hovered:
+            self._hovered = False
+            self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+
+        rect = QRectF(self.rect())
+        bg = self._hover_bg if (self._hovered and self.isEnabled()) else self._bg_color
+        if bg.alpha() > 0:
+            bg_path = QPainterPath()
+            bg_path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0)
+            painter.fillPath(bg_path, bg)
+
+        if self._underline_color.alpha() > 0:
+            pen = QPen(
+                self._underline_color,
+                2.0,
+                Qt.PenStyle.DotLine if self._underline_dotted else Qt.PenStyle.SolidLine,
+            )
+            painter.setPen(pen)
+            y_line = rect.bottom() - 1.5
+            painter.drawLine(QPointF(rect.left() + 2.0, y_line), QPointF(rect.right() - 2.0, y_line))
+
+        fm = QFontMetrics(self._font)
+        pl, pt, _pr, _pb = self._paddings()
+        baseline_y = float(pt + fm.ascent())
+        path = QPainterPath()
+        path.addText(QPointF(float(pl), baseline_y), self._font, self._raw_text)
+
+        sw = self._stroke_width if self._stroke_enabled else 0.0
+        if self._shadow_enabled:
+            # 兩層柔和電影陰影（低不透明度外暈＋貼近底影）
+            for dy, spread, alpha in (
+                (2.4, sw * 2.0 + 3.6, 58),
+                (1.6, sw * 2.0 + 1.4, 138),
+            ):
+                painter.save()
+                painter.translate(0.0, dy)
+                spen = QPen(
+                    QColor(0, 0, 0, alpha),
+                    max(1.4, spread),
+                    Qt.PenStyle.SolidLine,
+                    Qt.PenCapStyle.RoundCap,
+                    Qt.PenJoinStyle.RoundJoin,
+                )
+                painter.strokePath(path, spen)
+                if sw <= 0.0:
+                    painter.fillPath(path, QColor(0, 0, 0, alpha))
+                painter.restore()
+
+        if self._stroke_enabled and sw > 0.0:
+            pen = QPen(
+                self._stroke_color,
+                sw * 2.0,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+            painter.strokePath(path, pen)
+
+        fill = self._hover_fill if (self._hovered and self.isEnabled()) else self._fill_color
+        painter.fillPath(path, fill)
+        painter.end()
 
 
 class FlowLayout(QLayout):
@@ -66,6 +287,16 @@ class FlowLayout(QLayout):
 
     def heightForWidth(self, width: int) -> int:
         return self._do_layout(QRect(0, 0, width, 0), test_only=True)
+
+    def single_line_width(self) -> int:
+        """計算全部詞元排在同一行所需的自然寬度（含左右內距與詞間距）。"""
+        m = self.contentsMargins()
+        total = 0
+        for idx, item in enumerate(self._items):
+            if idx > 0:
+                total += self._h_spacing
+            total += item.sizeHint().width()
+        return total + m.left() + m.right()
 
     def setGeometry(self, rect: QRect) -> None:
         super().setGeometry(rect)
@@ -134,6 +365,12 @@ class InteractiveSentenceWidget(QWidget):
         self._show_furigana = False
         self._theme_name = theme_name
         self._cinema_shadow = False
+        self._font_family = "Noto Sans CJK JP"
+        self._font_weight = 500
+        self._text_color = ""        # 空字串＝跟隨主題；設值時套用護眼柔白或自訂色
+        self._stroke_enabled = False
+        self._stroke_width = 2.2
+        self._shadow_enabled = False
         self._text_align = "left"
         self._hover_enabled = False
         self._selected_index: int = -1
@@ -170,12 +407,31 @@ class InteractiveSentenceWidget(QWidget):
         if not enabled:
             self._hover_timer.stop()
 
+    def natural_single_line_width(self) -> int:
+        """回傳目前句子的單行自然寬度（已先套用樣式表字體大小）。"""
+        for btn, _tok in self._buttons:
+            btn.ensurePolished()
+        return self._flow.single_line_width()
+
+    def content_height_for_width(self, width: int) -> int:
+        """回傳在指定寬度下自動換行所需的實際內容高度。"""
+        for btn, _tok in self._buttons:
+            btn.ensurePolished()
+        return self._flow.heightForWidth(max(40, int(width)))
+
     def set_display_options(
         self,
         font_size: int,
         show_furigana: bool,
         theme_name: str | None = None,
         cinema_shadow: bool | None = None,
+        *,
+        font_family: str | None = None,
+        font_weight: int | None = None,
+        text_color: str | None = None,
+        stroke_enabled: bool | None = None,
+        stroke_width: float | None = None,
+        shadow_enabled: bool | None = None,
     ) -> None:
         self._font_size = font_size
         self._show_furigana = show_furigana
@@ -183,13 +439,28 @@ class InteractiveSentenceWidget(QWidget):
             self._theme_name = theme_name
         if cinema_shadow is not None:
             self._cinema_shadow = bool(cinema_shadow)
+        if font_family is not None:
+            self._font_family = font_family.strip() or "Noto Sans CJK JP"
+        if font_weight is not None:
+            self._font_weight = 500 if int(font_weight) >= 450 else 400
+        if text_color is not None:
+            self._text_color = _normalize_hex_color(text_color) if text_color.strip() else ""
+        if stroke_enabled is not None:
+            self._stroke_enabled = bool(stroke_enabled)
+        if stroke_width is not None:
+            self._stroke_width = max(0.0, min(4.5, float(stroke_width)))
+        if shadow_enabled is not None:
+            self._shadow_enabled = bool(shadow_enabled)
         if self._sentence is not None:
             self.set_sentence(self._sentence)
+
+    def _use_outlined_renderer(self) -> bool:
+        return bool(self._cinema_shadow or self._stroke_enabled or self._shadow_enabled or self._text_color)
 
     def set_theme_name(self, theme_name: str) -> None:
         self._theme_name = theme_name
         for i, (b, t) in enumerate(self._buttons):
-            b.setStyleSheet(self._token_style(t, selected=(i == self._selected_index)))
+            self._apply_button_visuals(b, t, selected=(i == self._selected_index))
 
     def clear_tokens(self) -> None:
         self._hover_timer.stop()
@@ -208,6 +479,7 @@ class InteractiveSentenceWidget(QWidget):
     def set_sentence(self, tokenized: TokenizedSentence) -> None:
         self.clear_tokens()
         self._sentence = tokenized
+        use_outlined = self._use_outlined_renderer()
 
         for idx, tok in enumerate(tokenized.tokens):
             label_text = tok.surface
@@ -219,21 +491,18 @@ class InteractiveSentenceWidget(QWidget):
             ):
                 label_text = build_conjugated_inline_furigana(tok.surface, tok.lemma, tok.reading)
 
-            btn = QPushButton(label_text.replace("&", "&&"))
-            btn.setFlat(True)
+            if use_outlined:
+                btn: QPushButton = _OutlinedTokenButton(label_text)
+            else:
+                btn = QPushButton(label_text.replace("&", "&&"))
+                btn.setFlat(True)
             btn.setCursor(
                 Qt.CursorShape.ArrowCursor
                 if tok.is_punctuation
                 else Qt.CursorShape.PointingHandCursor
             )
             btn.setEnabled(not tok.is_punctuation)
-            btn.setStyleSheet(self._token_style(tok, selected=False))
-            if self._cinema_shadow:
-                shadow = QGraphicsDropShadowEffect(btn)
-                shadow.setBlurRadius(9.0)
-                shadow.setOffset(0.0, 1.5)
-                shadow.setColor(QColor(0, 0, 0, 250))
-                btn.setGraphicsEffect(shadow)
+            self._apply_button_visuals(btn, tok, selected=False)
             if not tok.is_punctuation:
                 btn.clicked.connect(lambda _checked=False, i=idx, t=tok, b=btn: self._on_click(i, t, b))
                 btn.installEventFilter(self)
@@ -266,25 +535,94 @@ class InteractiveSentenceWidget(QWidget):
         self._hover_timer.stop()
         self._selected_index = idx
         for i, (b, t) in enumerate(self._buttons):
-            b.setStyleSheet(self._token_style(t, selected=(i == idx)))
+            self._apply_button_visuals(b, t, selected=(i == idx))
         anchor = btn.mapToGlobal(QPoint(0, 0))
         self.token_clicked.emit(token, anchor)
+
+    def _apply_button_visuals(self, btn: QPushButton, tok: Token, *, selected: bool) -> None:
+        if isinstance(btn, _OutlinedTokenButton):
+            self._configure_outlined_button(btn, tok, selected=selected)
+        else:
+            btn.setStyleSheet(self._token_style(tok, selected=selected))
+
+    def _configure_outlined_button(self, btn: _OutlinedTokenButton, tok: Token, *, selected: bool) -> None:
+        p = get_palette(self._theme_name)
+        is_dark_subtitle = self._cinema_shadow or self._theme_name == "starlight"
+        base_hex = self._text_color or ("#EAE5DA" if is_dark_subtitle else p.text_primary)
+        base_col = QColor(base_hex)
+        if not base_col.isValid():
+            base_col = QColor("#EAE5DA")
+
+        font = QFont(self._font_family)
+        font.setPixelSize(self._font_size)
+        want_medium = self._font_weight >= 450 or selected or tok.is_1t_candidate
+        font.setWeight(QFont.Weight.Medium if want_medium else QFont.Weight.Normal)
+
+        bg = QColor(0, 0, 0, 0)
+        hover_bg = QColor(244, 114, 182, 74) if is_dark_subtitle else QColor(236, 72, 153, 28)
+        underline = QColor(0, 0, 0, 0)
+        underline_dotted = False
+        fill = QColor(base_col)
+        hover_fill = QColor(base_col).lighter(106) if is_dark_subtitle else QColor(p.text_primary)
+
+        if tok.is_punctuation:
+            fill = QColor(base_col)
+            fill.setAlpha(224 if is_dark_subtitle else 195)
+            hover_bg = QColor(0, 0, 0, 0)
+        elif selected:
+            bg = QColor(244, 114, 182, 66) if is_dark_subtitle else QColor(236, 72, 153, 42)
+            underline = QColor(p.accent_pink)
+            fill = QColor("#FBCFE8") if is_dark_subtitle else QColor(p.token_selected_fg)
+            hover_fill = fill
+        elif tok.is_1t_candidate:
+            bg = QColor(250, 204, 21, 52) if is_dark_subtitle else QColor(245, 158, 11, 36)
+            underline = QColor("#F3DF8B" if is_dark_subtitle else p.token_1t_line)
+            fill = QColor("#F6E7A8" if is_dark_subtitle else p.token_1t_fg)
+            hover_fill = QColor("#FDF4C4") if is_dark_subtitle else fill
+        elif tok.is_function_word:
+            fill = QColor(base_col)
+            fill.setAlpha(226 if is_dark_subtitle else 185)
+        elif not tok.is_known and tok.has_dict_entry:
+            underline = QColor(244, 114, 182, 210) if is_dark_subtitle else QColor(p.border_accent)
+            underline_dotted = True
+        elif tok.is_known:
+            fill = QColor(base_col)
+            fill.setAlpha(238 if is_dark_subtitle else 210)
+
+        stroke_on = self._stroke_enabled and is_dark_subtitle
+        shadow_on = (self._shadow_enabled or self._cinema_shadow) and is_dark_subtitle
+        btn.configure_visuals(
+            font=font,
+            fill_color=fill,
+            hover_fill=hover_fill,
+            bg_color=bg,
+            hover_bg=hover_bg,
+            underline_color=underline,
+            underline_dotted=underline_dotted,
+            stroke_enabled=stroke_on,
+            stroke_width=self._stroke_width,
+            stroke_color=QColor("#0B0D14"),
+            shadow_enabled=shadow_on,
+            is_punctuation=tok.is_punctuation,
+        )
 
     def _token_style(self, tok: Token, selected: bool) -> str:
         fs = self._font_size
         p = get_palette(self._theme_name)
+        fam_css = f'font-family: "{self._font_family}", "Noto Sans CJK JP", sans-serif;'
+        soft_fg = self._text_color or ("#EAE5DA" if self._cinema_shadow else p.text_primary)
 
         if tok.is_punctuation:
-            punct_color = "#f8fafc" if self._cinema_shadow else p.text_muted
+            punct_color = soft_fg if self._cinema_shadow else p.text_muted
             return (
-                f"QPushButton {{ background: transparent; border: none; "
+                f"QPushButton {{ background: transparent; border: none; {fam_css} "
                 f"color: {punct_color}; font-size: {fs}px; padding: 1px 0px; }}"
             )
 
         bg = "transparent"
         border_bottom = "2px solid transparent"
-        color = "#ffffff" if self._cinema_shadow else p.text_primary
-        weight = "500" if self._cinema_shadow else "400"
+        color = soft_fg
+        weight = str(self._font_weight) if self._cinema_shadow else "400"
 
         if selected:
             bg = p.token_selected_bg
@@ -293,22 +631,22 @@ class InteractiveSentenceWidget(QWidget):
             weight = "500"
         elif tok.is_1t_candidate:
             bg = "rgba(250, 204, 21, 0.22)" if self._cinema_shadow else p.token_1t_bg
-            border_bottom = f"2px solid {'#fde047' if self._cinema_shadow else p.token_1t_line}"
-            color = "#fef08a" if self._cinema_shadow else p.token_1t_fg
+            border_bottom = f"2px solid {'#f3df8b' if self._cinema_shadow else p.token_1t_line}"
+            color = "#f6e7a8" if self._cinema_shadow else p.token_1t_fg
             weight = "500"
         elif tok.is_function_word:
-            color = "#e2e8f0" if self._cinema_shadow else p.text_muted
+            color = soft_fg if self._cinema_shadow else p.text_muted
         elif not tok.is_known and tok.has_dict_entry:
             border_bottom = f"2px dotted {'rgba(244, 114, 182, 0.85)' if self._cinema_shadow else p.border_accent}"
-            color = "#ffffff" if self._cinema_shadow else p.text_primary
+            color = soft_fg
         elif tok.is_known:
-            color = "#f1f5f9" if self._cinema_shadow else p.text_secondary
+            color = soft_fg if self._cinema_shadow else p.text_secondary
 
         hover_bg = "rgba(244, 114, 182, 0.30)" if self._cinema_shadow else p.token_hover_bg
-        hover_fg = "#ffffff" if (self._cinema_shadow or self._theme_name == "starlight") else p.text_primary
+        hover_fg = soft_fg if (self._cinema_shadow or self._theme_name == "starlight") else p.text_primary
         return (
             f"QPushButton {{ background: {bg}; border: none; border-bottom: {border_bottom}; "
-            f"border-radius: 6px; color: {color}; font-size: {fs}px; font-weight: {weight}; "
+            f"border-radius: 6px; color: {color}; {fam_css} font-size: {fs}px; font-weight: {weight}; "
             f"padding: 1px 3px; }}"
             f"QPushButton:hover {{ background: {hover_bg}; color: {hover_fg}; }}"
         )

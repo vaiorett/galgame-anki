@@ -5,6 +5,12 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING
 
+from galgame_anki.core.context_disambiguator import (
+    infer_syntactic_pos_preference,
+    is_instantaneous_verb,
+    resolve_token_context,
+)
+
 if TYPE_CHECKING:
     from galgame_anki.core.tokenizer import Token
 
@@ -130,7 +136,18 @@ def format_contextual_meaning(
         else:
             phrase = f"先預先{phrase}好"
     elif is_prog:
-        if is_cmd:
+        if is_instantaneous_verb(lemma):
+            if is_cmd:
+                phrase = f"保持{phrase}的狀態"
+            elif is_neg and is_past:
+                phrase = f"當時還沒{phrase}（未進入該狀態）"
+            elif is_neg:
+                phrase = f"還沒{phrase}（未處於該狀態）"
+            elif is_past:
+                phrase = f"當時已經{phrase}（結果狀態）"
+            else:
+                phrase = f"已經{phrase}（變化後的結果狀態）"
+        elif is_cmd:
             phrase = f"繼續{phrase}著／保持{phrase}"
         elif is_neg and is_past:
             phrase = f"當時沒有在{phrase}／那時還沒{phrase}"
@@ -189,6 +206,7 @@ def rank_senses_by_context(
     raw_sentence: str = "",
     target_surface: str = "",
     token_start: int = -1,
+    sense_pos_map: dict[str, str] | None = None,
 ) -> list[str]:
     """結合「整句譯文重疊度 ＋ 日語句法／自他動詞／搭配線索」，將最貼合本句語境的重點釋義排到第 1 位！"""
     if len(senses) <= 1:
@@ -201,6 +219,7 @@ def rank_senses_by_context(
 
     # 分析日語原句中目標詞前後的語境線索（即使完全沒開翻譯也能準確選義項！）
     has_wo_before = False
+    pos_pref = ""
     has_gradual = bool(_GRADUAL_CLUE_RE.search(raw_sentence or ""))
     has_greeting = bool(_GREETING_CLUE_RE.search(raw_sentence or ""))
     has_bow_clue = bool(_BOW_CLUE_RE.search(raw_sentence or ""))
@@ -210,7 +229,9 @@ def rank_senses_by_context(
         pos = token_start if (0 <= token_start < len(raw_sentence)) else raw_sentence.find(target_surface)
         if pos > 0:
             before = raw_sentence[max(0, pos - 14) : pos]
+            after_ctx = raw_sentence[pos + len(target_surface) : pos + len(target_surface) + 12]
             has_wo_before = bool(_TRANSITIVE_CLUE_RE.search(before))
+            pos_pref = infer_syntactic_pos_preference(before, after_ctx)
         if target_surface == "君" and pos >= 0:
             after = raw_sentence[pos + 1 : pos + 3]
             if after and after[0] in ("は", "が", "の", "を", "に", "も", "っ", "た", "、", "？", "！", "?"):
@@ -273,6 +294,23 @@ def rank_senses_by_context(
         if has_greeting and any(k in s_norm for k in ("關照", "指教", "拜託", "照顧", "請多")):
             score += 8
 
+        # 2B. 依格助詞（を→他動 / が→自動）對詞典結構化 POS 標籤加權排序
+        if sense_pos_map and pos_pref:
+            raw_pos = (sense_pos_map.get(sense) or "").lower()
+            if raw_pos:
+                is_vt = "vt" in raw_pos or "他" in raw_pos
+                is_vi = "vi" in raw_pos or "自" in raw_pos
+                if pos_pref == "vt":
+                    if is_vt and not is_vi:
+                        score += 6
+                    elif is_vi and not is_vt:
+                        score -= 3
+                elif pos_pref == "vi":
+                    if is_vi and not is_vt:
+                        score += 6
+                    elif is_vt and not is_vi:
+                        score -= 3
+
         # 3. 保護 1 字核心詞（如「你」「狗」），只略微偏好 1~24 字精簡核心義項
         if 1 <= len(sense) <= 24:
             score += 1
@@ -296,16 +334,31 @@ def is_otherwise_clause(sentence: str, start: int) -> bool:
                 not re.match(r"(?:思|言|感じ|考え|いう|い[うっ]|いけな|ならな)", after))
 
 
-def explain_lookup_in_sentence(token: "Token", sentence: str, translation: str) -> tuple[str, str]:
-    """將所選詞或語塊的義項與可從原句判斷的用法分開，優先台灣正體並保留句尾省略的歧義。"""
+def analyze_lookup_context(
+    token: "Token",
+    sentence: str,
+    translation: str = "",
+    tokens: tuple["Token", ...] | list["Token"] = (),
+) -> tuple[str, str, str, str]:
+    """完整語境查詞分析：回傳 (本句義, 語境依據徽章, 本句用法解說, 同詞異境／體貌對照)。"""
     from galgame_anki.core.dictionary import normalize_zh_tw
 
     match = token.lookup
     by_lang = match.senses_by_language(max_per_lang=6, convert_tw=True) if match else {"zh": [], "ja": [], "en": []}
-    zh_senses = [s.text for s in by_lang["zh"]]
-    en_senses = [s.text for s in by_lang["en"]]
-    senses = zh_senses if zh_senses else en_senses
-    ranked = rank_senses_by_context(senses, translation, sentence, token.surface, token_start=token.start)
+    zh_items = by_lang["zh"]
+    en_items = by_lang["en"]
+    active_items = zh_items if zh_items else en_items
+    zh_senses = [s.text for s in zh_items]
+    senses = [s.text for s in active_items]
+    pos_map = {s.text: s.pos for s in active_items if s.pos}
+    ranked = rank_senses_by_context(
+        senses,
+        translation,
+        sentence,
+        token.surface,
+        token_start=token.start,
+        sense_pos_map=pos_map,
+    )
     meaning = ranked[0] if ranked else ""
     reasons = match.reasons if match else ()
     lemma = token.lemma
@@ -321,7 +374,12 @@ def explain_lookup_in_sentence(token: "Token", sentence: str, translation: str) 
             noun = subject[1]
             if noun in ("地球", "世界", "惑星"):
                 if token.surface.endswith("たら") and "なかっ" not in token.surface:
-                    return f"如果{('行星' if noun == '惑星' else noun)}毀了……", "「〜たら」先提出假設，後半句才會交代結果。"
+                    return (
+                        f"如果{('行星' if noun == '惑星' else noun)}毀了……",
+                        f"主語搭配「{noun}が＋壊れる」＋假設たら",
+                        "「〜たら」先提出假設，後半句才會交代結果。",
+                        "同詞異境：機械が壊れる（故障）｜計画が壊れる（告吹）｜グラスが壊れる（破碎）",
+                    )
                 meaning = "毀壞、毀滅"
             elif noun in ("機械", "装置", "テレビ", "スマホ", "パソコン", "冷蔵庫"):
                 meaning = "故障"
@@ -332,13 +390,28 @@ def explain_lookup_in_sentence(token: "Token", sentence: str, translation: str) 
         elif not meaning:
             meaning = "損壞"
     if token.surface == "さすがに" and re.match(r"(?:それは|これは|もう)?\s*(?:無理|むり|難し|厳し)", after):
-        return "實在", "這裡是說情況已超過能應付的程度。例句可理解成「這實在辦不到」。"
+        return (
+            "實在",
+            "副詞搭配「さすがに＋無理／難しい」",
+            "這裡是說情況已超過能應付的程度。例句可理解成「這實在辦不到」。",
+            "同詞異境：さすがプロだ（不愧是專業的）vs さすがに無理（這實在辦不到）",
+        )
     if token.surface == "じゃないと" and is_otherwise_clause(sentence, token.start):
-        return "要不然……", "前面交代一件事 → じゃないと → 後面說明不照做的後果。"
+        return (
+            "要不然……",
+            "分句條件接續「じゃないと」",
+            "前面交代一件事 → じゃないと → 後面說明不照做的後果。",
+            "",
+        )
     if token.surface == "とか" and token.is_function_word:
         left = re.search(r"([ァ-ヶー]+)$", before)
         if left:
-            return f"像「{left[1]}」之類的", f"{left[1]} ＋ とか → 把「{left[1]}」當作其中一個例子。"
+            return (
+                f"像「{left[1]}」之類的",
+                f"舉例助詞「{left[1]}＋とか」",
+                f"{left[1]} ＋ とか → 把「{left[1]}」當作其中一個例子。",
+                "",
+            )
     if lemma in ("気を遣う", "気を使う"):
         pm = _PERSON_NI_RE.search(before)
         if pm:
@@ -349,50 +422,104 @@ def explain_lookup_in_sentence(token: "Token", sentence: str, translation: str) 
             base_idiom = "顧慮、留意對方的感受、費心"
             note = f"慣用語「{lemma}」→ 把心思放在對方身上、顧慮對方感受。"
         if reasons and token.surface != lemma:
-            return f"{base_idiom}（{' → '.join(reasons)}）", note
-        return base_idiom, note
+            return f"{base_idiom}（{' → '.join(reasons)}）", f"慣用搭配「{lemma}」", note, ""
+        return base_idiom, f"慣用搭配「{lemma}」", note, ""
     if lemma in ("話の腰を折る", "腰を折る"):
         if lemma == "腰を折る" and _BOW_CLUE_RE.search(sentence):
             return (
                 format_contextual_meaning(token.surface, lemma, "彎腰（鞠躬致意）", reasons),
+                "搭配「深々／礼」實義鞠躬",
                 "搭配「深々／礼」等詞時指實際彎下腰鞠躬，而非打斷說話。",
+                "同詞異境：話の腰を折る（打斷話頭）vs 深々と腰を折る（深深鞠躬）",
             )
         if lemma == "話の腰を折る" or _SPEECH_CLUE_RE.search(sentence):
             return (
                 format_contextual_meaning(token.surface, lemma, "打斷話頭、插話打斷", reasons),
+                "慣用搭配「（話の）腰を折る」",
                 "慣用語「（話の）腰を折る」→ 中途打斷對方正在說的話或興致。",
+                "同詞異境：話の腰を折る（打斷話頭）vs 深々と腰を折る（深深鞠躬）",
             )
     if token.surface.endswith(("てろ", "でろ")) and token.surface != lemma and token.verb_type:
-        return meaning, "「いろ」是「いる」的命令形，口語中省掉「い」。說話者強硬地要求對方繼續這個動作或保持這個狀態。"
-    if lemma == "殺す":
-        for obj, gloss in (("息", "屏住呼吸"), ("声", "壓低聲音"), ("足音", "放輕腳步")):
-            if before.endswith(obj + "を"):
-                meaning = f"{obj}を殺す（{gloss}）"
-                break
-    elif lemma in ("息を殺す", "声を殺す", "足音を殺す"):
+        return (
+            meaning,
+            "口語省音「〜ていろ → 〜てろ」",
+            "「いろ」是「いる」的命令形，口語中省掉「い」。說話者強硬地要求對方繼續這個動作或保持這個狀態。",
+            "",
+        )
+    if lemma in ("息を殺す", "声を殺す", "足音を殺す"):
         gloss_map = {"息を殺す": "屏住呼吸", "声を殺す": "壓低聲音", "足音を殺す": "放輕腳步"}
-        meaning = f"{lemma}（{gloss_map[lemma]}）"
+        return (
+            f"{lemma}（{gloss_map[lemma]}）",
+            f"慣用搭配「{lemma}」",
+            f"慣用表達「{lemma}」指{gloss_map[lemma]}，並非字面的『殺害』。",
+            "",
+        )
+
+    # 四層離線語境消歧引擎（搭配詞 → 複合／補助動詞 → 瞬間動詞＋ている → 形式名詞）
+    ctx_res = resolve_token_context(token, sentence, tokens=tokens, base_meaning=meaning)
+    if ctx_res is not None:
+        resolved_meaning = ctx_res.meaning
+        if ctx_res.apply_inflection and reasons and token.surface != lemma:
+            resolved_meaning = format_contextual_meaning(token.surface, lemma, resolved_meaning, reasons)
+        elif lemma == "殺す" and before.endswith(("息を", "声を", "足音を")):
+            obj = before[-2] if before.endswith(("息を", "声を")) else "足音"
+            resolved_meaning = f"{obj}を殺す（{ctx_res.meaning}）"
+        return normalize_zh_tw(resolved_meaning), ctx_res.basis, ctx_res.usage_note, ctx_res.contrast
 
     if token.is_te_form or (token.surface.endswith(("て", "で")) and "て形" in reasons):
         if after.startswith(("ください", "下さい", "ちょうだい")) or re.match(r"くれ(?:[よね]?[。！？!?…」』]|$)", after):
             role = "後接請求表達，說話者請對方做這個動作。"
+            basis = "て形＋請求表達"
         elif after.startswith(("ほしい", "欲しい")):
             role = "接「ほしい」，表示希望別人做這個動作。"
+            basis = "て形＋ほしい（希望對方做）"
         elif after.startswith("も"):
             role = "接「も」，表示即使做了這件事，後面的情況仍然成立。"
+            basis = "て形＋も（讓步條件）"
         elif after.startswith(("くれた", "くれる")):
             role = "接「くれる」，說話者把動作看成別人為自己或己方做的事。"
+            basis = "て形＋くれる（授受內外視點）"
         elif after.startswith("から"):
             role = "接「から」，表示先完成這個動作，再進行後面的事。"
+            basis = "て形＋から（先後順序）"
         elif after.startswith(("いる", "いた", "います")):
             role = "接「いる」，可表示動作持續或結果狀態。"
-        elif not after.strip("。！？!?…」』 	") or re.fullmatch(r"[よね]+[。！？!?…」』]*", after):
+            basis = "て形＋いる（持續／狀態）"
+        elif not after.strip("。！？!?…」』 \t") or re.fullmatch(r"[よね]+[。！？!?…」』]*", after):
             role = "停在句尾的て形，可能是在請求對方，也可能是話還沒說完。"
+            basis = "句尾て形（請求或省略後半）"
         else:
             role = "連到後面的敘述；可表示先後動作，或說明後一動作如何進行。"
+            basis = "て形連接後續動作"
         rule = "五段動詞，す → して" if lemma.endswith("す") and token.surface == lemma[:-1] + "して" else "て形"
-        return meaning, f"{lemma} → {token.surface}（{rule}）\n{role}"
+        return meaning, basis, f"{lemma} → {token.surface}（{rule}）\n{role}", ""
+
+    basis_hint = ""
+    if pos_map and ranked and ranked[0] != (senses[0] if senses else ""):
+        pref = infer_syntactic_pos_preference(before[-14:], after[:12])
+        if pref == "vt":
+            basis_hint = "格助詞「を」→ 優先他動詞義項"
+        elif pref == "vi":
+            basis_hint = "格助詞「が」→ 優先自動詞義項"
+        elif translation:
+            basis_hint = "對齊本句語境重排義項"
+
     meaning = format_contextual_meaning(token.surface, lemma, meaning, reasons)
     if meaning and zh_senses:
         meaning = normalize_zh_tw(meaning)
-    return meaning, ""
+    return meaning, basis_hint, "", ""
+
+
+def explain_lookup_in_sentence(
+    token: "Token",
+    sentence: str,
+    translation: str = "",
+    tokens: tuple["Token", ...] | list["Token"] = (),
+) -> tuple[str, str]:
+    """將所選詞或語塊的義項與可從原句判斷的用法分開，優先台灣正體並保留句尾省略的歧義。"""
+    meaning, _basis, usage_note, contrast = analyze_lookup_context(
+        token, sentence, translation, tokens=tokens
+    )
+    if usage_note and contrast:
+        return meaning, f"{usage_note}\n{contrast}"
+    return meaning, usage_note or contrast

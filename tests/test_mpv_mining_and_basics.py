@@ -182,6 +182,92 @@ class TestMpvMiningAndBasics(unittest.TestCase):
         self.assertEqual(subtitles[-1].video_path, "/media/new.mkv")
         new.close.assert_called_once()
 
+    def test_mpv_native_subtitles_always_restored_on_close_switch_capsule_and_image_track(self):
+        # 1) 切換到新 mpv 播放器與呼叫 stop() 時，必須先把舊 mpv 的 sub-visibility 恢復為 True
+        path = "/tmp/example-mpv-subvis.sock"
+        bridge = MpvSubtitleBridge((path,))
+        first = _SocketEndpoint(path, 1, 21, 100)
+        second = _SocketEndpoint(path, 1, 22, 200)
+        new_stat = SimpleNamespace(st_mode=stat.S_IFSOCK, st_dev=1, st_ino=22, st_mtime_ns=200)
+        old, new = Mock(), Mock()
+        sent_old: list[dict] = []
+        old.sendall.side_effect = lambda raw: sent_old.append(json.loads(raw.decode()))
+
+        def msg(**kwargs):
+            return (json.dumps(kwargs) + "\n").encode()
+
+        def _recv_and_hide(_size):
+            bridge.set_native_subtitle_visible(False)
+            return msg(event="property-change", name="media-title", data="舊片")
+
+        old.recv.side_effect = _recv_and_hide
+        with (patch.object(Path, "stat", return_value=new_stat),
+              patch("galgame_anki.adapters.mpv_bridge.socket.socket", return_value=new),
+              patch("galgame_anki.adapters.mpv_bridge.time.monotonic", side_effect=[0, 0, 1])):
+            self.assertEqual(bridge._run_session(old, first), (new, second))
+        cmds_old = [item["command"] for item in sent_old]
+        self.assertIn(["set_property", "sub-visibility", False], cmds_old)
+        self.assertEqual(cmds_old[-1], ["set_property", "sub-visibility", True])
+
+        # 2) 切到圖片字幕（PGS/VobSub）時，即使覆蓋層開著也必須立刻恢復 mpv 原字幕；切換 sid 清除去重
+        sent_new: list[dict] = []
+        new.sendall.side_effect = lambda raw: sent_new.append(json.loads(raw.decode()))
+        img_events: list[bool] = []
+        bridge.subtitle_track_image_changed.connect(img_events.append)
+
+        def _recv_image_seq():
+            bridge.set_native_subtitle_visible(False)
+            yield msg(event="property-change", name="current-tracks/sub/image", data=True)
+            yield msg(event="property-change", name="sid", data=2)
+            yield b""
+
+        new.recv.side_effect = _recv_image_seq()
+        bridge._run_session(new, second)
+        self.assertEqual(img_events, [True])
+        cmds_new = [item["command"] for item in sent_new]
+        self.assertIn(["set_property", "sub-visibility", True], cmds_new)
+
+        # 3) 主視窗與覆蓋層：覆蓋層開啟時隱藏、縮成無阻膠囊恢復、展開再隱藏、關閉主視窗必恢復
+        window = self.window()
+        fake_sock = Mock()
+        sent_win: list[dict] = []
+        fake_sock.sendall.side_effect = lambda raw: sent_win.append(json.loads(raw.decode()))
+        window.mpv_bridge._active_sock = fake_sock
+        window.mpv_bridge._connected = True
+
+        window._toggle_overlay(True)
+        self.app.processEvents()
+        self.assertEqual(sent_win[-1]["command"], ["set_property", "sub-visibility", False])
+
+        window.overlay.toggle_freeflow_mode()
+        self.app.processEvents()
+        self.assertEqual(sent_win[-1]["command"], ["set_property", "sub-visibility", True])
+
+        window.overlay.toggle_freeflow_mode()
+        self.app.processEvents()
+        self.assertEqual(sent_win[-1]["command"], ["set_property", "sub-visibility", False])
+
+        # 關閉 GalAnki 主視窗時，必須在斷開 mpv socket 之前把 sub-visibility 恢復為 True
+        window._force_quit = True
+        window.close()
+        self.app.processEvents()
+        vis_cmds = [c["command"] for c in sent_win if c["command"][:2] == ["set_property", "sub-visibility"]]
+        self.assertEqual(vis_cmds[-1], ["set_property", "sub-visibility", True])
+
+        # 4) MediaBridgeDialog 一鍵寫入 mpv.conf 絕不寫入 sub-visibility=no
+        from galgame_anki.ui.media_bridge_dialog import MediaBridgeDialog
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "mpv.conf"
+            conf.write_text("# GalAnki\ninput-ipc-server=/tmp/galanki-mpv.sock\nsub-visibility=no\n", encoding="utf-8")
+            with patch("galgame_anki.adapters.mpv_bridge.detect_mpv_backend",
+                       return_value={"installed": True, "mode": "flatpak", "label": "Flatpak", "cmd": ["mpv"], "config_paths": [conf]}):
+                dlg = MediaBridgeDialog(AppConfig(), MpvSubtitleBridge())
+                self.addCleanup(dlg.deleteLater)
+                dlg._setup_mpv_conf()
+            cleaned = conf.read_text(encoding="utf-8")
+            self.assertIn("input-ipc-server=/tmp/galanki-mpv.sock", cleaned)
+            self.assertNotIn("sub-visibility=no", cleaned)
+
     def test_overlay_remembers_compositor_coordinates_and_size(self):
         window = self.window()
         overlay = window.overlay

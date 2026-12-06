@@ -28,7 +28,11 @@ from PySide6.QtWidgets import (
 
 from galgame_anki.core.study_map import CONCEPTS, focus_for
 from galgame_anki.core.verb_lesson import FORMS, VerbLesson, lesson_for_token
-from galgame_anki.core.context_meaning import context_gloss_is_chinese, explain_lookup_in_sentence
+from galgame_anki.core.context_meaning import (
+    analyze_lookup_context,
+    context_gloss_is_chinese,
+    explain_lookup_in_sentence,
+)
 from galgame_anki.core.dictionary import (
     DictEntry,
     LookupMatch,
@@ -1337,8 +1341,18 @@ class LookupDetailPanel(QFrame):
 
         self.mine_btn.setText("追加例句" if already_known else "一鍵收錄")
 
-        ctx_meaning, form_note = explain_lookup_in_sentence(token, sentence, translation)
-        self.usage_view.setHtml(word_usage_html(token, ctx_meaning, particle_info))
+        ctx_meaning, ctx_basis, ctx_usage, ctx_contrast = analyze_lookup_context(
+            token, sentence, translation, tokens=self._sentence_tokens
+        )
+        self.usage_view.setHtml(
+            word_usage_html(
+                token,
+                ctx_meaning,
+                particle_info,
+                sentence=sentence,
+                tokens=self._sentence_tokens,
+            )
+        )
         if match:
             by_lang = match.senses_by_language(max_per_lang=6, convert_tw=True)
             zh_items = by_lang["zh"]
@@ -1356,7 +1370,15 @@ class LookupDetailPanel(QFrame):
                     if not ctx_meaning:
                         ctx_meaning = ja_items[0].text
 
-            references = (("", form_note.split("\n")[-1] if lesson else form_note),)
+            usage_line = ctx_usage.split("\n")[-1] if (lesson and ctx_usage) else ctx_usage
+            ref_rows: list[tuple[str, str]] = []
+            if ctx_basis:
+                ref_rows.append(("語境依據", ctx_basis))
+            if usage_line:
+                ref_rows.append(("本句用法", usage_line))
+            if ctx_contrast:
+                ref_rows.append(("語境對照", ctx_contrast))
+            references = tuple(ref_rows)
             self._populate_entries_view(
                 self.bi_view,
                 match.bilingual_entries,
@@ -1388,16 +1410,22 @@ class LookupDetailPanel(QFrame):
                 senses_items=en_items,
             )
         elif particle_info is not None:
+            p_note = ctx_usage or ctx_contrast
             self._populate_entries_view(self.bi_view, [], "", particle=particle_info,
-                                        references=(("", form_note),))
+                                        references=(("", p_note),))
             self._populate_entries_view(self.mono_view, [], "", particle=particle_info)
             self.en_view.clear()
             self.en_view.add_muted_hint("助詞請參考「本句義」分頁的功能與接續說明。", p)
         else:
-            hint = "" if ctx_meaning or form_note else f"詞典無「{token.surface}」詞條，可從「⋯」開啟網頁辭典。"
+            ref_rows_nf = [
+                (lbl, txt)
+                for lbl, txt in (("語境依據", ctx_basis), ("本句用法", ctx_usage), ("語境對照", ctx_contrast))
+                if txt
+            ]
+            hint = "" if (ctx_meaning or ref_rows_nf) else f"詞典無「{token.surface}」詞條，可從「⋯」開啟網頁辭典。"
             self._populate_entries_view(self.bi_view, [], hint, lesson=lesson,
                                         preview=token.surface == token.lemma, context_meaning=ctx_meaning,
-                                        references=(("", form_note),))
+                                        references=tuple(ref_rows_nf))
             self.mono_view.clear()
             self.mono_view.add_muted_hint(f"詞典無「{token.surface}」詞條。", p)
             self.en_view.clear()
@@ -1556,6 +1584,7 @@ class OverlayLookupPopup(QFrame):
         self._max_lookup_size = None
         self.setFixedWidth(385)
         self.setMaximumHeight(16777215)
+        self._definition_scroll.setMinimumHeight(0)
         self._definition_scroll.setMaximumHeight(150)
 
     def fit_to_lookup_area(self, size: QSize) -> None:
@@ -1564,6 +1593,7 @@ class OverlayLookupPopup(QFrame):
         self.layout().activate()
         if self.height() > size.height():
             available = size.height() - (self.height() - self._definition_scroll.height())
+            self._definition_scroll.setMinimumHeight(0)
             self._definition_scroll.setMaximumHeight(max(24, available))
         self.setMaximumHeight(size.height())
         self.adjustSize()
@@ -1868,45 +1898,54 @@ class OverlayLookupPopup(QFrame):
             self.alt_bar.show()
 
         parts: list[str] = []
+        ctx_meaning, ctx_basis, ctx_usage, ctx_contrast = analyze_lookup_context(
+            token, sentence, translation, tokens=self._sentence_tokens
+        )
         if particle_info is not None:
-            _, form_note = explain_lookup_in_sentence(token, sentence, translation)
-            parts.append(form_note or particle_info.meaning)
+            parts.append(ctx_usage or particle_info.meaning)
         elif match:
             kind = dict_preference
             by_lang = match.senses_by_language(max_per_lang=3, convert_tw=True)
             base = match.best_concise_meaning(kind, strict=True)
-            meaning, form_note = explain_lookup_in_sentence(token, sentence, translation)
             if kind == "monolingual":
                 if by_lang["ja"]:
                     parts.append(by_lang["ja"][0].text)
                 elif base:
                     parts.append(base)
                 else:
-                    fb = meaning or (by_lang["zh"][0].text if by_lang["zh"] else (by_lang["en"][0].text if by_lang["en"] else ""))
+                    fb = ctx_meaning or (by_lang["zh"][0].text if by_lang["zh"] else (by_lang["en"][0].text if by_lang["en"] else ""))
                     if fb:
                         parts.append("雙語備援")
                         parts.append(fb)
             else:
-                has_zh_meaning = bool(by_lang["zh"]) or context_gloss_is_chinese(meaning)
+                if ctx_basis:
+                    parts.append(f"【{ctx_basis}】")
+                has_zh_meaning = bool(by_lang["zh"]) or context_gloss_is_chinese(ctx_meaning)
                 if has_zh_meaning:
-                    parts.append(meaning or by_lang["zh"][0].text)
+                    parts.append(ctx_meaning or by_lang["zh"][0].text)
                 elif by_lang["en"]:
                     parts.append("日英備援")
-                    parts.append(meaning or by_lang["en"][0].text)
+                    parts.append(ctx_meaning or by_lang["en"][0].text)
                 elif by_lang["ja"]:
                     parts.append("日日備援")
                     parts.append(by_lang["ja"][0].text)
                 elif base:
                     parts.append(base)
-            if form_note:
-                parts.append(form_note.split("\n")[-1] if self._lesson else form_note)
+            if ctx_usage:
+                parts.append(ctx_usage.split("\n")[-1] if self._lesson else ctx_usage)
+            elif ctx_contrast:
+                parts.append(ctx_contrast)
         else:
-            meaning, form_note = explain_lookup_in_sentence(token, sentence, translation)
-            parts.extend(text for text in (meaning, form_note) if text)
+            if ctx_basis:
+                parts.append(f"【{ctx_basis}】")
+            parts.extend(text for text in (ctx_meaning, ctx_usage, ctx_contrast) if text)
         if not any(parts):
             parts.append("詞典暫無此詞條，可直接收錄原句或複製提問。")
 
         self.def_label.setText("\n".join(parts))
+        self.def_label.adjustSize()
+        want_scroll_h = min(150, max(54, self.def_label.sizeHint().height() + 10))
+        self._definition_scroll.setMinimumHeight(want_scroll_h)
         self.mine_btn.setText("追加例句" if already_known else "一鍵收錄")
         self.adjustSize()
         if show:

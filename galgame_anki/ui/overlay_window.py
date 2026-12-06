@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QColor, QGuiApplication, QMouseEvent, QPainter, QPen
+from PySide6.QtGui import QAction, QActionGroup, QColor, QGuiApplication, QMouseEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QApplication,
+    QColorDialog,
     QDialog,
     QFormLayout,
     QFrame,
@@ -31,7 +32,11 @@ from galgame_anki.core.phrase_matcher import build_phrase_token, find_phrase_for
 from galgame_anki.core.sentence_store import SentenceRecord
 from galgame_anki.core.tokenizer import Token
 from galgame_anki.ui.lookup_popup import OverlayLookupPopup
-from galgame_anki.ui.sentence_widget import InteractiveSentenceWidget
+from galgame_anki.ui.sentence_widget import (
+    SUBTITLE_COLOR_PRESETS,
+    InteractiveSentenceWidget,
+    discover_japanese_fonts,
+)
 from galgame_anki.ui.theme import build_stylesheet, get_palette
 
 OVERLAY_MIN_WIDTH = 220
@@ -344,6 +349,7 @@ class OverlayWindow(QWidget):
     workbench_requested = Signal(object, str, str, object, object)
     queue_study_requested = Signal(str, str, str)
     visibility_changed = Signal(bool)
+    freeflow_mode_changed = Signal(bool)
     replace_mode_changed = Signal(bool)
     always_on_top_changed = Signal(bool)
     state_saved = Signal(dict)
@@ -388,6 +394,11 @@ class OverlayWindow(QWidget):
         self._initial_saved_geom: tuple[int, int, int, int] | None = None
         self._last_valid_pos: tuple[int, int] = (-1, -1)
         self._mpv_connected = False
+        self._mpv_auto_fit = True
+        self._auto_hide_on_source_close = True
+        self._auto_fitting = False
+        self._mpv_max_width_override: int | None = None
+        self._auto_fit_anchor_rect: QRect | None = None
         self._locked = False
         self._hover_lookup = True
         self._blind_listen = False
@@ -397,6 +408,12 @@ class OverlayWindow(QWidget):
         self._backdrop = "vn_dark"
         self._text_align = "left"
         self._font_size = 23
+        self._font_family = "Noto Sans CJK JP"
+        self._font_weight = 500
+        self._text_color = "#EAE5DA"
+        self._stroke_enabled = True
+        self._stroke_width = 2.2
+        self._shadow_enabled = True
         self._show_furigana = False
         self._translucent_opacity = 0.90
         self._guide_dismissed = False
@@ -617,9 +634,97 @@ class OverlayWindow(QWidget):
         act_font_down.triggered.connect(lambda: self._adjust_font_size(-2))
         menu.addAction(act_font_down)
 
+        # 字體、護眼柔白配色與黑色描邊／陰影子選單
+        style_menu = menu.addMenu("字體與配色")
+        font_menu = style_menu.addMenu("字幕字體")
+        self._font_action_group = QActionGroup(self)
+        self._font_action_group.setExclusive(True)
+        self._font_actions: dict[str, QAction] = {}
+        for fam, label in discover_japanese_fonts():
+            act = QAction(label, self)
+            act.setCheckable(True)
+            act.setChecked(fam == self._font_family)
+            act.triggered.connect(lambda _c=False, f=fam: self.set_subtitle_font(f, save=True, toast=True))
+            self._font_action_group.addAction(act)
+            font_menu.addAction(act)
+            self._font_actions[fam] = act
+
+        weight_menu = style_menu.addMenu("字幕字重")
+        self._weight_group = QActionGroup(self)
+        self._weight_group.setExclusive(True)
+        self._weight_actions: dict[int, QAction] = {}
+        for wval, wlbl in ((400, "細緻（Regular 400）"), (500, "適中（Medium 500）")):
+            act = QAction(wlbl, self)
+            act.setCheckable(True)
+            act.setChecked(wval == self._font_weight)
+            act.triggered.connect(lambda _c=False, w=wval: self.set_subtitle_font(self._font_family, w, save=True, toast=True))
+            self._weight_group.addAction(act)
+            weight_menu.addAction(act)
+            self._weight_actions[wval] = act
+
+        style_menu.addSeparator()
+
+        color_menu = style_menu.addMenu("護眼字幕色")
+        self._color_group = QActionGroup(self)
+        self._color_group.setExclusive(True)
+        self._color_actions: dict[str, QAction] = {}
+        for cname, chex in SUBTITLE_COLOR_PRESETS:
+            act = QAction(f"{cname}  {chex}", self)
+            act.setCheckable(True)
+            act.setChecked(chex.upper() == self._text_color.upper())
+            act.triggered.connect(lambda _c=False, c=chex: self.set_subtitle_color(c, save=True, toast=True))
+            self._color_group.addAction(act)
+            color_menu.addAction(act)
+            self._color_actions[chex.upper()] = act
+        color_menu.addSeparator()
+        act_custom_color = QAction("自訂顏色…", self)
+        act_custom_color.triggered.connect(self._pick_custom_subtitle_color)
+        color_menu.addAction(act_custom_color)
+
+        style_menu.addSeparator()
+
+        self.act_stroke = QAction("黑色描邊", self)
+        self.act_stroke.setCheckable(True)
+        self.act_stroke.setChecked(self._stroke_enabled)
+        self.act_stroke.triggered.connect(lambda c: self.set_subtitle_stroke(c, save=True, toast=True))
+        style_menu.addAction(self.act_stroke)
+
+        stroke_w_menu = style_menu.addMenu("描邊粗細")
+        self._stroke_w_group = QActionGroup(self)
+        self._stroke_w_group.setExclusive(True)
+        self._stroke_w_actions: dict[float, QAction] = {}
+        for sw, slbl in ((1.6, "細（1.6px）"), (2.2, "標準（2.2px）"), (3.0, "粗（3.0px）")):
+            act = QAction(slbl, self)
+            act.setCheckable(True)
+            act.setChecked(abs(self._stroke_width - sw) < 0.25)
+            act.triggered.connect(lambda _c=False, w=sw: self.set_subtitle_stroke(True, w, save=True, toast=True))
+            self._stroke_w_group.addAction(act)
+            stroke_w_menu.addAction(act)
+            self._stroke_w_actions[sw] = act
+
+        self.act_shadow = QAction("柔和陰影", self)
+        self.act_shadow.setCheckable(True)
+        self.act_shadow.setChecked(self._shadow_enabled)
+        self.act_shadow.triggered.connect(lambda c: self.set_subtitle_shadow(c, save=True, toast=True))
+        style_menu.addAction(self.act_shadow)
+
         self.act_resize = QAction(f"自訂視窗大小（{self.width()} × {self.height()}）…", self)
         self.act_resize.triggered.connect(self.open_size_dialog)
         menu.addAction(self.act_resize)
+
+        self.act_mpv_auto_fit = QAction("mpv 自動適應字幕大小", self)
+        self.act_mpv_auto_fit.setCheckable(True)
+        self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
+        self.act_mpv_auto_fit.triggered.connect(self._toggle_mpv_auto_fit)
+        menu.addAction(self.act_mpv_auto_fit)
+
+        self.act_auto_hide_source = QAction("遊戲/mpv 關閉時自動隱藏", self)
+        self.act_auto_hide_source.setCheckable(True)
+        self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
+        self.act_auto_hide_source.triggered.connect(
+            lambda c: self.set_auto_hide_on_source_close(c, save=True, toast=True)
+        )
+        menu.addAction(self.act_auto_hide_source)
 
         self.act_hover = QAction("懸停自動查詞", self)
         self.act_hover.setCheckable(True)
@@ -755,6 +860,8 @@ class OverlayWindow(QWidget):
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height)))
         self._saved_normal_size = (w, h)
+        if save and self._mpv_connected and self._mpv_auto_fit:
+            self._mpv_max_width_override = w
         if not self._freeflow_mode:
             prev_suppress = self._suppress_resize_save
             self._suppress_resize_save = True
@@ -762,11 +869,163 @@ class OverlayWindow(QWidget):
                 self.resize(w, h)
             finally:
                 self._suppress_resize_save = prev_suppress
+            self._auto_fit_anchor_rect = self.geometry()
         self._update_size_action_label()
         if toast:
             self.show_toast(f"視窗大小：{w} × {h}", 1800)
         if save:
             self._emit_state()
+
+    def _should_auto_fit(self) -> bool:
+        return (
+            self._mpv_connected
+            and self._mpv_auto_fit
+            and not self._freeflow_mode
+            and not self._size_preview_active
+            and not self._resizing_active
+        )
+
+    def _restore_normal_size_without_save(self) -> None:
+        if self._freeflow_mode:
+            return
+        w, h = self._saved_normal_size
+        if (self.width(), self.height()) == (w, h):
+            return
+        prev_suppress = self._suppress_resize_save
+        self._auto_fitting = True
+        self._suppress_resize_save = True
+        try:
+            self.resize(w, h)
+        finally:
+            self._auto_fitting = False
+            self._suppress_resize_save = prev_suppress
+
+    def set_mpv_auto_fit(
+        self,
+        enabled: bool,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        """切換 mpv 播放時是否自動依每句字幕長度調整覆蓋層寬高。"""
+        self._mpv_auto_fit = bool(enabled)
+        if hasattr(self, "act_mpv_auto_fit"):
+            self.act_mpv_auto_fit.blockSignals(True)
+            self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
+            self.act_mpv_auto_fit.blockSignals(False)
+        if self._mpv_connected:
+            if self._mpv_auto_fit:
+                self._mpv_max_width_override = None
+                self._auto_fit_anchor_rect = self.geometry()
+                self._auto_fit_to_content()
+            else:
+                self._mpv_max_width_override = None
+                self._restore_normal_size_without_save()
+                self._auto_fit_anchor_rect = None
+        if toast:
+            self.show_toast(
+                "mpv 字幕自動適應大小：已開啟" if self._mpv_auto_fit else "mpv 字幕自動適應大小：已關閉",
+                1800,
+            )
+        if save:
+            self._emit_state()
+
+    def _toggle_mpv_auto_fit(self, checked: bool) -> None:
+        self.set_mpv_auto_fit(checked, save=True, toast=True)
+
+    def _compute_auto_fit_size(self) -> tuple[int, int]:
+        """計算目前字幕（含振假名與按需中文譯文）的最佳覆蓋層寬高，避免長句裁切與短句空大。"""
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+
+        dock_w = self.corner_controls.sizeHint().width() if hasattr(self, "corner_controls") else 118
+        min_w = max(OVERLAY_MIN_WIDTH, dock_w + 100)
+        screen_max_w = max(min_w, min(OVERLAY_MAX_WIDTH, int(avail.width() * 0.86)))
+
+        user_w = self._saved_normal_size[0]
+        if self._mpv_max_width_override is not None:
+            max_w = max(min_w, min(screen_max_w, self._mpv_max_width_override))
+        else:
+            comfort_w = min(1080, int(avail.width() * 0.82))
+            max_w = max(min_w, min(screen_max_w, max(user_w, comfort_w)))
+
+        # 水平邊距對應 _update_layout_margins（h >= 82 時左右皆為 16px，加上根佈局左右 4px）
+        horiz_chrome = 36
+        blind_hidden = self._blind_listen and not self._blind_revealed and self._current_record is not None
+
+        if blind_hidden:
+            natural_w = self.blind_hint_label.sizeHint().width() + horiz_chrome + 12
+        else:
+            natural_w = self.sentence_widget.natural_single_line_width() + horiz_chrome + 12
+            if self.inline_trans_label.isVisible() and self.inline_trans_label.text():
+                trans_w = (
+                    self.inline_trans_label.fontMetrics().horizontalAdvance(self.inline_trans_label.text())
+                    + horiz_chrome
+                    + 20
+                )
+                natural_w = max(natural_w, trans_w)
+
+        target_w = max(min_w, min(max_w, int(natural_w)))
+        inner_w = max(80, target_w - horiz_chrome)
+
+        if blind_hidden:
+            content_h = self.blind_hint_label.heightForWidth(inner_w)
+            if content_h <= 0:
+                content_h = self.blind_hint_label.sizeHint().height()
+        else:
+            content_h = self.sentence_widget.content_height_for_width(inner_w)
+            if self.inline_trans_label.isVisible() and self.inline_trans_label.text():
+                th = self.inline_trans_label.heightForWidth(inner_w)
+                if th <= 0:
+                    th = self.inline_trans_label.sizeHint().height()
+                content_h += 4 + th
+
+        # 與 _update_layout_margins 保持一致：h >= 92 用 (top=10, bottom=36)；82 <= h < 92 用 (top=6, bottom=32)
+        compact_h = content_h + 6 + 32 + 4 + 4
+        raw_h = (content_h + 10 + 36 + 4 + 4) if compact_h >= 92 else max(84, compact_h)
+        max_h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(avail.height() * 0.48)))
+        target_h = max(84, min(max_h, int(raw_h)))
+        return target_w, target_h
+
+    def _auto_fit_to_content(self) -> None:
+        """在 mpv 模式下依目前字幕內容自動調整覆蓋層尺寸並維持錨點不亂跳，絕不覆寫使用者自訂尺寸。"""
+        if not self._should_auto_fit() or self._current_record is None:
+            return
+        target_w, target_h = self._compute_auto_fit_size()
+        if (target_w, target_h) == (self.width(), self.height()):
+            return
+
+        if self._auto_fit_anchor_rect is None:
+            self._auto_fit_anchor_rect = self.geometry()
+
+        is_wayland = QGuiApplication.platformName().startswith("wayland")
+        prev_suppress = self._suppress_resize_save
+        self._auto_fitting = True
+        self._suppress_resize_save = True
+        try:
+            if not is_wayland:
+                screen = self.screen() or QGuiApplication.primaryScreen()
+                avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+                base = self._auto_fit_anchor_rect
+                nx = base.left()
+                ny = base.top()
+                if abs(avail.right() - base.right()) <= 24:
+                    nx = base.right() + 1 - target_w
+                elif self._text_align == "center" or abs(base.center().x() - avail.center().x()) <= 80:
+                    nx = round(base.center().x() - target_w / 2.0)
+                if abs(avail.bottom() - base.bottom()) <= 24 or base.center().y() >= avail.center().y():
+                    ny = base.bottom() + 1 - target_h
+                max_x = max(avail.left(), avail.right() + 1 - target_w - 6)
+                max_y = max(avail.top(), avail.bottom() + 1 - target_h - 6)
+                nx = max(avail.left() + 6, min(nx, max_x)) if avail.width() >= target_w + 12 else avail.left()
+                ny = max(avail.top() + 6, min(ny, max_y)) if avail.height() >= target_h + 12 else avail.top()
+                self.setGeometry(nx, ny, target_w, target_h)
+            else:
+                self.resize(target_w, target_h)
+        finally:
+            self._auto_fitting = False
+            self._suppress_resize_save = prev_suppress
+        self.scroll_area.verticalScrollBar().setValue(0)
 
     def open_size_dialog(self) -> None:
         """開啟自訂覆蓋層視窗大小對話框（即時預覽，取消可還原）。"""
@@ -821,8 +1080,18 @@ class OverlayWindow(QWidget):
         event.accept()
 
     def set_mpv_connected(self, connected: bool) -> None:
-        self._mpv_connected = connected
+        was_connected = self._mpv_connected
+        self._mpv_connected = bool(connected)
         self._update_transport_visibility()
+        if self._mpv_connected:
+            if not was_connected:
+                self._mpv_max_width_override = None
+                self._auto_fit_anchor_rect = self.geometry()
+            self._auto_fit_to_content()
+        elif was_connected:
+            self._mpv_max_width_override = None
+            self._auto_fit_anchor_rect = None
+            self._restore_normal_size_without_save()
 
     def _update_transport_visibility(self) -> None:
         enabled = self._uses_mpv_transport()
@@ -944,6 +1213,131 @@ class OverlayWindow(QWidget):
             """
         )
 
+    def set_subtitle_font(
+        self,
+        family: str,
+        weight: int | None = None,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        self._font_family = (family or "").strip() or "Noto Sans CJK JP"
+        if weight is not None:
+            self._font_weight = 500 if int(weight) >= 450 else 400
+        if hasattr(self, "_font_actions"):
+            for fam, act in self._font_actions.items():
+                act.blockSignals(True)
+                act.setChecked(fam == self._font_family)
+                act.blockSignals(False)
+        if hasattr(self, "_weight_actions"):
+            for wv, act in self._weight_actions.items():
+                act.blockSignals(True)
+                act.setChecked(wv == self._font_weight)
+                act.blockSignals(False)
+        self.apply_theme(self._theme_name)
+        self._auto_fit_to_content()
+        if toast:
+            self.show_toast(f"字體：{self._font_family} ({self._font_weight})", 1800)
+        if save:
+            self._emit_state()
+
+    def set_subtitle_color(
+        self,
+        color_hex: str,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        c = QColor((color_hex or "").strip())
+        if not c.isValid():
+            return
+        self._text_color = c.name().upper()
+        if hasattr(self, "_color_actions"):
+            for hx, act in self._color_actions.items():
+                act.blockSignals(True)
+                act.setChecked(hx == self._text_color)
+                act.blockSignals(False)
+        self.apply_theme(self._theme_name)
+        if toast:
+            preset_name = next((n for n, h in SUBTITLE_COLOR_PRESETS if h.upper() == self._text_color), self._text_color)
+            self.show_toast(f"字幕色：{preset_name}", 1800)
+        if save:
+            self._emit_state()
+
+    def _pick_custom_subtitle_color(self) -> None:
+        chosen = QColorDialog.getColor(QColor(self._text_color), None, "選擇覆蓋層字幕顏色")
+        if chosen.isValid():
+            self.set_subtitle_color(chosen.name().upper(), save=True, toast=True)
+
+    def set_subtitle_stroke(
+        self,
+        enabled: bool,
+        width: float | None = None,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        self._stroke_enabled = bool(enabled)
+        if width is not None:
+            self._stroke_width = max(0.0, min(4.5, float(width)))
+        if hasattr(self, "act_stroke"):
+            self.act_stroke.blockSignals(True)
+            self.act_stroke.setChecked(self._stroke_enabled)
+            self.act_stroke.blockSignals(False)
+        if hasattr(self, "_stroke_w_actions"):
+            for sw, act in self._stroke_w_actions.items():
+                act.blockSignals(True)
+                act.setChecked(abs(self._stroke_width - sw) < 0.25)
+                act.blockSignals(False)
+        self.apply_theme(self._theme_name)
+        self._auto_fit_to_content()
+        if toast:
+            self.show_toast(
+                f"黑色描邊：{self._stroke_width:.1f}px" if self._stroke_enabled else "黑色描邊：已關閉",
+                1800,
+            )
+        if save:
+            self._emit_state()
+
+    def set_subtitle_shadow(
+        self,
+        enabled: bool,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        self._shadow_enabled = bool(enabled)
+        if hasattr(self, "act_shadow"):
+            self.act_shadow.blockSignals(True)
+            self.act_shadow.setChecked(self._shadow_enabled)
+            self.act_shadow.blockSignals(False)
+        self.apply_theme(self._theme_name)
+        self._auto_fit_to_content()
+        if toast:
+            self.show_toast("柔和陰影：已開啟" if self._shadow_enabled else "柔和陰影：已關閉", 1800)
+        if save:
+            self._emit_state()
+
+    def set_auto_hide_on_source_close(
+        self,
+        enabled: bool,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        self._auto_hide_on_source_close = bool(enabled)
+        if hasattr(self, "act_auto_hide_source"):
+            self.act_auto_hide_source.blockSignals(True)
+            self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
+            self.act_auto_hide_source.blockSignals(False)
+        if toast:
+            self.show_toast(
+                "軟體關閉時自動隱藏：已開啟" if self._auto_hide_on_source_close else "軟體關閉時自動隱藏：已關閉",
+                1800,
+            )
+        if save:
+            self._emit_state()
+
     def apply_theme(self, theme_name: str) -> None:
         self._theme_name = theme_name
         eff_theme = self._effective_token_theme()
@@ -965,16 +1359,23 @@ class OverlayWindow(QWidget):
         self.inline_trans_label.setStyleSheet(
             f"font-size: 13.5px; color: {p.text_secondary}; background: transparent; padding: 2px 4px;"
         )
-        hint_fg = "#f8fafc" if self._backdrop == "transparent" else p.text_muted
+        hint_fg = self._text_color if eff_theme == "starlight" else p.text_muted
         self.blind_hint_label.setStyleSheet(
             f"font-size: 14px; font-weight: 500; color: {hint_fg}; background: transparent; padding: 10px 6px;"
         )
         is_transparent = self._backdrop == "transparent"
+        is_dark_backdrop = eff_theme == "starlight"
         self.sentence_widget.set_display_options(
             self._font_size,
             self._show_furigana,
             theme_name=eff_theme,
             cinema_shadow=is_transparent,
+            font_family=self._font_family,
+            font_weight=self._font_weight,
+            text_color=self._text_color if is_dark_backdrop else "",
+            stroke_enabled=self._stroke_enabled and is_dark_backdrop,
+            stroke_width=self._stroke_width,
+            shadow_enabled=self._shadow_enabled and is_dark_backdrop,
         )
         self.popup.set_theme_name(eff_theme)
 
@@ -1044,6 +1445,14 @@ class OverlayWindow(QWidget):
         always_on_top: bool = True,
         text_align: str = "left",
         blind_listen: bool = False,
+        mpv_auto_fit: bool = True,
+        auto_hide_on_source_close: bool = True,
+        font_family: str = "Noto Sans CJK JP",
+        font_weight: int = 500,
+        text_color: str = "#EAE5DA",
+        stroke_enabled: bool = True,
+        stroke_width: float = 2.2,
+        shadow_enabled: bool = True,
     ) -> None:
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width or OVERLAY_DEFAULT_WIDTH)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height or OVERLAY_DEFAULT_HEIGHT)))
@@ -1078,6 +1487,12 @@ class OverlayWindow(QWidget):
         self.act_hover.blockSignals(False)
         self.sentence_widget.set_hover_lookup_enabled(self._hover_lookup)
 
+        self._mpv_auto_fit = bool(mpv_auto_fit)
+        if hasattr(self, "act_mpv_auto_fit"):
+            self.act_mpv_auto_fit.blockSignals(True)
+            self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
+            self.act_mpv_auto_fit.blockSignals(False)
+
         self._blind_listen = bool(blind_listen)
         self._blind_revealed = False
         self.act_blind_listen.blockSignals(True)
@@ -1103,6 +1518,46 @@ class OverlayWindow(QWidget):
         self.set_text_align(text_align, save=False, toast=False)
 
         self._font_size = max(15, min(38, int(font_size or 23)))
+        self._font_family = (font_family or "").strip() or "Noto Sans CJK JP"
+        self._font_weight = 500 if int(font_weight or 500) >= 450 else 400
+        col = QColor((text_color or "").strip())
+        self._text_color = col.name().upper() if col.isValid() else "#EAE5DA"
+        self._stroke_enabled = bool(stroke_enabled)
+        self._stroke_width = max(0.0, min(4.5, float(stroke_width if stroke_width is not None else 2.2)))
+        self._shadow_enabled = bool(shadow_enabled)
+        self._auto_hide_on_source_close = bool(auto_hide_on_source_close)
+        if hasattr(self, "act_auto_hide_source"):
+            self.act_auto_hide_source.blockSignals(True)
+            self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
+            self.act_auto_hide_source.blockSignals(False)
+        if hasattr(self, "act_stroke"):
+            self.act_stroke.blockSignals(True)
+            self.act_stroke.setChecked(self._stroke_enabled)
+            self.act_stroke.blockSignals(False)
+        if hasattr(self, "act_shadow"):
+            self.act_shadow.blockSignals(True)
+            self.act_shadow.setChecked(self._shadow_enabled)
+            self.act_shadow.blockSignals(False)
+        if hasattr(self, "_font_actions"):
+            for fam, act in self._font_actions.items():
+                act.blockSignals(True)
+                act.setChecked(fam == self._font_family)
+                act.blockSignals(False)
+        if hasattr(self, "_weight_actions"):
+            for wv, act in self._weight_actions.items():
+                act.blockSignals(True)
+                act.setChecked(wv == self._font_weight)
+                act.blockSignals(False)
+        if hasattr(self, "_color_actions"):
+            for hx, act in self._color_actions.items():
+                act.blockSignals(True)
+                act.setChecked(hx == self._text_color)
+                act.blockSignals(False)
+        if hasattr(self, "_stroke_w_actions"):
+            for sw, act in self._stroke_w_actions.items():
+                act.blockSignals(True)
+                act.setChecked(abs(self._stroke_width - sw) < 0.25)
+                act.blockSignals(False)
         self._guide_dismissed = bool(guide_dismissed)
         self.apply_theme(self._theme_name)
 
@@ -1111,7 +1566,7 @@ class OverlayWindow(QWidget):
         self._emit_state()
 
     def _emit_state(self) -> None:
-        w, h = self._saved_normal_size if self._freeflow_mode else (self.width(), self.height())
+        w, h = self._saved_normal_size if (self._freeflow_mode or self._should_auto_fit()) else (self.width(), self.height())
         pos_x, pos_y = self.x(), self.y()
         if QGuiApplication.platformName().startswith("wayland") and (
             self._pinner.reports_position or (pos_x, pos_y) == (0, 0)
@@ -1128,11 +1583,19 @@ class OverlayWindow(QWidget):
                 "locked": self._locked,
                 "hover_lookup": self._hover_lookup,
                 "blind_listen": self._blind_listen,
+                "mpv_auto_fit": self._mpv_auto_fit,
+                "auto_hide_on_source_close": self._auto_hide_on_source_close,
                 "always_on_top": self._always_on_top,
                 "replace_mode": self._replace_mode,
                 "backdrop": self._backdrop,
                 "text_align": self._text_align,
                 "font_size": self._font_size,
+                "font_family": self._font_family,
+                "font_weight": self._font_weight,
+                "text_color": self._text_color,
+                "stroke_enabled": self._stroke_enabled,
+                "stroke_width": self._stroke_width,
+                "shadow_enabled": self._shadow_enabled,
                 "guide_dismissed": self._guide_dismissed,
             }
         )
@@ -1152,9 +1615,10 @@ class OverlayWindow(QWidget):
         self._show_furigana = show_furigana
         self._translucent_opacity = opacity
         self.apply_theme(theme_name)
+        self._auto_fit_to_content()
 
     def show_record(self, record: SentenceRecord) -> None:
-        """在目前的視窗範圍內更新字幕。"""
+        """在目前的視窗範圍內更新字幕（mpv 模式下自動適應每句長度與換行高度）。"""
         self._current_record = record
         self._blind_revealed = False
         self._update_transport_visibility()
@@ -1169,6 +1633,7 @@ class OverlayWindow(QWidget):
             self.sentence_widget.hide()
             self.inline_trans_label.hide()
             self.blind_hint_label.show()
+            self._auto_fit_to_content()
             return
         self.blind_hint_label.hide()
         self.sentence_widget.show()
@@ -1177,6 +1642,7 @@ class OverlayWindow(QWidget):
             self.inline_trans_label.show()
         else:
             self.inline_trans_label.hide()
+        self._auto_fit_to_content()
 
     def reveal_blind_subtitle(self) -> None:
         if self._blind_listen and not self._blind_revealed:
@@ -1197,6 +1663,7 @@ class OverlayWindow(QWidget):
         if self._current_record is record and self._show_inline_trans and text:
             self.inline_trans_label.setText(text)
             self.inline_trans_label.show()
+            self._auto_fit_to_content()
 
     def _apply_qt_stay_on_top_flag(self, pinned: bool, reshow: bool = True) -> None:
         was_visible = self.isVisible()
@@ -1256,6 +1723,7 @@ class OverlayWindow(QWidget):
             self._show_furigana,
             theme_name=self._effective_token_theme(),
         )
+        self._auto_fit_to_content()
         self.show_toast(f"字體 {self._font_size}px")
         self._emit_state()
 
@@ -1287,15 +1755,18 @@ class OverlayWindow(QWidget):
         self.translation_action.setChecked(checked)
         if not checked:
             self.inline_trans_label.hide()
+            self._auto_fit_to_content()
             return
         if self._current_record is None:
             return
         if self._current_record.pack_translation or self._current_record.sentence_translation:
             self.inline_trans_label.setText(self._current_record.pack_translation or self._current_record.sentence_translation)
             self.inline_trans_label.show()
+            self._auto_fit_to_content()
         else:
             self.inline_trans_label.setText("取得譯文中…")
             self.inline_trans_label.show()
+            self._auto_fit_to_content()
             self.translate_requested.emit(self._current_record)
 
     def toggle_freeflow_mode(self) -> None:
@@ -1334,6 +1805,13 @@ class OverlayWindow(QWidget):
         self._update_layout_margins()
         self._update_container_style()
         self._position_corner_and_toast()
+        if not self._freeflow_mode:
+            self._auto_fit_to_content()
+        self.freeflow_mode_changed.emit(self._freeflow_mode)
+
+    @property
+    def is_freeflow_mode(self) -> bool:
+        return self._freeflow_mode
 
     def show_toast(self, message: str, ms: int = 3000) -> None:
         self.toast_label.setText(message)
@@ -1580,8 +2058,14 @@ class OverlayWindow(QWidget):
         if was_resizing:
             self.corner_mark.set_highlighted(False)
             self._update_container_style()
-        if not self._freeflow_mode:
-            self._saved_normal_size = (self.width(), self.height())
+        if not self._freeflow_mode and not self._auto_fitting:
+            self._auto_fit_anchor_rect = self.geometry()
+            if self._mpv_connected and self._mpv_auto_fit:
+                self._mpv_max_width_override = self.width()
+                if was_resizing:
+                    self.show_toast(f"mpv 自動適應最大寬度：{self.width()} px", 1800)
+            else:
+                self._saved_normal_size = (self.width(), self.height())
             self._update_size_action_label()
             self._emit_state()
 
@@ -1684,13 +2168,15 @@ class OverlayWindow(QWidget):
             offset, self._drag_offset = self._drag_offset, None
             if not self._locked:
                 self.move(event.globalPosition().toPoint() - offset)
+                self._auto_fit_anchor_rect = self.geometry()
             self._emit_state()
         super().mouseReleaseEvent(event)
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         if not self._freeflow_mode:
-            self._saved_normal_size = (self.width(), self.height())
+            if not self._auto_fitting and not (self._mpv_connected and self._mpv_auto_fit):
+                self._saved_normal_size = (self.width(), self.height())
             self._update_layout_margins()
             self._position_corner_and_toast()
             self._update_size_action_label()
@@ -1698,7 +2184,12 @@ class OverlayWindow(QWidget):
                 self.show_toast(f"{self.width()} × {self.height()}", 1500)
                 if self._resize_edges == Qt.Edge(0):
                     self._resize_save_timer.start()
-            elif not self._suppress_resize_save and not self._size_preview_active and self.isVisible():
+            elif (
+                not self._suppress_resize_save
+                and not self._size_preview_active
+                and not self._auto_fitting
+                and self.isVisible()
+            ):
                 self._resize_save_timer.start()
 
     def hideEvent(self, event) -> None:  # noqa: N802
@@ -1716,6 +2207,8 @@ class OverlayWindow(QWidget):
 
     def showEvent(self, event) -> None:  # noqa: N802
         super().showEvent(event)
+        if self._should_auto_fit():
+            self._auto_fit_to_content()
         self._update_layout_margins()
         self._position_corner_and_toast()
         self._overlay_hovered = self.underMouse()

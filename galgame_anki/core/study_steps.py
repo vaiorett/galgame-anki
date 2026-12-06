@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from galgame_anki.core.context_disambiguator import is_instantaneous_verb
 from galgame_anki.core.verb_lesson import FORMS, SPOKEN_ENDINGS, build_lesson, lesson_for_token, verb_group
 from galgame_anki.core.word_associations import TRANSITIVITY_PAIRS
 
@@ -113,6 +114,21 @@ def conjugation_walk(lesson):
 
 
 EXAMPLES = {
+    "skeleton_mod": Walk("昨日駅で偶然会った友達に声をかけた。", (
+        ("先跳到句尾鎖定「主要部」", "別從頭硬翻！核心動作結論一定在最後面。", "声をかけた（搭話了）"),
+        ("再往前剝出「修飾部」", "「昨日駅で偶然会った」整個修飾「友達」，再用「に」接到動作。", "［昨日駅で偶然会った友達に］▶ 声をかけた"))),
+    "particle_wa_ga": Walk("私が行きます。", (
+        ("區分主題與焦點", "「は」拉出大方向主題；「が」把聚光燈鎖定在前面名詞。", "私が（強調『是我』）"),
+        ("與「私は」比較語氣位移", "換成「私は行きます」時，焦點就轉移到後面的『要去』。", "私が行きます ↔ 私は行きます"))),
+    "particle_space": Walk("部屋で勉強する。", (
+        ("先看句尾動詞是靜態還是動態", "「いる／ある」表靜態存在；「勉強する」是在空間內執行動作。", "勉強する（動態動作）"),
+        ("配對空間助詞", "靜態存在落點用「に」（部屋にいる）；動態動作場所用「で」（部屋で勉強する）。", "部屋にいる ↔ 部屋で勉強する"))),
+    "perspective_dir": Walk("寒くなってきた。", (
+        ("先確立說話者原點（現在／我）", "變化是一路逼近到『現在』，還是從現在往未來遠去？", "寒くなる → 寒くなって"),
+        ("加上視點方向補助動詞", "演變至今朝向原點用「てきた」；今後持續遠去用「ていく」。", "寒くなってきた（變冷了）"))),
+    "giving_receiving": Walk("友達が本を貸してくれた。", (
+        ("判斷恩惠流向（內外視點）", "朋友（外）把書借給我（內），動作朝向說話者自己。", "貸して ＋ くれる"),
+        ("換主語對照「もらう」", "改以『我』為主語時，助詞換「友達に」，動詞換「もらった」。", "友達に本を貸してもらった"))),
     "roles": Walk("猫が魚を食べる。", (
         ("找句尾", "先問『發生什麼動作』，找到食べる。", "食べる（吃）"),
         ("找誰吃什麼", "回到同一句，が標出貓，を標出魚。", "猫が ＋ 魚を ＋ 食べる → 貓吃魚"))),
@@ -156,12 +172,17 @@ EXAMPLES = {
 
 # 每條邊的文字解釋為什麼下一個概念要用到上一個，反查同一份資料即可得到後續用途。
 REQUIRES = {
-    "roles": (("word", "要先分出名詞和動作，才看得出助詞連接了哪兩部分。"),),
+    "skeleton_mod": (("word", "先認出名詞與動詞，才能分辨前方修飾部與句尾主要部。"),),
+    "roles": (("skeleton_mod", "先鎖定句尾主要部，再看前面名詞透過助詞扮演什麼角色。"),),
+    "particle_wa_ga": (("roles", "先看懂主語與核心動詞，再區分主題「は」與焦點「が」。"),),
+    "particle_space": (("particle_wa_ga", "掌握基本助詞思維後，再用靜態落點與動態舞台區分 に／で／を。"),),
     "form": (("word", "先認出詞典原形，才能比較台詞裡換掉了哪個詞尾。"),),
     "negative": (("form", "ない須接在動詞相應的變形後。"),),
     "ability": (("form", "要先把『做』變成『能做』。"), ("negative", "還要能否定『能做』，才能讀出『沒能做』。")),
     "connect": (("form", "要選對て／で的接法，才接得上後面的動作。"),),
-    "state": (("connect", "いる要接在前一個動作的て形後面。"),),
+    "state": (("connect", "いる要接在前一個動作的て形後面。"), ("pair", "結合自動／他動與瞬間動詞概念，才不會把結果狀態誤當進行中。")),
+    "perspective_dir": (("connect", "てくる／ていく需要先把前一個動詞換成て形。"),),
+    "giving_receiving": (("perspective_dir", "先建立說話者原點方向感，再區分內外恩惠流向。"),),
     "completion": (("connect", "還原ちゃった／じゃった時，會用到て／で和しまった的連接。"),),
     "prepare": (("connect", "要先接出て／で，才能理解後面的おく。"),),
     "condition": (("form", "先能造出た形，才有可接ら的起點。"), ("roles", "還要分清前後兩件事，才能判斷哪件是條件。")),
@@ -305,8 +326,28 @@ def build_mutations(
                 _add("spoken_written", "普通體 → 禮貌體", masu_l.surface,
                      "只將句尾改為ます系敬體，事實完全相同，但語氣從親近口語轉為對外禮貌。")
 
-        # 6) 條件（〜たら） ↔ 讓步（〜ても）
+        # 6) 體貌（〜ている：區分持續進行 vs 瞬間結果狀態）
         te_l = build_lesson(lemma, grp, "te")
+        if te_l and not any(k in base_surf for k in ("ている", "でいる", "てる", "でる")):
+            aspect_form = te_l.surface + "いる"
+            if is_instantaneous_verb(lemma):
+                aspect_note = f"「{lemma}」屬瞬間變化動詞，加上「ている」不是正在進行，而是變化後的結果狀態（已經…了）。"
+                aspect_lbl = "體貌：結果狀態（ている）"
+            else:
+                aspect_note = f"「{lemma}」屬持續動詞，加上「ている」表示動作正在進行中或習慣持續。"
+                aspect_lbl = "體貌：正在進行（ている）"
+            _add("aspect_teiru", aspect_lbl, aspect_form, aspect_note)
+
+        # 7) 視點方向（〜てくる 朝向說話者）
+        if te_l and lemma not in ("いる", "ある", "くる", "来る", "いく", "行く"):
+            _add(
+                "perspective_kuru",
+                "視點：朝己（〜てくる）",
+                te_l.surface + "くる",
+                "加上補助動詞「くる」，把動作視點轉為『朝向說話者靠近』或『從過去演變至今』。",
+            )
+
+        # 8) 條件（〜たら） ↔ 讓步（〜ても）
         tara_l = build_lesson(lemma, grp, "tara")
         if base_surf.endswith(("たら", "だら")) and te_l:
             _add("cond_concess", "條件 → 讓步", te_l.surface + "も",

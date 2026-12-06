@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from html import escape
 
+from galgame_anki.core.context_meaning import analyze_lookup_context
 from galgame_anki.core.grammar_engine import ParticleInfo
 from galgame_anki.core.study_map import token_group
 from galgame_anki.core.tokenizer import Token
@@ -104,13 +105,32 @@ def _verb_guide(lemma, group, surface):
     return intro + f"<h4>這一類動詞怎麼變？</h4><p>{escape(GROUP_GUIDES[group])}</p>" + "".join(sections)
 
 
-def word_usage_html(token: Token, meaning: str = "", particle: ParticleInfo | None = None) -> str:
+def word_usage_html(
+    token: Token,
+    meaning: str = "",
+    particle: ParticleInfo | None = None,
+    *,
+    sentence: str = "",
+    tokens: tuple[Token, ...] | list[Token] = (),
+) -> str:
     lemma = token.lemma
     if not lemma or token.is_punctuation:
         return ""
     sections = [f"<h3>{escape(token.surface)}</h3>"]
+    basis = ""
+    ctx_usage = ""
+    ctx_contrast = ""
+    if sentence:
+        ctx_m, basis, ctx_usage, ctx_contrast = analyze_lookup_context(token, sentence, "", tokens=tokens)
+        if not meaning and ctx_m:
+            meaning = ctx_m
     if meaning:
-        sections.append(f"<p><b>這句的意思</b>　{escape(meaning)}</p>")
+        badge_html = f"　<span style='color:#d9468f;'>[{escape(basis)}]</span>" if basis else ""
+        sections.append(f"<p><b>這句的意思</b>　{escape(meaning)}{badge_html}</p>")
+    if ctx_usage:
+        sections.append(f"<p><b>本句用法</b>　{escape(ctx_usage)}</p>")
+    if ctx_contrast:
+        sections.append(f"<p style='color:#7c6f9b;'>{escape(ctx_contrast)}</p>")
     entries = token.lookup.all_entries if token.lookup else []
     tags = " ".join([token.part_of_speech, *(entry.pos for entry in entries)])
     group = token_group(token)

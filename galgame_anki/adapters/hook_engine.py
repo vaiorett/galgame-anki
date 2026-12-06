@@ -500,6 +500,11 @@ class GameHookManager(QObject):
         self._raw_event_signal.connect(self._on_hook_event_main_thread)
         self._process_exited_signal.connect(self._on_process_exited)
 
+        # 雙保險監控已掛載的遊戲進程是否已關閉（部分 Wine 遊戲退出時 TextractorCLI 不會立即結束）
+        self._target_watch_timer = QTimer(self)
+        self._target_watch_timer.setInterval(1500)
+        self._target_watch_timer.timeout.connect(self._check_attached_target_alive)
+
     @property
     def is_attached(self) -> bool:
         return self._proc is not None and self._proc.poll() is None and self._attached_target is not None
@@ -565,10 +570,48 @@ class GameHookManager(QObject):
 
         # 送出 attach 指令（UTF-16LE）
         self.send_command(f"attach -P{target.win_pid}")
+        if target.linux_pid is not None and os.name != "nt":
+            self._target_watch_timer.start()
         self.console_logged.emit(
             f"[GalAnki] 已啟動 {target.arch} TextractorCLI 並注入 {target.exe_name} (WinPID={target.win_pid})"
         )
         self.hook_state_changed.emit(True, f"已掛載：{target.name} ({target.arch})")
+
+    @staticmethod
+    def _is_linux_pid_alive(pid: int | None) -> bool:
+        if pid is None or pid <= 0 or os.name == "nt":
+            return True
+        proc_dir = Path(f"/proc/{pid}")
+        if not proc_dir.exists():
+            return False
+        try:
+            stat_text = (proc_dir / "stat").read_text(encoding="utf-8", errors="ignore")
+            rparen = stat_text.rfind(")")
+            if rparen != -1:
+                fields = stat_text[rparen + 2 :].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            return False
+        return True
+
+    def _check_attached_target_alive(self) -> None:
+        target = self._attached_target
+        if target is None:
+            self._target_watch_timer.stop()
+            return
+        if target.linux_pid is not None and not self._is_linux_pid_alive(target.linux_pid):
+            self._handle_target_closed(f"遊戲已關閉：{target.name}")
+            return
+        if self._proc is not None and self._proc.poll() is not None:
+            self._handle_target_closed("遊戲已關閉")
+
+    def _handle_target_closed(self, reason: str) -> None:
+        self._target_watch_timer.stop()
+        if self._attached_target is None:
+            return
+        self.console_logged.emit(f"[GalAnki] {reason}")
+        self.detach(reason=reason)
 
     def send_command(self, command: str) -> bool:
         """向執行中的 TextractorCLI 發送指令（如 attach / detach / 自訂 H-Code）。"""
@@ -619,7 +662,8 @@ class GameHookManager(QObject):
                 start_new_session=True,
             )
 
-    def detach(self) -> None:
+    def detach(self, reason: str = "未掛載遊戲") -> None:
+        self._target_watch_timer.stop()
         self._generation += 1
         self._stop_flag.set()
         for timer in list(self._flush_timers.values()):
@@ -664,7 +708,7 @@ class GameHookManager(QObject):
         was_attached = self._attached_target is not None
         self._attached_target = None
         if was_attached:
-            self.hook_state_changed.emit(False, "未掛載遊戲")
+            self.hook_state_changed.emit(False, reason)
 
     def _read_stdout_loop(self, proc: subprocess.Popen, generation: int) -> None:
         """在背景執行緒安全讀取 UTF-16LE 位元組串流，嚴格以 b'\\n\\x00' 切行避免錯位。"""
@@ -727,6 +771,7 @@ class GameHookManager(QObject):
     def _on_process_exited(self, rc: int, generation: int | None = None) -> None:
         if generation is not None and generation != self._generation:
             return
+        self._target_watch_timer.stop()
         self.console_logged.emit(f"[GalAnki] TextractorCLI 已結束 (code={rc})")
         self._attached_target = None
         self._proc = None
@@ -742,6 +787,17 @@ class GameHookManager(QObject):
                 self.console_logged.emit(txt)
                 # 只在偵測到知名 VN 引擎 Hook（而非 40 個通用 Win32 API）時更新標題徽章，避免洗版卡頓
                 low = txt.lower()
+                if self._attached_target and any(
+                    kw in low
+                    for kw in (
+                        "process detached",
+                        "detached from process",
+                        "process exited",
+                        "process terminated",
+                    )
+                ):
+                    self._handle_target_closed(f"遊戲已關閉：{self._attached_target.name}")
+                    return
                 if "inserting hook:" in low and self._attached_target:
                     hook_label = txt.split(":", 2)[-1].strip()
                     if any(kw in hook_label.lower() for kw in _PREFERRED_HOOK_KEYWORDS[:18]):

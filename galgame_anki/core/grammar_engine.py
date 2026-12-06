@@ -59,6 +59,90 @@ class SyntaxRelation:
     explanation: str = ""
 
 
+@dataclass(frozen=True)
+class SentenceSkeletonSplit:
+    """Amber.L 語言學拆解：把日語長短句切為「修飾部（前方細節）──▶ ★ 主要部（句尾核心結論）」。"""
+
+    modifiers: tuple[tuple[str, str], ...]   # ((角色標籤, 文節原文), ...)
+    head_label: str                          # ★ 主要部（句尾核心結論）
+    head_text: str                           # 句尾核心述語文節
+    reading_tip: str                         # 由句尾鎖定主要部再往前剝修飾的讀句提示
+
+
+def split_modifier_and_head(
+    analysis: "SentenceGrammarAnalysis | None",
+    sentence: str = "",
+) -> SentenceSkeletonSplit | None:
+    """依文節與句尾核心述語切分「修飾部（前方細節）」與「主要部（句尾結論）」。"""
+    sent = (analysis.sentence if analysis is not None else sentence).strip()
+    if not sent:
+        return None
+
+    chunks = list(analysis.chunks) if (analysis is not None and analysis.chunks) else []
+    if len(chunks) >= 2:
+        # 最後一個實質述語／主要文節作為句尾「主要部」，前方皆為修飾或條件鋪陳「修飾部」
+        head_idx = len(chunks) - 1
+        for i in range(len(chunks) - 1, -1, -1):
+            if chunks[i].role_key in ("predicate", "conclusion"):
+                head_idx = i
+                break
+        # 若句尾區塊只是純助動詞／語氣收尾（如 んだ／のだ／よ／ね／だろう／はずだ／わけだ），
+        # 自動向前併入緊鄰的述語區塊，確保「主要部」呈現完整的核心動詞結論（如 かけてみたんだ）！
+        _MODAL_TAIL_RE = re.compile(
+            r"^(?:んだ|のだ|んだよ|んです|のです|よ|ね|か|かな|ぞ|ぜ|わ|さ|だろう|でしょう|はずだ|わけだ|みたいだ|そうだ|らしい|かも|かもしれない|ている|てる|てた|てみる|てみた|てきた|ていった|てくれた|てしまった|ちゃった|じゃった)[。！？!?…」』]*$"
+        )
+        while head_idx > 0:
+            cur_head = "".join(c.text for c in chunks[head_idx:]).strip()
+            prev_chunk = chunks[head_idx - 1]
+            if _MODAL_TAIL_RE.match(cur_head) or (
+                len(cur_head.strip("。！？!?")) <= 2
+                and re.fullmatch(r"[ぁ-んー。！？!?]+", cur_head)
+                and "述語" in prev_chunk.role_label
+            ):
+                head_idx -= 1
+            else:
+                break
+        head_text = "".join(c.text for c in chunks[head_idx:]).strip()
+        raw_mods = chunks[:head_idx]
+        # 若修飾文節過多（>3），將相鄰細項合併成最多 3 個清晰區塊避免視覺擁擠
+        mods: list[tuple[str, str]] = []
+        if len(raw_mods) <= 3:
+            for idx, c in enumerate(raw_mods, start=1):
+                mods.append((f"修飾部 {idx} · {c.role_label}", c.text))
+        else:
+            head_group = "".join(c.text for c in raw_mods[:-2])
+            mods.append((f"修飾部 1 · 背景／條件", head_group))
+            mods.append((f"修飾部 2 · {raw_mods[-2].role_label}", raw_mods[-2].text))
+            mods.append((f"修飾部 3 · {raw_mods[-1].role_label}", raw_mods[-1].text))
+        tip = f"先直接跳到句尾讀主要部「{head_text}」掌握核心結論，再回頭看前方修飾部交代對象、時間或前提。"
+        return SentenceSkeletonSplit(
+            modifiers=tuple(mods),
+            head_label="★ 主要部（句尾核心結論）",
+            head_text=head_text,
+            reading_tip=tip,
+        )
+
+    pred = (analysis.skeleton_predicate if analysis is not None else "").split("（", 1)[0].strip()
+    if pred and pred in sent and pred != sent:
+        idx = sent.rfind(pred)
+        left = sent[:idx].strip("、，, ")
+        right = sent[idx:].strip()
+        if left and right:
+            return SentenceSkeletonSplit(
+                modifiers=(("修飾部 · 主題／對象／條件", left),),
+                head_label="★ 主要部（句尾核心結論）",
+                head_text=right,
+                reading_tip=f"先鎖定句尾主要部「{right}」，再往前補回「{left}」的細節修飾。",
+            )
+
+    return SentenceSkeletonSplit(
+        modifiers=(),
+        head_label="★ 主要部（核心短句）",
+        head_text=sent,
+        reading_tip="此句本身即為核心主要部，直接觀察句尾動詞詞尾與說話語氣即可。",
+    )
+
+
 @dataclass
 class SentenceGrammarAnalysis:
     sentence: str

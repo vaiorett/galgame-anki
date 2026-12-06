@@ -45,11 +45,12 @@ class MediaBridgeDialog(QDialog):
         self.resize(710, 500)
         self.config = config
         self.mpv_bridge = mpv_bridge
-        self._mpv_sub_hidden = False
+        self._mpv_sub_hidden = self.mpv_bridge.native_subtitle_visible is False
         self._backend = detect_mpv_backend()
 
         self._build_ui()
         self.mpv_bridge.connection_changed.connect(self._on_mpv_connection_changed)
+        self.mpv_bridge.native_sub_visibility_changed.connect(self._on_native_sub_visibility_changed)
         self._refresh_connection_ui(self.mpv_bridge.is_connected)
 
     def _build_ui(self) -> None:
@@ -82,9 +83,10 @@ class MediaBridgeDialog(QDialog):
         ml.addWidget(self.mpv_status)
 
         self.hide_mpv_sub_chk = QCheckBox(
-            "啟動／設定 mpv 時隱藏 mpv 內建原字幕（避免出現兩份字幕，只看 GalAnki 互動覆蓋層！）"
+            "覆蓋層開啟時自動隱藏 mpv 原字幕（關閉覆蓋層或退出 GalAnki 時自動恢復，不寫入 mpv.conf）"
         )
-        self.hide_mpv_sub_chk.setChecked(True)
+        self.hide_mpv_sub_chk.setChecked(self.config.mpv_hide_native_sub_with_overlay)
+        self.hide_mpv_sub_chk.toggled.connect(self._apply_immersion_opts)
         ml.addWidget(self.hide_mpv_sub_chk)
 
         m_btns = QHBoxLayout()
@@ -172,6 +174,7 @@ class MediaBridgeDialog(QDialog):
         self.config.mpv_auto_speedup = self.auto_speedup_chk.isChecked()
         self.config.mpv_fast_speed = float(self.fast_speed_spin.value())
         self.config.mpv_auto_pause_sub_end = self.auto_pause_chk.isChecked()
+        self.config.mpv_hide_native_sub_with_overlay = self.hide_mpv_sub_chk.isChecked()
         self.config.save()
         self.mpv_bridge.configure_immersion(
             auto_speedup=self.config.mpv_auto_speedup,
@@ -189,9 +192,10 @@ class MediaBridgeDialog(QDialog):
 
     def _setup_mpv_conf(self) -> None:
         try:
-            paths = install_mpv_ipc_config(hide_native_sub=self.hide_mpv_sub_chk.isChecked())
+            # 僅寫入 input-ipc-server 並清理舊版殘留的 sub-visibility=no，確保單獨開 mpv 永遠正常顯示字幕
+            paths = install_mpv_ipc_config(hide_native_sub=False)
             joined = "、".join(str(p) for p in paths)
-            self.mpv_status.setText(f"✓ 已寫入 mpv 設定：{joined}（重新開啟 mpv 影片立即自動連線！）")
+            self.mpv_status.setText(f"✓ 已寫入 mpv IPC 設定並確保原字幕預設顯示：{joined}")
         except Exception as exc:
             QMessageBox.warning(self, "寫入 mpv.conf 失敗", str(exc))
 
@@ -205,14 +209,21 @@ class MediaBridgeDialog(QDialog):
         if not vid:
             return
         try:
-            pid = launch_mpv_video(
-                Path(vid),
-                hide_native_sub=self.hide_mpv_sub_chk.isChecked(),
-            )
+            # 啟動 mpv 時不寫死 --sub-visibility=no，改由覆蓋層開啟後透過 IPC 動態隱藏並在關閉時恢復
+            pid = launch_mpv_video(Path(vid), hide_native_sub=False)
             self.mpv_status.setText(f"✓ 已啟動 mpv (PID {pid})，字幕出現後將自動同步進覆蓋層！")
             self.mpv_launched.emit()
         except Exception as exc:
             QMessageBox.warning(self, "啟動 mpv 失敗", str(exc))
+
+    def _sync_live_sub_btn_label(self) -> None:
+        self.toggle_live_sub_btn.setText(
+            "👁 恢復顯示 mpv 原字幕" if self._mpv_sub_hidden else "🙈 隱藏進行中 mpv 原字幕"
+        )
+
+    def _on_native_sub_visibility_changed(self, visible: bool) -> None:
+        self._mpv_sub_hidden = not bool(visible)
+        self._sync_live_sub_btn_label()
 
     def _refresh_connection_ui(self, connected: bool, detail: str = "") -> None:
         mpv_ok = bool(self._backend["installed"])
@@ -226,6 +237,11 @@ class MediaBridgeDialog(QDialog):
         self.toggle_live_sub_btn.setEnabled(connected)
         self.replay_btn.setEnabled(connected)
         self.pause_btn.setEnabled(connected)
+        if connected and self.mpv_bridge.native_subtitle_visible is not None:
+            self._mpv_sub_hidden = not self.mpv_bridge.native_subtitle_visible
+        elif not connected:
+            self._mpv_sub_hidden = False
+        self._sync_live_sub_btn_label()
 
     def _on_mpv_connection_changed(self, connected: bool, msg: str) -> None:
         self._refresh_connection_ui(connected, msg)
@@ -233,6 +249,10 @@ class MediaBridgeDialog(QDialog):
     def _disconnect_bridge_signals(self) -> None:
         try:
             self.mpv_bridge.connection_changed.disconnect(self._on_mpv_connection_changed)
+        except (RuntimeError, TypeError):
+            pass
+        try:
+            self.mpv_bridge.native_sub_visibility_changed.disconnect(self._on_native_sub_visibility_changed)
         except (RuntimeError, TypeError):
             pass
 
@@ -245,12 +265,11 @@ class MediaBridgeDialog(QDialog):
         super().closeEvent(event)
 
     def _toggle_live_mpv_sub(self) -> None:
-        self._mpv_sub_hidden = not self._mpv_sub_hidden
-        ok = self.mpv_bridge.set_native_subtitle_visible(not self._mpv_sub_hidden)
+        want_hidden = not self._mpv_sub_hidden
+        ok = self.mpv_bridge.set_native_subtitle_visible(not want_hidden)
         if ok:
-            self.toggle_live_sub_btn.setText(
-                "👁 恢復顯示 mpv 原字幕" if self._mpv_sub_hidden else "🙈 隱藏進行中 mpv 原字幕"
-            )
+            self._mpv_sub_hidden = want_hidden
+            self._sync_live_sub_btn_label()
             self.mpv_status.setText(
                 "✓ 已隱藏 mpv 原生字幕，現在只看 GalAnki 互動覆蓋層！"
                 if self._mpv_sub_hidden

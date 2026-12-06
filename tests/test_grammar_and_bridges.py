@@ -157,6 +157,13 @@ class TestGrammarAndMediaBridges(unittest.TestCase):
         txt2 = cfg.read_text(encoding="utf-8")
         self.assertEqual(txt1, txt2)
 
+        # 安全預設 hide_native_sub=False 會主動清除殘留的 sub-visibility=no，確保單獨開 mpv 正常顯示字幕
+        _patch_single_mpv_conf(cfg, "/tmp/galanki-mpv.sock", hide_native_sub=False)
+        txt3 = cfg.read_text(encoding="utf-8")
+        self.assertIn("volume=80", txt3)
+        self.assertIn("input-ipc-server=/tmp/galanki-mpv.sock", txt3)
+        self.assertNotIn("sub-visibility=no", txt3)
+
     def test_kwin_wayland_pin_script_generation(self) -> None:
         js_on = build_kwin_pin_script(pinned=True, initial_geometry=(320, 740, 820, 128))
         self.assertIn(OVERLAY_WINDOW_TITLE, js_on)

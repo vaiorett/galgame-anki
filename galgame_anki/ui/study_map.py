@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galgame_anki.core.grammar_engine import split_modifier_and_head
 from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.study_map import CONCEPTS
 from galgame_anki.core.study_steps import (
@@ -36,13 +37,16 @@ from galgame_anki.ui.theme import RICHTEXT_WEIGHT_CSS, get_palette, soften_rich_
 from galgame_anki.ui.web_dictionary import show_web_dictionary
 
 
-# 從看台詞的疑問直接回到對應的教材單元。
+# 從看台詞的疑問直接回到對應的日本官方教材單元（完整覆蓋 Amber.L 22 個系統概念）。
 COURSE_FOR_CONCEPT = {
-    "roles": "tufs-08", "form": "tufs-11", "negative": "tufs-07",
+    "skeleton_mod": "tufs-03", "roles": "tufs-08", "particle_wa_ga": "tufs-01",
+    "particle_space": "tufs-08", "form": "tufs-11", "negative": "tufs-07",
     "ability": "tufs-18", "connect": "tufs-13", "state": "tufs-12",
+    "perspective_dir": "tufs-14", "giving_receiving": "tufs-20",
     "completion": "elementary02-11", "prepare": "tufs-23", "condition": "tufs-21",
     "stance": "tufs-19", "word": "tufs-03", "pair": "tufs-12", "compound": "starter-11",
     "register": "tufs-24", "feelings": "pre-intermediate-14", "trend": "elementary01-03",
+    "idiom": "pre-intermediate-08",
 }
 
 
@@ -134,7 +138,7 @@ class LogicWorkbench(QWidget):
         self.queue_list.itemClicked.connect(self._on_queue_item_clicked)
         left_layout.addWidget(self.queue_list)
 
-        tree_lbl = QLabel("先學什麼、再學什麼")
+        tree_lbl = QLabel("日語系統邏輯地圖（Amber.L 五大軸）")
         tree_lbl.setStyleSheet(f"font-weight: 500; font-size: 12px; color: {p.text_muted}; margin-top: 2px;")
         left_layout.addWidget(tree_lbl)
 
@@ -194,6 +198,33 @@ class LogicWorkbench(QWidget):
         top_bar.addWidget(self.web_dict_btn)
         top_bar.addStretch()
         right_layout.addLayout(top_bar)
+
+        # Amber.L 視覺化「修飾部 ──▶ ★ 主要部」句子骨架條（收到實際台詞時顯示）
+        self.skeleton_frame = QFrame()
+        self.skeleton_frame.setObjectName("CardPanel")
+        sk_layout = QVBoxLayout(self.skeleton_frame)
+        sk_layout.setContentsMargins(10, 7, 10, 7)
+        sk_layout.setSpacing(4)
+        self.skeleton_title_label = QLabel("句子骨架 · 先鎖定句尾「主要部」，再回頭剝「修飾部」")
+        self.skeleton_title_label.setStyleSheet(
+            f"font-weight: 500; font-size: 11px; color: {p.accent_pink}; background: transparent;"
+        )
+        sk_layout.addWidget(self.skeleton_title_label)
+        self.skeleton_blocks_label = QLabel("")
+        self.skeleton_blocks_label.setWordWrap(True)
+        self.skeleton_blocks_label.setTextFormat(Qt.TextFormat.RichText)
+        self.skeleton_blocks_label.setStyleSheet(
+            f"font-size: 12.5px; color: {p.text_primary}; background: transparent; line-height: 1.5;"
+        )
+        sk_layout.addWidget(self.skeleton_blocks_label)
+        self.skeleton_tip_label = QLabel("")
+        self.skeleton_tip_label.setWordWrap(True)
+        self.skeleton_tip_label.setStyleSheet(
+            f"font-size: 11.5px; color: {p.text_secondary}; background: transparent;"
+        )
+        sk_layout.addWidget(self.skeleton_tip_label)
+        self.skeleton_frame.hide()
+        right_layout.addWidget(self.skeleton_frame)
 
         # 3 秒輕互動小測驗區（每步 3 選 1，點一下即核對，無彈窗干擾）
         self.quiz_frame = QFrame()
@@ -346,6 +377,15 @@ class LogicWorkbench(QWidget):
         self._palette = get_palette(theme_name)
         p = self._palette
         self.queue_title_label.setStyleSheet(f"font-weight: 500; font-size: 12px; color: {p.accent_pink};")
+        self.skeleton_title_label.setStyleSheet(
+            f"font-weight: 500; font-size: 11px; color: {p.accent_pink}; background: transparent;"
+        )
+        self.skeleton_blocks_label.setStyleSheet(
+            f"font-size: 12.5px; color: {p.text_primary}; background: transparent; line-height: 1.5;"
+        )
+        self.skeleton_tip_label.setStyleSheet(
+            f"font-size: 11.5px; color: {p.text_secondary}; background: transparent;"
+        )
         self.quiz_question_label.setStyleSheet(
             f"font-weight: 500; font-size: 12.5px; color: {p.text_primary}; background: transparent;"
         )
@@ -622,6 +662,7 @@ class LogicWorkbench(QWidget):
         else:
             self.quiz_frame.hide()
             self.mutation_frame.hide()
+        self._update_skeleton_widget(matches)
 
         p = self._palette
         if self.review and examples:
@@ -729,6 +770,37 @@ class LogicWorkbench(QWidget):
             parts.append('<p><a href="usage:word">看這個詞的變化與其他用法</a></p>')
         self.reader.setHtml("".join(parts))
 
+    def _update_skeleton_widget(self, matches: bool) -> None:
+        if not matches or not self.sentence or self.review:
+            self.skeleton_frame.hide()
+            return
+        split = split_modifier_and_head(self._analysis, self.sentence)
+        if split is None:
+            self.skeleton_frame.hide()
+            return
+        p = self._palette
+        mod_bg = "#1e293b" if self.theme_name == "starlight" else "#eff6ff"
+        mod_fg = "#bae6fd" if self.theme_name == "starlight" else "#1d4ed8"
+        head_bg = "#3b1830" if self.theme_name == "starlight" else "#fce7f3"
+        head_fg = "#fbcfe8" if self.theme_name == "starlight" else "#be185d"
+
+        chips: list[str] = []
+        for lbl, text in split.modifiers:
+            chips.append(
+                f'<span style="background:{mod_bg}; color:{mod_fg}; padding:2px 6px; border-radius:4px;">'
+                f'<span style="font-size:10.5px;">[{escape(lbl)}]</span> '
+                f'<span style="font-weight:500;">{escape(text)}</span></span>'
+            )
+        chips.append(
+            f'<span style="background:{head_bg}; color:{head_fg}; padding:2px 7px; border-radius:4px;">'
+            f'<span style="font-size:10.5px;">[{escape(split.head_label)}]</span> '
+            f'<span style="font-weight:500;">{escape(split.head_text)}</span></span>'
+        )
+        arrow = f' <span style="color:{p.accent_pink}; font-weight:500;">▶</span> '
+        self.skeleton_blocks_label.setText(arrow.join(chips))
+        self.skeleton_tip_label.setText(split.reading_tip)
+        self.skeleton_frame.show()
+
     def _render_spoken_drill_html(self, pipeline: LogicPipeline) -> str:
         p = self._palette
         drill = pipeline.spoken_drill
@@ -740,7 +812,7 @@ class LogicWorkbench(QWidget):
         return (
             f'<div style="margin-top:8px; padding:8px 10px; border-left:3px solid {p.accent_lilac}; '
             f'background:rgba(127,127,127,0.06); border-radius:6px;">'
-            f'<div style="font-weight:500; color:{p.accent_lilac}; margin-bottom:3px;">聽說轉換 · 跟讀與口語回應</div>'
+            f'<div style="font-weight:500; color:{p.accent_lilac}; margin-bottom:3px;">聽說與語感自然度 · 教科書 ↔ 真實口語回應</div>'
             f'<div style="font-size:12px; color:{p.text_secondary}; margin-bottom:4px;">{escape(drill.shadow_tip)}</div>'
             f'<div style="font-size:12.5px; margin-bottom:3px;">{escape(drill.context_prompt)}</div>'
             f"{replies}</div>"
@@ -751,8 +823,15 @@ class LogicWorkbench(QWidget):
             self.course_requested.emit("course-" + link.path())
         elif link.scheme() == "usage" and self._token:
             particle = self.grammar.get_particle_info(self._token.surface) if self.grammar else None
-            self.reader.setHtml(word_usage_html(self._token, particle=particle) +
-                                '<p><a href="back:lesson">返回這句的說明</a></p>')
+            self.reader.setHtml(
+                word_usage_html(
+                    self._token,
+                    particle=particle,
+                    sentence=self.sentence,
+                    tokens=self._tokens,
+                )
+                + '<p><a href="back:lesson">返回這句的說明</a></p>'
+            )
         elif link.scheme() == "back":
             self.render()
         elif link.scheme() == "topic":

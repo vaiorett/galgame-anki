@@ -182,17 +182,31 @@ def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bo
     existing = cfg_file.read_text(encoding="utf-8", errors="ignore") if cfg_file.exists() else ""
     lines = existing.splitlines()
     # 僅在全域區段（第一個 [profile] 之前）視為全域生效
-    global_lines: list[str] = []
     first_section_idx = -1
     for idx, ln in enumerate(lines):
         s = ln.strip()
         if s.startswith("[") and s.endswith("]") and len(s) >= 3:
             first_section_idx = idx
             break
-        global_lines.append(s)
 
-    has_ipc = any(s.startswith("input-ipc-server=") for s in global_lines)
-    has_sub_vis = any(s.startswith("sub-visibility=") for s in global_lines)
+    global_end = first_section_idx if first_section_idx >= 0 else len(lines)
+    global_raw = lines[:global_end]
+    tail_raw = lines[global_end:]
+
+    # 當 hide_native_sub=False（安全預設）時，主動清理全域區段殘留的 sub-visibility=no，
+    # 避免單獨開啟 mpv（未開 GalAnki）時完全看不到字幕、切換字幕也沒反應。
+    cleaned_global: list[str] = []
+    removed_sub_vis = False
+    for ln in global_raw:
+        s = ln.strip()
+        if not hide_native_sub and s.replace(" ", "") in ("sub-visibility=no", "sub-visibility=false", "no-sub-visibility"):
+            removed_sub_vis = True
+            continue
+        cleaned_global.append(ln)
+
+    global_stripped = [ln.strip() for ln in cleaned_global]
+    has_ipc = any(s.startswith("input-ipc-server=") for s in global_stripped)
+    has_sub_vis = any(s.startswith("sub-visibility=") for s in global_stripped)
 
     additions: list[str] = []
     if not has_ipc:
@@ -200,15 +214,20 @@ def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bo
     if hide_native_sub and not has_sub_vis:
         additions.append("sub-visibility=no")
 
-    if additions:
-        block = "# GalAnki 字幕自動連線設定\n" + "\n".join(additions) + "\n"
-        if first_section_idx >= 0:
-            before = "\n".join(lines[:first_section_idx]).rstrip()
-            after = "\n".join(lines[first_section_idx:])
-            new_text = (f"{before}\n\n{block}\n{after}\n" if before else f"{block}\n{after}\n")
+    if additions or removed_sub_vis:
+        before = "\n".join(cleaned_global).rstrip()
+        after = "\n".join(tail_raw)
+        if additions:
+            block = "# GalAnki 字幕自動連線設定\n" + "\n".join(additions)
+            if first_section_idx >= 0:
+                new_text = (f"{before}\n\n{block}\n\n{after}\n" if before else f"{block}\n\n{after}\n")
+            else:
+                new_text = (f"{before}\n{block}\n" if before else f"{block}\n")
         else:
-            suffix = "\n" if existing and not existing.endswith("\n") else ""
-            new_text = f"{existing}{suffix}{block}"
+            if first_section_idx >= 0:
+                new_text = (f"{before}\n\n{after}\n" if before else f"{after}\n")
+            else:
+                new_text = f"{before}\n" if before else ""
         cfg_file.write_text(new_text, encoding="utf-8")
     return cfg_file
 
@@ -217,7 +236,7 @@ def install_mpv_ipc_config(
     socket_path: str = DEFAULT_MPV_SOCKET,
     hide_native_sub: bool = False,
 ) -> list[Path]:
-    """一鍵為系統原生 mpv 與 Flatpak io.mpv.Mpv 寫入 input-ipc-server（幂等安全不破壞既有設定）。"""
+    """一鍵為系統原生 mpv 與 Flatpak io.mpv.Mpv 寫入 input-ipc-server（並清理殘留的 sub-visibility=no）。"""
     info = detect_mpv_backend()
     written: list[Path] = []
     for cfg_file in info["config_paths"]:
@@ -228,9 +247,9 @@ def install_mpv_ipc_config(
 def launch_mpv_video(
     video_path: Path,
     socket_path: str = DEFAULT_MPV_SOCKET,
-    hide_native_sub: bool = True,
+    hide_native_sub: bool = False,
 ) -> int:
-    """以 IPC 模式一鍵透過原生 mpv 或 Flatpak io.mpv.Mpv 開啟影片檔（預設隱藏 mpv 原字幕避免雙字幕）。"""
+    """以 IPC 模式一鍵透過原生 mpv 或 Flatpak io.mpv.Mpv 開啟影片檔（預設保留原字幕，改由覆蓋層開啟時動態隱藏）。"""
     info = detect_mpv_backend()
     if not info["installed"] or not info["cmd"]:
         raise FileNotFoundError(
@@ -309,9 +328,11 @@ class MpvSubtitleBridge(QObject):
 
     navigation_failed = Signal(str)
     loop_changed = Signal(bool)
-    subtitle_received = Signal(object)     # MpvSubtitleEvent
+    subtitle_received = Signal(object)            # MpvSubtitleEvent
     media_title_changed = Signal(str)
-    connection_changed = Signal(bool, str) # (connected, status_msg)
+    connection_changed = Signal(bool, str)        # (connected, status_msg)
+    native_sub_visibility_changed = Signal(bool)  # live mpv sub-visibility
+    subtitle_track_image_changed = Signal(bool)   # True when active track is PGS/VobSub bitmap
 
     def __init__(
         self,
@@ -325,6 +346,9 @@ class MpvSubtitleBridge(QObject):
         self._connected = False
         self._active_sock: socket.socket | None = None
         self._sock_lock = threading.Lock()
+        self._hid_native_sub: bool = False
+        self._native_sub_visible: bool | None = None
+        self._sub_is_image: bool = False
 
         # AJATT mpv 進階沉浸狀態（sub-transition 無字幕自動倍速 ＋ 句尾自動暫停 ＋ 單鍵重播）
         self._auto_speedup: bool = False
@@ -342,6 +366,18 @@ class MpvSubtitleBridge(QObject):
     def is_connected(self) -> bool:
         return self._connected
 
+    @property
+    def hid_native_subtitle(self) -> bool:
+        return self._hid_native_sub
+
+    @property
+    def native_subtitle_visible(self) -> bool | None:
+        return self._native_sub_visible
+
+    @property
+    def is_image_subtitle_track(self) -> bool:
+        return self._sub_is_image
+
     def send_ipc_command(self, command: list[Any], request_id: int = 0) -> bool:
         """透過 JSON IPC 向執行中的 mpv 傳送控制指令。"""
         raw = (json.dumps({"command": command, "request_id": request_id}) + "\n").encode("utf-8")
@@ -356,8 +392,23 @@ class MpvSubtitleBridge(QObject):
                 return False
 
     def set_native_subtitle_visible(self, visible: bool) -> bool:
-        """透過 IPC 即時切換 mpv 原生字幕顯示/隱藏（讓覆蓋層成為唯一字幕，絕不看 2 份字幕！）。"""
-        return self.send_ipc_command(["set_property", "sub-visibility", bool(visible)])
+        """透過 IPC 即時切換 mpv 原生字幕顯示/隱藏（僅於覆蓋層開啟時隱藏，離開必恢復）。"""
+        want = bool(visible)
+        ok = self.send_ipc_command(["set_property", "sub-visibility", want])
+        if ok:
+            self._hid_native_sub = not want
+            self._native_sub_visible = want
+        return ok
+
+    def restore_native_subtitle_if_hidden(self) -> bool:
+        """若本橋接器曾隱藏 mpv 原字幕，立即透過 IPC 恢復顯示（防止單獨留著 mpv 時無字幕）。"""
+        if not self._hid_native_sub:
+            return False
+        ok = self.send_ipc_command(["set_property", "sub-visibility", True])
+        self._hid_native_sub = False
+        if ok:
+            self._native_sub_visible = True
+        return ok
 
     def set_speed(self, speed: float) -> bool:
         clamped = max(0.5, min(4.0, float(speed)))
@@ -484,6 +535,7 @@ class MpvSubtitleBridge(QObject):
         if self._sped_up and self._connected:
             self.set_speed(self._normal_speed)
             self._sped_up = False
+        self.restore_native_subtitle_if_hidden()
         self._stop_event.set()
         with self._sock_lock:
             sock = self._active_sock
@@ -536,6 +588,9 @@ class MpvSubtitleBridge(QObject):
             self._active_sock = sock
         self._last_sub_start = self._last_sub_end = None
         self._paused = False
+        self._hid_native_sub = False
+        self._native_sub_visible = None
+        self._sub_is_image = False
         self._connected = True
         try:
             self.connection_changed.emit(True, "mpv 已連線")
@@ -551,6 +606,9 @@ class MpvSubtitleBridge(QObject):
             {"command": ["observe_property", 6, "pause"]},
             {"command": ["observe_property", 7, "speed"]},
             {"command": ["observe_property", 8, "aid"]},
+            {"command": ["observe_property", 9, "sid"]},
+            {"command": ["observe_property", 10, "current-tracks/sub/image"]},
+            {"command": ["observe_property", 11, "sub-visibility"]},
         ]
         state: dict[str, object] = {}
         active_text = pending_text = ""
@@ -558,18 +616,21 @@ class MpvSubtitleBridge(QObject):
         snapshot_id = 100
         buf = b""
         next_check = time.monotonic() + 0.75
+        switching_to_replacement = False
         try:
             for cmd in observe_cmds:
                 sock.sendall((json.dumps(cmd) + "\n").encode("utf-8"))
 
             while not self._stop_event.is_set():
                 if time.monotonic() >= next_check:
-                    # 新播放器可重建同名 socket，舊連線仍然能持續收資料。
+                    # 新播放器可重建同名 socket，舊連線仍然能持續收資料；切換前先恢復舊播放器原字幕。
                     replacement = self._connect_newest(endpoint)
                     if replacement is not None:
                         self.stop_sentence_loop()
                         if self._sped_up:
                             self.set_speed(self._normal_speed)
+                        self.restore_native_subtitle_if_hidden()
+                        switching_to_replacement = True
                         return replacement
                     next_check = time.monotonic() + 0.75
                 try:
@@ -592,6 +653,33 @@ class MpvSubtitleBridge(QObject):
                     if isinstance(msg, dict):
                         if msg.get("event") == "property-change" and msg.get("name") == "media-title":
                             self.media_title_changed.emit(str(msg.get("data") or ""))
+                        if msg.get("event") == "property-change" and msg.get("name") == "sub-visibility":
+                            vis = msg.get("data")
+                            if isinstance(vis, bool):
+                                self._native_sub_visible = vis
+                                if vis:
+                                    self._hid_native_sub = False
+                                try:
+                                    self.native_sub_visibility_changed.emit(vis)
+                                except RuntimeError:
+                                    break
+                            continue
+                        if msg.get("event") == "property-change" and msg.get("name") == "current-tracks/sub/image":
+                            is_img = bool(msg.get("data"))
+                            if is_img != self._sub_is_image:
+                                self._sub_is_image = is_img
+                                if is_img:
+                                    # 圖片字幕（PGS/VobSub）無法以純文字覆蓋層顯示，立即恢復 mpv 原字幕
+                                    self.restore_native_subtitle_if_hidden()
+                                try:
+                                    self.subtitle_track_image_changed.emit(is_img)
+                                except RuntimeError:
+                                    break
+                            continue
+                        if msg.get("event") == "property-change" and msg.get("name") == "sid":
+                            state.pop("last_sub", None)
+                            last_event = None
+                            continue
                         if msg.get("request_id") == 91:
                             if msg.get("error") == "success":
                                 self.set_pause(False)
@@ -604,6 +692,7 @@ class MpvSubtitleBridge(QObject):
                         if msg.get("event") in ("start-file", "end-file"):
                             self.stop_sentence_loop()
                             self._last_sub_start = self._last_sub_end = None
+                            self._sub_is_image = False
                             active_text = pending_text = ""
                             last_event = None
                             state.pop("last_sub", None)
@@ -659,6 +748,9 @@ class MpvSubtitleBridge(QObject):
             self._cancel_speed_timer()
             self._sped_up = False
             self._sentence_loop = False
+            self._hid_native_sub = False
+            self._native_sub_visible = None
+            self._sub_is_image = False
             try:
                 self.loop_changed.emit(False)
             except RuntimeError:
@@ -669,8 +761,9 @@ class MpvSubtitleBridge(QObject):
                 sock.close()
             except OSError:
                 pass
-            self._connected = False
-            try:
-                self.connection_changed.emit(False, "mpv 未連線")
-            except RuntimeError:
-                pass
+            if not switching_to_replacement:
+                self._connected = False
+                try:
+                    self.connection_changed.emit(False, "mpv 未連線")
+                except RuntimeError:
+                    pass

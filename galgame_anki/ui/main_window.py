@@ -163,6 +163,14 @@ class MainWindow(QMainWindow):
             always_on_top=self.config.overlay_always_on_top,
             text_align=self.config.overlay_text_align,
             blind_listen=self.config.overlay_blind_listen,
+            mpv_auto_fit=self.config.overlay_mpv_auto_fit,
+            auto_hide_on_source_close=self.config.overlay_auto_hide_on_source_close,
+            font_family=self.config.overlay_font_family,
+            font_weight=self.config.overlay_font_weight,
+            text_color=self.config.overlay_text_color,
+            stroke_enabled=self.config.overlay_stroke_enabled,
+            stroke_width=self.config.overlay_stroke_width,
+            shadow_enabled=self.config.overlay_shadow_enabled,
         )
         self.overlay.mine_requested.connect(self._mine_record_token)
         self.overlay.copy_prompt_requested.connect(self._copy_web_ai_prompt_for_record)
@@ -179,11 +187,21 @@ class MainWindow(QMainWindow):
         self.overlay.workbench_requested.connect(self._open_study_workbench)
         self.overlay.queue_study_requested.connect(self._enqueue_study_sentence)
         self.overlay.visibility_changed.connect(self._on_overlay_visibility_changed)
+        self.overlay.freeflow_mode_changed.connect(self._on_overlay_freeflow_changed)
         self.overlay.replace_mode_changed.connect(self._on_overlay_replace_mode_changed)
         self.overlay.state_saved.connect(self._on_overlay_state_saved)
 
         self.undo_toast = FloatingUndoToast(theme_name=self.config.ui_theme)
         self.undo_toast.undo_requested.connect(self._undo_mined_note)
+
+        # Galgame / mpv 關閉時自動隱藏覆蓋層（600ms 短防抖，避免 mpv 無縫換集時閃關）
+        self._active_mpv_connected = False
+        self._active_hook_connected = False
+        self._pending_close_source = ""
+        self._source_close_hide_timer = QTimer(self)
+        self._source_close_hide_timer.setSingleShot(True)
+        self._source_close_hide_timer.setInterval(600)
+        self._source_close_hide_timer.timeout.connect(self._execute_auto_hide_overlay)
 
         self._build_ui()
         self._setup_system_tray()
@@ -706,6 +724,7 @@ class MainWindow(QMainWindow):
         self.mpv_bridge.media_title_changed.connect(self._show_mpv_title)
         self.mpv_bridge.subtitle_received.connect(self._on_mpv_subtitle)
         self.mpv_bridge.connection_changed.connect(self._on_mpv_state_changed)
+        self.mpv_bridge.subtitle_track_image_changed.connect(lambda _is_img: self._sync_mpv_native_subtitle_visibility())
         self.mpv_bridge.start()
 
         if self.config.ws_enabled:
@@ -1056,22 +1075,75 @@ class MainWindow(QMainWindow):
         worker.signals.finished.connect(_done)
         self._start_worker(worker)
 
+    def _sync_mpv_native_subtitle_visibility(self) -> None:
+        """單一真相來源：僅在覆蓋層實際顯示且為文字字幕時隱藏 mpv 原字幕，其餘情況立即恢復。"""
+        if not self.mpv_bridge.is_connected:
+            return
+        should_hide = (
+            self.config.mpv_hide_native_sub_with_overlay
+            and self.overlay.isVisible()
+            and not self.overlay.is_freeflow_mode
+            and (self.config.overlay_replace_mode or self.overlay._backdrop == "transparent")
+            and not self.mpv_bridge.is_image_subtitle_track
+        )
+        if should_hide:
+            self.mpv_bridge.set_native_subtitle_visible(False)
+        elif self.mpv_bridge.hid_native_subtitle:
+            self.mpv_bridge.set_native_subtitle_visible(True)
+
+    def _schedule_auto_hide_overlay_for_source(self, source_kind: str) -> None:
+        """當掛載的 Galgame 或 mpv 關閉時，經短防抖確認後自動隱藏覆蓋層（不誤關 Okular 伴讀）。"""
+        if self._closing or not self.config.overlay_auto_hide_on_source_close:
+            return
+        if not self.overlay.isVisible():
+            return
+        self._pending_close_source = source_kind
+        self._source_close_hide_timer.start()
+
+    def _execute_auto_hide_overlay(self) -> None:
+        if self._closing or not self.config.overlay_auto_hide_on_source_close:
+            return
+        if not self.overlay.isVisible():
+            return
+        if (
+            self._active_mpv_connected
+            or self._active_hook_connected
+            or self.mpv_bridge.is_connected
+            or self.hook_manager.is_attached
+        ):
+            return
+        # 若使用者正在用 Okular 剪貼簿伴讀／手動輸入查詞，不因背景 mpv 結束而誤關覆蓋層
+        if (
+            self._current_record is not None
+            and self._current_record.source in ("clipboard", "manual")
+            and self.config.okular_companion_enabled
+        ):
+            return
+        self.overlay.popup.hide()
+        self.overlay.hide()
+        label = "mpv" if self._pending_close_source == "mpv" else "遊戲"
+        self.statusBar().showMessage(f"{label}已關閉，已自動隱藏覆蓋層", 4500)
+
     def _on_mpv_state_changed(self, connected: bool, msg: str) -> None:
+        was_connected = self._active_mpv_connected
+        self._active_mpv_connected = bool(connected)
         self.overlay.set_mpv_connected(connected)
         self.mpv_replay_btn.setVisible(connected)
         self.mpv_speed_btn.setVisible(connected)
         if connected:
+            self._source_close_hide_timer.stop()
             self.game_badge.setText(msg)
             self.game_badge.setObjectName("PillOk")
             self.game_badge.style().unpolish(self.game_badge)
             self.game_badge.style().polish(self.game_badge)
-            # mpv 連線時原字幕會自動隱藏，覆蓋層自動切為全透明電影字幕（不遮畫面）
+            # mpv 連線時覆蓋層自動切為全透明電影字幕；僅於覆蓋層開啟時隱藏 mpv 原字幕
             self.overlay.set_backdrop("transparent", save=False)
-            if self.overlay.isVisible():
-                self.mpv_bridge.set_native_subtitle_visible(False)
+            self._sync_mpv_native_subtitle_visibility()
         else:
             if self.overlay._backdrop == "transparent" and self.config.overlay_backdrop != "transparent":
                 self.overlay.set_backdrop(self.config.overlay_backdrop, save=False)
+            if was_connected:
+                self._schedule_auto_hide_overlay_for_source("mpv")
         self.statusBar().showMessage(msg, 4500)
 
     def _toggle_mpv_auto_speedup(self, checked: bool) -> None:
@@ -1229,18 +1301,30 @@ class MainWindow(QMainWindow):
         self.config.overlay_locked = bool(state.get("locked", False))
         self.config.overlay_hover_lookup = bool(state.get("hover_lookup", True))
         self.config.overlay_blind_listen = bool(state.get("blind_listen", self.config.overlay_blind_listen))
+        self.config.overlay_mpv_auto_fit = bool(state.get("mpv_auto_fit", self.config.overlay_mpv_auto_fit))
+        self.config.overlay_auto_hide_on_source_close = bool(
+            state.get("auto_hide_on_source_close", self.config.overlay_auto_hide_on_source_close)
+        )
         self.config.overlay_always_on_top = bool(state.get("always_on_top", True))
         self.config.overlay_replace_mode = bool(state.get("replace_mode", True))
         self.config.overlay_backdrop = str(state.get("backdrop", "vn_dark"))
         self.config.overlay_font_size = int(state.get("font_size", self.config.overlay_font_size))
+        self.config.overlay_font_family = str(state.get("font_family", self.config.overlay_font_family))
+        self.config.overlay_font_weight = int(state.get("font_weight", self.config.overlay_font_weight))
+        self.config.overlay_text_color = str(state.get("text_color", self.config.overlay_text_color))
+        self.config.overlay_stroke_enabled = bool(state.get("stroke_enabled", self.config.overlay_stroke_enabled))
+        self.config.overlay_stroke_width = float(state.get("stroke_width", self.config.overlay_stroke_width))
+        self.config.overlay_shadow_enabled = bool(state.get("shadow_enabled", self.config.overlay_shadow_enabled))
         self.config.overlay_text_align = str(state.get("text_align", self.config.overlay_text_align))
         self.config.overlay_guide_dismissed = bool(state.get("guide_dismissed", False))
         self.config.save()
 
     def _on_overlay_replace_mode_changed(self, replace_mode: bool) -> None:
         self.config.overlay_replace_mode = replace_mode
-        if self.mpv_bridge.is_connected and self.overlay.isVisible():
-            self.mpv_bridge.set_native_subtitle_visible(not replace_mode)
+        self._sync_mpv_native_subtitle_visibility()
+
+    def _on_overlay_freeflow_changed(self, _freeflow: bool) -> None:
+        self._sync_mpv_native_subtitle_visibility()
 
     def _translate_record_for_overlay(self, rec: SentenceRecord) -> None:
         if rec.pack_translation:
@@ -1510,7 +1594,13 @@ class MainWindow(QMainWindow):
             updates = {}
             if not fields.get("WordUsage", {}).get("value", "").strip():
                 meaning = fields.get("DefinitionBilingual", {}).get("value", "")
-                updates["WordUsage"] = word_usage_html(token, meaning, particle)
+                updates["WordUsage"] = word_usage_html(
+                    token,
+                    meaning,
+                    particle,
+                    sentence=record.raw_text,
+                    tokens=record.tokenized.tokens,
+                )
             if not fields.get("SentenceAudio", {}).get("value", "").strip():
                 clip = self._extract_audio_for_record(record)
                 if not clip:
@@ -1569,7 +1659,9 @@ class MainWindow(QMainWindow):
             target_surface=token.surface,
         )
         base_bi = bi_senses[0] if bi_senses else (match.best_concise_meaning("bilingual", strict=True) if match else "")
-        contextual_gloss, _ = explain_lookup_in_sentence(token, record.raw_text, effective_trans)
+        contextual_gloss, _ = explain_lookup_in_sentence(
+            token, record.raw_text, effective_trans, tokens=record.tokenized.tokens
+        )
         default_bi = contextual_gloss or (
             format_contextual_meaning(token.surface, lemma, base_bi, match.reasons)
             if (match and base_bi)
@@ -1705,7 +1797,13 @@ class MainWindow(QMainWindow):
                 if selected_match and selected_match.lemma != target_final:
                     selected_match = None
             guide_token = replace(token, lemma=target_final, lookup=selected_match, verb_type="", part_of_speech="")
-        usage_html = word_usage_html(guide_token, forged.definition_bilingual, particle if target_final == lemma else None)
+        usage_html = word_usage_html(
+            guide_token,
+            forged.definition_bilingual,
+            particle if target_final == lemma else None,
+            sentence=record.raw_text,
+            tokens=record.tokenized.tokens,
+        )
         was_known_before = target_final in self.store.known_words
 
         def _do_mine() -> dict:
@@ -1929,13 +2027,18 @@ class MainWindow(QMainWindow):
             self._hook_console_log = self._hook_console_log[-200:]
 
     def _on_hook_state_changed(self, attached: bool, label: str) -> None:
+        was_attached = self._active_hook_connected
+        self._active_hook_connected = bool(attached)
         if attached:
+            self._source_close_hide_timer.stop()
             self.game_badge.setText(label)
             self.game_badge.setObjectName("PillOk")
         else:
             self.game_badge.setText(self.config.current_game_name or "🌸 等待遊戲 / mpv 字幕")
             self.game_badge.setObjectName("PillInfo")
             self.thread_combo.hide()
+            if was_attached:
+                self._schedule_auto_hide_overlay_for_source("hook")
         self.game_badge.style().unpolish(self.game_badge)
         self.game_badge.style().polish(self.game_badge)
         self.statusBar().showMessage(label, 5000)
@@ -2125,11 +2228,7 @@ class MainWindow(QMainWindow):
             self._tray_overlay_act.blockSignals(True)
             self._tray_overlay_act.setChecked(visible)
             self._tray_overlay_act.blockSignals(False)
-        if self.mpv_bridge.is_connected:
-            if visible and (self.config.overlay_replace_mode or self.overlay._backdrop == "transparent"):
-                self.mpv_bridge.set_native_subtitle_visible(False)
-            elif not visible:
-                self.mpv_bridge.set_native_subtitle_visible(True)
+        self._sync_mpv_native_subtitle_visibility()
 
     def _toggle_listening(self, paused: bool) -> None:
         self.ingestion.paused = paused
@@ -2408,6 +2507,7 @@ class MainWindow(QMainWindow):
         self.mpv_speed_btn.blockSignals(True)
         self.mpv_speed_btn.setChecked(self.config.mpv_auto_speedup)
         self.mpv_speed_btn.blockSignals(False)
+        self._sync_mpv_native_subtitle_visibility()
 
     def open_voice_pack_manager(self, initial_tab: int = 0) -> None:
         dlg = VoicePackDialog(
@@ -2521,6 +2621,16 @@ class MainWindow(QMainWindow):
         prev_size = (self.config.overlay_width, self.config.overlay_height)
         prev_align = self.config.overlay_text_align
         prev_blind = self.config.overlay_blind_listen
+        prev_auto_fit = self.config.overlay_mpv_auto_fit
+        prev_auto_hide = self.config.overlay_auto_hide_on_source_close
+        prev_typo = (
+            self.config.overlay_font_family,
+            self.config.overlay_font_weight,
+            self.config.overlay_text_color,
+            self.config.overlay_stroke_enabled,
+            self.config.overlay_stroke_width,
+            self.config.overlay_shadow_enabled,
+        )
         dlg = SettingsDialog(self.config, self.thread_pool, self)
         try:
             accepted = bool(dlg.exec())
@@ -2549,6 +2659,23 @@ class MainWindow(QMainWindow):
                 self.overlay.set_text_align(self.config.overlay_text_align, save=False)
             if self.config.overlay_blind_listen != prev_blind:
                 self.overlay._toggle_blind_listen(self.config.overlay_blind_listen)
+            if self.config.overlay_mpv_auto_fit != prev_auto_fit:
+                self.overlay.set_mpv_auto_fit(self.config.overlay_mpv_auto_fit, save=False)
+            if self.config.overlay_auto_hide_on_source_close != prev_auto_hide:
+                self.overlay.set_auto_hide_on_source_close(self.config.overlay_auto_hide_on_source_close, save=False)
+            cur_typo = (
+                self.config.overlay_font_family,
+                self.config.overlay_font_weight,
+                self.config.overlay_text_color,
+                self.config.overlay_stroke_enabled,
+                self.config.overlay_stroke_width,
+                self.config.overlay_shadow_enabled,
+            )
+            if cur_typo != prev_typo:
+                self.overlay.set_subtitle_font(self.config.overlay_font_family, self.config.overlay_font_weight, save=False)
+                self.overlay.set_subtitle_color(self.config.overlay_text_color, save=False)
+                self.overlay.set_subtitle_stroke(self.config.overlay_stroke_enabled, self.config.overlay_stroke_width, save=False)
+                self.overlay.set_subtitle_shadow(self.config.overlay_shadow_enabled, save=False)
             self._apply_stage_ui()
             self._update_budget_pill()
             self._background_sync_anki()
@@ -2572,12 +2699,14 @@ class MainWindow(QMainWindow):
             self.hide()
             return
         self._closing = True
+        self._source_close_hide_timer.stop()
         if self._blueprint_dialog is not None:
             self._blueprint_dialog.close()
             self._blueprint_dialog.deleteLater()
             self._blueprint_dialog = None
         stop_active_audio_preview()
         self.hook_manager.detach()
+        self.mpv_bridge.restore_native_subtitle_if_hidden()
         self.mpv_bridge.stop()
         self.undo_toast.close()
         self.overlay.shutdown_window_pin()

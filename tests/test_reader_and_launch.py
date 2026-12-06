@@ -42,7 +42,9 @@ class TestOkularCompanionAndLaunch(unittest.TestCase):
                 auto_launch_anki=False,  # 模擬使用者關閉開機自動啟動 Anki
                 start_in_tray_overlay=False,
             )
-            win = MainWindow(config=cfg, load_demo=True)
+            from galgame_anki.adapters.mpv_bridge import MpvSubtitleBridge
+            with patch.object(MpvSubtitleBridge, "start"):
+                win = MainWindow(config=cfg, load_demo=True)
             win.mpv_bridge.stop()
             win._tray_available = True  # 即使系統匣可用，開覆蓋層也不應隱藏主頁
             self.addCleanup(lambda: (setattr(win, "_force_quit", True), win.close()))
@@ -165,7 +167,9 @@ class TestOkularCompanionAndLaunch(unittest.TestCase):
                 auto_launch_anki=False,
                 start_in_tray_overlay=False,
             )
-            win = MainWindow(config=cfg, load_demo=True)
+            from galgame_anki.adapters.mpv_bridge import MpvSubtitleBridge
+            with patch.object(MpvSubtitleBridge, "start"):
+                win = MainWindow(config=cfg, load_demo=True)
             win.mpv_bridge.stop()
             self.addCleanup(lambda: (setattr(win, "_force_quit", True), win.close()))
 

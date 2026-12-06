@@ -597,3 +597,86 @@ class TestOverlayPositionAndContext(unittest.TestCase):
                 settings.overlay_align_combo.setCurrentIndex(0)
                 settings._save_and_accept()
                 self.assertEqual(cfg.overlay_text_align, "left")
+
+    def test_mpv_overlay_auto_fits_short_medium_long_subtitles_and_preserves_saved_size(self):
+        overlay = OverlayWindow()
+        self.addCleanup(overlay.close)
+        overlay.restore_saved_state(
+            200, 420, 620, 140, False, True, True,
+            text_align="center", mpv_auto_fit=True,
+        )
+        overlay.set_backdrop("transparent", save=False)
+        overlay.set_mpv_connected(True)
+        overlay.show()
+        self.app.processEvents()
+
+        def make_rec(words, trans=""):
+            tokens, pos = [], 0
+            for w in words:
+                tokens.append(Token(w, w, "", pos, pos + len(w)))
+                pos += len(w)
+            sent = "".join(words)
+            rec = SentenceRecord(
+                record_id=1,
+                raw_text=sent,
+                source="mpv",
+                tokenized=TokenizedSentence(sent, tokens, 0, False, sent),
+                pack_translation=trans,
+            )
+            return rec
+
+        # 1) 短字幕自動收窄為緊湊寬高，不需手動縮小
+        overlay.show_record(make_rec(["はい"]))
+        self.app.processEvents()
+        short_size = overlay.size()
+        self.assertLess(short_size.width(), 360)
+        self.assertEqual(overlay.scroll_area.verticalScrollBar().maximum(), 0)
+
+        # 2) 中等長度單行字幕自動加寬，單行完整顯示
+        overlay.show_record(make_rec(["約束", "した", "はず", "なのに", "、", "もう", "忘れ", "て", "しまった", "の", "？"]))
+        self.app.processEvents()
+        med_size = overlay.size()
+        self.assertGreater(med_size.width(), short_size.width())
+        self.assertEqual(overlay.scroll_area.verticalScrollBar().maximum(), 0)
+
+        # 3) 超長多行字幕自動換行並拉高高度，確保全部行都看得到不被裁切
+        long_words = ["明日以降、", "学園で", "顔を", "合わせても、", "まるで", "今日の", "ことが", "なかったかのように", "振舞います。", "本当に", "それで", "いいと", "思っているんですか？"]
+        overlay.show_record(make_rec(long_words, trans="明天以後在學園碰面也若無其事地相處，你真的覺得那樣好嗎？"))
+        self.app.processEvents()
+        long_size = overlay.size()
+        self.assertGreaterEqual(long_size.width(), med_size.width())
+        self.assertGreater(long_size.height(), short_size.height())
+        self.assertEqual(overlay.scroll_area.verticalScrollBar().maximum(), 0)
+
+        # 4) 切回短字幕時自動縮回，且不覆寫原本儲存的 Galgame 視窗尺寸 (620 × 140)
+        overlay.show_record(make_rec(["はい"]))
+        self.app.processEvents()
+        self.assertEqual(overlay.size(), short_size)
+        self.assertEqual(overlay._saved_normal_size, (620, 140))
+
+        # 5) 離線／切回非 mpv 或關閉自動適應時，立即還原原本自訂尺寸 (620 × 140)
+        overlay.set_mpv_connected(False)
+        self.app.processEvents()
+        self.assertEqual(overlay.size(), QSize(620, 140))
+
+        # 6) KWin Wayland 腳本在下半螢幕居中自動縮放時，同時維持底邊與水平中心且無累積偏移
+        js = QJSEngine()
+        js.evaluate("""
+            var overlay = {caption: "GalAnki 覆蓋層", frameGeometry: {x: 560, y: 880, width: 800, height: 120}};
+            var KWin = {MaximizeArea: 0};
+            var workspace = {
+                windowList: () => [overlay],
+                clientArea: () => ({x: 0, y: 0, width: 1920, height: 1040})
+            };
+        """)
+        script = js.evaluate(build_kwin_pin_script())
+        self.assertFalse(script.isError(), script.toString())
+        # 原本中心 X = 560 + 400 = 960（正中央），底邊 Y = 880 + 120 = 1000
+        js.evaluate("overlay.frameGeometry.width = 300; overlay.frameGeometry.height = 88; rememberOverlayPosition(overlay);")
+        self.assertEqual(js.evaluate("overlay.frameGeometry.x").toInt(), 810)  # 960 - 150
+        self.assertEqual(js.evaluate("overlay.frameGeometry.y").toInt(), 912)  # 1000 - 88
+        # 接著換成超長兩行字幕：底邊維持 1000（往上長）、中心仍精準維持 960
+        js.evaluate("overlay.frameGeometry.width = 1040; overlay.frameGeometry.height = 160; rememberOverlayPosition(overlay);")
+        self.assertEqual(js.evaluate("overlay.frameGeometry.x").toInt(), 440)  # 960 - 520
+        self.assertEqual(js.evaluate("overlay.frameGeometry.y").toInt(), 840)  # 1000 - 160
+
