@@ -72,11 +72,11 @@ BACKDROP_PRESETS: dict[str, dict[str, str]] = {
         "token_theme": "starlight",
     },
     "vn_paper": {
-        "label": "暖白",
-        "opaque_bg": "rgba(255, 250, 253, 0.99)",
-        "translucent_bg": "rgba(255, 250, 253, 0.72)",
-        "idle_border": "rgba(236, 72, 153, 0.16)",
-        "active_border": "rgba(236, 72, 153, 0.70)",
+        "label": "暖紙",
+        "opaque_bg": "rgba(243, 239, 230, 0.985)",
+        "translucent_bg": "rgba(243, 239, 230, 0.78)",
+        "idle_border": "rgba(184, 132, 142, 0.22)",
+        "active_border": "rgba(156, 90, 105, 0.65)",
         "token_theme": "sakura",
     },
     "cinema_black": {
@@ -1160,18 +1160,18 @@ class OverlayWindow(QWidget):
         dock_active = self._dock_hovered or self._options_menu.isVisible()
 
         if dock_active:
-            dock_bg = "rgba(15, 23, 42, 0.90)" if is_dark else "rgba(255, 250, 253, 0.96)"
-            dock_border = "rgba(244, 114, 182, 0.48)" if is_dark else "rgba(236, 72, 153, 0.45)"
+            dock_bg = "rgba(28, 32, 39, 0.92)" if is_dark else "rgba(244, 240, 231, 0.96)"
+            dock_border = "rgba(180, 134, 146, 0.45)" if is_dark else "rgba(156, 90, 105, 0.40)"
             btn_fg = p.text_primary
-            div_bg = "rgba(148, 163, 184, 0.28)" if is_dark else "rgba(148, 163, 184, 0.35)"
+            div_bg = "rgba(148, 163, 184, 0.28)" if is_dark else "rgba(120, 113, 102, 0.30)"
         else:
-            dock_bg = "rgba(15, 23, 42, 0.62)" if is_dark else "rgba(255, 250, 253, 0.82)"
-            dock_border = "rgba(148, 163, 184, 0.24)" if is_dark else "rgba(236, 72, 153, 0.24)"
-            btn_fg = "rgba(241, 245, 249, 0.84)" if is_dark else "rgba(51, 65, 85, 0.84)"
-            div_bg = "rgba(148, 163, 184, 0.22)" if is_dark else "rgba(148, 163, 184, 0.26)"
+            dock_bg = "rgba(28, 32, 39, 0.68)" if is_dark else "rgba(244, 240, 231, 0.85)"
+            dock_border = "rgba(148, 163, 184, 0.24)" if is_dark else "rgba(180, 165, 145, 0.35)"
+            btn_fg = "rgba(230, 226, 216, 0.86)" if is_dark else "rgba(45, 42, 38, 0.84)"
+            div_bg = "rgba(148, 163, 184, 0.22)" if is_dark else "rgba(120, 113, 102, 0.24)"
 
-        hover_bg = "rgba(244, 114, 182, 0.24)" if is_dark else "rgba(236, 72, 153, 0.14)"
-        pressed_bg = "rgba(244, 114, 182, 0.38)" if is_dark else "rgba(236, 72, 153, 0.26)"
+        hover_bg = "rgba(201, 139, 153, 0.20)" if is_dark else "rgba(156, 90, 105, 0.14)"
+        pressed_bg = "rgba(201, 139, 153, 0.32)" if is_dark else "rgba(156, 90, 105, 0.24)"
 
         self.corner_controls.setStyleSheet(
             f"""

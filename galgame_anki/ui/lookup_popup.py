@@ -1472,6 +1472,7 @@ class OverlayLookupPopup(QFrame):
         )
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setObjectName("OverlayLookupPopup")
         self.setFixedWidth(385)
         self._theme_name = theme_name
         self._token: Token | None = None
@@ -1605,13 +1606,14 @@ class OverlayLookupPopup(QFrame):
 
     def paintEvent(self, event) -> None:
         dark = self._theme_name == "starlight"
-        fill = QColor(28, 24, 46, 222) if dark else QColor(255, 252, 254, 222)
+        fill = QColor(28, 32, 39, 236) if dark else QColor(245, 241, 233, 246)
+        border = QColor("#4C566A") if dark else QColor("#C8BFAF")
         painter = QPainter(self)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         painter.fillRect(self.rect(), Qt.GlobalColor.transparent)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QColor(get_palette(self._theme_name).accent_pink))
+        painter.setPen(border)
         painter.setBrush(fill)
         painter.drawPath(self._panel_path())
         painter.end()
@@ -1644,6 +1646,75 @@ class OverlayLookupPopup(QFrame):
     def set_theme_name(self, theme_name: str) -> None:
         self._theme_name = theme_name
         p = get_palette(theme_name)
+        dark = theme_name == "starlight"
+        # 自包含浮動卡樣式：無論主視窗為淺色或深色主題，查詞卡內所有按鈕（「其他」候選、試聽／拆解／提問、一鍵收錄）皆維持護眼高可讀對比！
+        btn_bg = "#2b313d" if dark else "#eae4d8"
+        btn_hover = "#363e4d" if dark else "#dfd7c7"
+        btn_border = "#454e61" if dark else "#cfc6b5"
+        chip_bg = "#282e3a" if dark else "#ebe5d8"
+        chip_hover = "#353d4d" if dark else "#dfd7c6"
+        chip_border = "#4c566a" if dark else "#c9c0ae"
+        mine_bg = "#8f5967" if dark else "#9c5a69"
+        mine_hover = "#a26776" if dark else "#864b59"
+        mine_fg = "#f2eee6" if dark else "#f7f4ec"
+        self.setStyleSheet(
+            f"""
+            QFrame#OverlayLookupPopup {{
+                background: transparent;
+                border: none;
+            }}
+            QFrame#OverlayLookupPopup QPushButton {{
+                background-color: {btn_bg};
+                color: {p.text_primary};
+                border: 1px solid {btn_border};
+                border-radius: 9px;
+                padding: 5px 8px;
+                font-size: 12.5px;
+                font-weight: 500;
+            }}
+            QFrame#OverlayLookupPopup QPushButton:hover {{
+                background-color: {btn_hover};
+                border-color: {p.accent_pink};
+                color: {p.text_primary};
+            }}
+            QFrame#OverlayLookupPopup QPushButton#AltChipBtn {{
+                background-color: {chip_bg};
+                color: {p.text_primary};
+                border: 1px solid {chip_border};
+                border-radius: 8px;
+                padding: 3px 9px;
+                font-size: 12px;
+                font-weight: 400;
+            }}
+            QFrame#OverlayLookupPopup QPushButton#AltChipBtn:hover {{
+                background-color: {chip_hover};
+                border-color: {p.accent_pink};
+                color: {p.accent_pink};
+            }}
+            QFrame#OverlayLookupPopup QPushButton#MineBtn {{
+                background-color: {mine_bg};
+                color: {mine_fg};
+                border: 1px solid {mine_bg};
+                border-radius: 10px;
+                padding: 6px 12px;
+                font-size: 13px;
+                font-weight: 500;
+            }}
+            QFrame#OverlayLookupPopup QPushButton#MineBtn:hover {{
+                background-color: {mine_hover};
+                border-color: {mine_hover};
+            }}
+            QFrame#OverlayLookupPopup QScrollBar:vertical {{
+                background: transparent;
+                width: 6px;
+            }}
+            QFrame#OverlayLookupPopup QScrollBar::handle:vertical {{
+                background: {btn_border};
+                border-radius: 3px;
+                min-height: 20px;
+            }}
+            """
+        )
         self.update()
         self.title_label.setStyleSheet(
             f"font-size: 18px; font-weight: 500; color: {p.accent_pink}; background: transparent;"
@@ -1662,7 +1733,7 @@ class OverlayLookupPopup(QFrame):
         self.def_label.setStyleSheet(
             f"font-size: 13.5px; color: {p.text_primary}; background: transparent; padding: 2px;"
         )
-        self.pitch_widget.set_dark_mode(self._theme_name == "starlight")
+        self.pitch_widget.set_dark_mode(dark)
 
     def _on_mine(self) -> None:
         if self._token is not None:
@@ -1871,25 +1942,25 @@ class OverlayLookupPopup(QFrame):
         if self._phrase_token is not None and self._single_token is not None:
             if self._showing_phrase:
                 sw = QPushButton(f"獨立詞：{self._single_token.surface}")
+                sw.setObjectName("AltChipBtn")
                 sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(False))
             else:
                 sw = QPushButton(f"語塊：{self._phrase_token.surface}")
+                sw.setObjectName("AltChipBtn")
                 sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(True))
             self.alt_layout.addWidget(sw)
             has_alt_widgets = True
 
         if match and match.alt_matches and particle_info is None:
             lbl = QLabel("其他：")
-            lbl.setStyleSheet(f"font-size: 11px; color: {p.text_muted}; background: transparent;")
+            lbl.setStyleSheet(f"font-size: 11.5px; color: {p.text_secondary}; background: transparent;")
             self.alt_layout.addWidget(lbl)
             for alt in match.alt_matches[:3]:
                 b = QPushButton(alt.lemma)
+                b.setObjectName("AltChipBtn")
                 b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-                b.setStyleSheet("padding: 3px 8px;")
                 b.setToolTip(alt.lemma + "（" + alt.reading + "）")
                 b.clicked.connect(lambda _c=False, a=alt: self._swap_alt(a))
                 self.alt_layout.addWidget(b)

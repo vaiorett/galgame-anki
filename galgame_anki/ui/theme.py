@@ -65,68 +65,70 @@ class ThemePalette:
 
 SAKURA_PALETTE = ThemePalette(
     name="sakura",
-    bg_window="#fdf7fa",
-    bg_surface="#fffbfe",
-    bg_card="#ffffff",
-    bg_input="#faf2f6",
-    border="#f1d5e3",
-    border_accent="#f472b6",
-    text_primary="#2e2236",
-    text_secondary="#594766",
-    text_muted="#8e7a9c",
-    accent_pink="#ec4899",
-    accent_pink_hover="#db2777",
-    accent_lilac="#9333ea",
-    accent_mint="#10b981",
-    accent_gold="#d97706",
-    pill_ok_bg="#e6f9f1",
-    pill_ok_fg="#047857",
-    pill_warn_bg="#fef3e2",
-    pill_warn_fg="#b45309",
-    pill_info_bg="#fce7f3",
-    pill_info_fg="#be185d",
-    overlay_bg="rgba(255, 250, 253, 232)",
-    overlay_border="rgba(244, 114, 182, 165)",
-    popup_bg="rgba(255, 252, 254, 248)",
-    token_selected_bg="rgba(236, 72, 153, 0.16)",
-    token_selected_fg="#be185d",
-    token_1t_bg="rgba(245, 158, 11, 0.14)",
-    token_1t_fg="#b45309",
-    token_1t_line="#f59e0b",
-    token_hover_bg="rgba(236, 72, 153, 0.10)",
+    # 溫潤暖紙護眼淺色（仿電子紙低眩光色溫，完全去除純白 #FFFFFF 與螢光粉刺眼感）
+    bg_window="#f1ede4",
+    bg_surface="#eae4d8",
+    bg_card="#f7f4ec",
+    bg_input="#e5dfd1",
+    border="#d4ccbc",
+    border_accent="#b8848e",
+    text_primary="#2d2a26",
+    text_secondary="#565047",
+    text_muted="#787166",
+    accent_pink="#9c5a69",
+    accent_pink_hover="#864b59",
+    accent_lilac="#5b6d8a",
+    accent_mint="#3d7862",
+    accent_gold="#9a6e30",
+    pill_ok_bg="#dfe9e2",
+    pill_ok_fg="#2e6350",
+    pill_warn_bg="#eee4d2",
+    pill_warn_fg="#855b22",
+    pill_info_bg="#e8dfe1",
+    pill_info_fg="#7e4754",
+    overlay_bg="rgba(244, 240, 231, 238)",
+    overlay_border="rgba(184, 132, 142, 150)",
+    popup_bg="rgba(245, 241, 233, 246)",
+    token_selected_bg="rgba(156, 90, 105, 0.16)",
+    token_selected_fg="#7c3f4d",
+    token_1t_bg="rgba(154, 110, 48, 0.15)",
+    token_1t_fg="#80581f",
+    token_1t_line="#b58942",
+    token_hover_bg="rgba(156, 90, 105, 0.10)",
 )
 
 STARLIGHT_PALETTE = ThemePalette(
     name="starlight",
-    bg_window="#151322",
-    bg_surface="#1b182c",
-    bg_card="#221e36",
-    bg_input="#171426",
-    border="#352e52",
-    border_accent="#f472b6",
-    text_primary="#f4effb",
-    text_secondary="#cbbfe0",
-    text_muted="#9587b3",
-    accent_pink="#f472b6",
-    accent_pink_hover="#ec4899",
-    accent_lilac="#a78bfa",
-    accent_mint="#34d399",
-    accent_gold="#fcd34d",
-    pill_ok_bg="#14332a",
-    pill_ok_fg="#6ee7b7",
-    pill_warn_bg="#3a2614",
-    pill_warn_fg="#fcd34d",
-    pill_info_bg="#361c36",
-    pill_info_fg="#f9a8d4",
-    overlay_bg="rgba(23, 19, 38, 224)",
-    overlay_border="rgba(244, 114, 182, 150)",
-    popup_bg="rgba(28, 24, 46, 244)",
-    token_selected_bg="rgba(244, 114, 182, 0.25)",
-    token_selected_fg="#fbcfe8",
-    token_1t_bg="rgba(252, 211, 77, 0.16)",
-    token_1t_fg="#fde68a",
-    token_1t_line="#fbbf24",
-    token_hover_bg="rgba(244, 114, 182, 0.16)",
+    # 暮夜柔霧護眼深色（中性炭岩暖灰底＋柔暖象牙字，去藍光偏色與高飽和螢光刺眼感）
+    bg_window="#1b1e24",
+    bg_surface="#21252d",
+    bg_card="#272c35",
+    bg_input="#1e2229",
+    border="#3b4252",
+    border_accent="#9b727d",
+    text_primary="#e6e2d8",
+    text_secondary="#beb8ac",
+    text_muted="#928d83",
+    accent_pink="#c98b99",
+    accent_pink_hover="#b57785",
+    accent_lilac="#96aac8",
+    accent_mint="#7db59b",
+    accent_gold="#d8b679",
+    pill_ok_bg="#233630",
+    pill_ok_fg="#93c7af",
+    pill_warn_bg="#382f22",
+    pill_warn_fg="#dfbf84",
+    pill_info_bg="#342830",
+    pill_info_fg="#d9a5b1",
+    overlay_bg="rgba(24, 28, 35, 230)",
+    overlay_border="rgba(116, 128, 150, 140)",
+    popup_bg="rgba(29, 33, 41, 240)",
+    token_selected_bg="rgba(201, 139, 153, 0.22)",
+    token_selected_fg="#f0cfd6",
+    token_1t_bg="rgba(216, 182, 121, 0.16)",
+    token_1t_fg="#ebd4a2",
+    token_1t_line="#c9a565",
+    token_hover_bg="rgba(201, 139, 153, 0.14)",
 )
 
 PALETTES: dict[str, ThemePalette] = {
@@ -141,9 +143,12 @@ def get_palette(theme_name: str) -> ThemePalette:
 
 def build_stylesheet(theme_name: str = "sakura") -> str:
     p = get_palette(theme_name)
-    btn_bg = "#fff5fa" if p.name == "sakura" else "#2a2542"
-    btn_hover = "#fde7f2" if p.name == "sakura" else "#362f54"
-    mine_text = "#ffffff" if p.name == "sakura" else "#151322"
+    btn_bg = "#eae4d8" if p.name == "sakura" else "#2e3440"
+    btn_hover = "#e0d8c8" if p.name == "sakura" else "#38404f"
+    primary_bg = "#9c5a69" if p.name == "sakura" else "#8f5967"
+    primary_hover = "#864b59" if p.name == "sakura" else "#a26776"
+    primary_fg = "#f7f4ec" if p.name == "sakura" else "#f2eee6"
+    mine_text = "#f7f4ec" if p.name == "sakura" else "#1b1e24"
 
     return f"""
 QWidget {{
@@ -199,21 +204,21 @@ QPushButton:disabled {{
 }}
 
 QPushButton#PrimaryBtn {{
-    background-color: {p.accent_pink};
-    color: #ffffff;
-    border: 1px solid {p.accent_pink};
+    background-color: {primary_bg};
+    color: {primary_fg};
+    border: 1px solid {primary_bg};
     font-weight: 500;
     padding: 6px 14px;
 }}
 
 QPushButton#PrimaryBtn:hover {{
-    background-color: {p.accent_pink_hover};
+    background-color: {primary_hover};
 }}
 
 QPushButton#MineBtn {{
-    background-color: {p.accent_pink};
-    color: #ffffff;
-    border: 1px solid {p.accent_pink};
+    background-color: {primary_bg};
+    color: {primary_fg};
+    border: 1px solid {primary_bg};
     border-radius: 12px;
     font-weight: 500;
     padding: 7px 16px;
@@ -221,7 +226,7 @@ QPushButton#MineBtn {{
 }}
 
 QPushButton#MineBtn:hover {{
-    background-color: {p.accent_pink_hover};
+    background-color: {primary_hover};
 }}
 
 QPushButton#AccentBtn {{
@@ -234,9 +239,9 @@ QPushButton#AccentBtn {{
 }}
 
 QPushButton#AccentBtn:hover {{
-    background-color: {p.accent_pink};
-    border-color: {p.accent_pink};
-    color: #ffffff;
+    background-color: {primary_bg};
+    border-color: {primary_bg};
+    color: {primary_fg};
 }}
 
 QPushButton#StageBtn {{
@@ -249,9 +254,9 @@ QPushButton#StageBtn {{
 }}
 
 QPushButton#StageBtn:checked {{
-    background-color: {p.accent_pink};
-    border-color: {p.accent_pink};
-    color: #ffffff;
+    background-color: {primary_bg};
+    border-color: {primary_bg};
+    color: {primary_fg};
     font-weight: 500;
 }}
 

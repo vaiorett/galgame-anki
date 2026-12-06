@@ -770,7 +770,7 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         next_theme = "starlight" if self.config.ui_theme == "sakura" else "sakura"
         self._apply_theme(next_theme, save=True)
-        label = "星夜琉璃" if next_theme == "starlight" else "櫻霧輕透"
+        label = "暮夜護眼（深色）" if next_theme == "starlight" else "暖紙護眼（淺色）"
         self.statusBar().showMessage(f"已切換主題：{label}", 3000)
 
     def _apply_stage_ui(self) -> None:

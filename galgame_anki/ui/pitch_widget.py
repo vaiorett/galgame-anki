@@ -91,7 +91,7 @@ class PitchGraphWidget(QWidget):
         r_part = 2.8 if self._compact else 3.4
         kana_pt = 8.5 if self._compact else 10.0
         badge_pt = 8.0 if self._compact else 8.8
-        text_color = QColor("#efe6f6" if self._dark_mode else "#2d2336")
+        text_color = QColor("#e6e2d8" if self._dark_mode else "#2d2a26")
 
         x_cursor = 0
         for info in self._items:

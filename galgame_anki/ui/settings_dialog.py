@@ -101,8 +101,8 @@ class SettingsDialog(QDialog):
         af.addRow(self.forge_chk)
 
         self.theme_combo = QComboBox()
-        self.theme_combo.addItem("🌸 櫻霧輕透（二次元清新淺色）", "sakura")
-        self.theme_combo.addItem("🌙 星夜琉璃（二次元護眼深色）", "starlight")
+        self.theme_combo.addItem("暖紙護眼（低眩光柔暖淺色）", "sakura")
+        self.theme_combo.addItem("暮夜護眼（低藍光柔霧深色）", "starlight")
         af.addRow("介面風格主題：", self.theme_combo)
 
         size_row = QHBoxLayout()

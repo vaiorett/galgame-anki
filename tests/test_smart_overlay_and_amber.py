@@ -328,11 +328,20 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
 
         # (F) LookupDetailPanel、OverlayLookupPopup 與 word_usage_html 皆呈現語境依據與本句用法
         dummy_entry = DictEntry("かける", "かける", "v1 vt", ["掛上、懸掛", "打招呼"], "TestDict", "bilingual")
-        match = LookupMatch("かけた", "かける", "かける", ("過去",), bilingual_entries=[dummy_entry])
+        alt_entry = DictEntry("掛ける", "かける", "v1 vt", ["懸掛"], "TestDict", "bilingual")
+        alt_match = LookupMatch("かけた", "掛ける", "かける", ("過去",), bilingual_entries=[alt_entry])
+        match = LookupMatch(
+            "かけた",
+            "かける",
+            "かける",
+            ("過去",),
+            bilingual_entries=[dummy_entry],
+            alt_matches=[alt_match],
+        )
         sent_k = "彼女に優しく声をかけた。"
         tok_k = Token("かけた", "かける", "かける", 8, 11, lookup=match, verb_type="一段")
         panel = LookupDetailPanel()
-        popup = OverlayLookupPopup()
+        popup = OverlayLookupPopup(theme_name="starlight")
         self.addCleanup(panel.close)
         self.addCleanup(popup.close)
         panel.show_token(tok_k, sentence=sent_k)
@@ -341,6 +350,13 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
         self.assertIn("語境依據", panel.bi_view.toPlainText())
         self.assertIn("声を＋かける", popup.def_label.text())
         self.assertIn("打招呼", popup.def_label.text())
+        # 驗證深色浮動查詞卡內「其他」候選按鈕具自包含高對比樣式（不受主視窗淺色主題影響而隱形）
+        self.assertEqual(popup.objectName(), "OverlayLookupPopup")
+        self.assertIn("QPushButton#AltChipBtn", popup.styleSheet())
+        self.assertIn("#e6e2d8", popup.styleSheet().lower())
+        alt_btns = [popup.alt_layout.itemAt(i).widget() for i in range(popup.alt_layout.count())]
+        chip_btns = [w for w in alt_btns if w is not None and w.objectName() == "AltChipBtn"]
+        self.assertGreaterEqual(len(chip_btns), 1)
         usage = word_usage_html(tok_k, sentence=sent_k)
         self.assertIn("声を＋かける", usage)
         self.assertIn("本句用法", usage)

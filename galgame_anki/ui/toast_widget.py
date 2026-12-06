@@ -75,12 +75,17 @@ class FloatingUndoToast(QWidget):
     def apply_theme(self, theme_name: str) -> None:
         self._theme_name = theme_name
         p = get_palette(theme_name)
-        bg = "rgba(18, 22, 36, 0.96)" if theme_name == "starlight" else "rgba(255, 250, 253, 0.97)"
+        dark = theme_name == "starlight"
+        bg = "rgba(27, 31, 38, 0.96)" if dark else "rgba(244, 240, 231, 0.97)"
+        border = "#4c566a" if dark else "#c8bfaf"
+        btn_bg = "#8f5967" if dark else "#9c5a69"
+        btn_hover = "#a26776" if dark else "#864b59"
+        btn_fg = "#f2eee6" if dark else "#f7f4ec"
         self.card.setStyleSheet(
             f"""
             QFrame#UndoToastCard {{
                 background-color: {bg};
-                border: 1.5px solid {p.accent_pink};
+                border: 1.2px solid {border};
                 border-radius: 13px;
             }}
             QLabel {{
@@ -90,8 +95,8 @@ class FloatingUndoToast(QWidget):
                 background: transparent;
             }}
             QPushButton#UndoToastBtn {{
-                background-color: {p.accent_pink};
-                color: #ffffff;
+                background-color: {btn_bg};
+                color: {btn_fg};
                 border: none;
                 border-radius: 8px;
                 padding: 0px 10px;
@@ -99,7 +104,7 @@ class FloatingUndoToast(QWidget):
                 font-weight: 500;
             }}
             QPushButton#UndoToastBtn:hover {{
-                background-color: {p.accent_lilac};
+                background-color: {btn_hover};
             }}
             QPushButton#UndoToastClose {{
                 background: transparent;
