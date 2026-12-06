@@ -418,6 +418,7 @@ class OverlayWindow(QWidget):
         self._translucent_opacity = 0.90
         self._guide_dismissed = False
         self._mouse_inside_popup = False
+        self._cursor_shape: Qt.CursorShape | None = None
         self._show_inline_trans = False
         self._dict_preference = "bilingual"
         self._known_words: set[str] = set()
@@ -1779,7 +1780,7 @@ class OverlayWindow(QWidget):
                 self._freeflow_mode = True
                 self._resize_edges = Qt.Edge(0)
                 self._resizing_active = False
-                self.unsetCursor()
+                self._apply_cursor_shape(None)
                 self.corner_mark.set_highlighted(False)
                 self.corner_controls.hide()
                 self.corner_mark.hide()
@@ -2001,8 +2002,19 @@ class OverlayWindow(QWidget):
             return Qt.CursorShape.SizeVerCursor
         return None
 
+    def _apply_cursor_shape(self, shape: Qt.CursorShape | None) -> None:
+        """僅在游標樣式確實變更時呼叫 setCursor/unsetCursor，避免 Wayland 每移動 1px 就提交表面重繪。"""
+        if shape == self._cursor_shape:
+            return
+        self._cursor_shape = shape
+        if shape is not None:
+            self.setCursor(shape)
+        else:
+            self.unsetCursor()
+
     def _update_hover_state(self, pos: QPoint) -> None:
-        self.reveal_blind_subtitle()
+        if self._blind_listen and not self._blind_revealed:
+            self.reveal_blind_subtitle()
         dock_hit = False
         if not self._freeflow_mode:
             dock_rect = QRect(
@@ -2015,17 +2027,13 @@ class OverlayWindow(QWidget):
         if self._resize_edges != Qt.Edge(0):
             return
         edges = self._resize_edges_at(pos)
-        shape = self._cursor_for_edges(edges)
-        if shape is not None:
-            self.setCursor(shape)
-        else:
-            self.unsetCursor()
+        self._apply_cursor_shape(self._cursor_for_edges(edges))
         self.corner_mark.set_highlighted(edges == (Qt.Edge.RightEdge | Qt.Edge.BottomEdge))
 
     def _clear_hover_state(self) -> None:
         self._set_hover_flags(overlay_hovered=False, dock_hovered=False)
         if self._resize_edges == Qt.Edge(0):
-            self.unsetCursor()
+            self._apply_cursor_shape(None)
             if not self._resizing_active:
                 self.corner_mark.set_highlighted(False)
 
@@ -2077,7 +2085,7 @@ class OverlayWindow(QWidget):
             if etype in (QEvent.Type.Enter, QEvent.Type.HoverEnter):
                 self._popup_hide_timer.stop()
                 self.popup.hide()
-                self.unsetCursor()
+                self._apply_cursor_shape(None)
                 self.corner_mark.set_highlighted(False)
                 self._set_hover_flags(overlay_hovered=True, dock_hovered=True)
             elif etype in (QEvent.Type.Leave, QEvent.Type.HoverLeave) and watched is self.corner_controls:

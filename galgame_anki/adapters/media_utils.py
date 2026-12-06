@@ -52,7 +52,7 @@ def extract_video_audio_mp3(
     duration = end_sec + pad_sec - ss
     stream = "0:a:0" if audio_stream_index is None else f"0:{audio_stream_index}"
     cmd = [
-        ffmpeg, "-hide_banner", "-loglevel", "error", "-ss", f"{ss:.3f}",
+        ffmpeg, "-hide_banner", "-loglevel", "error", "-threads", "2", "-ss", f"{ss:.3f}",
         "-i", video_path, "-t", f"{duration:.3f}", "-map", stream,
         "-vn", "-ac", "1", "-ar", str(AUDIO_SAMPLE_RATE),
         "-codec:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "0",
@@ -84,6 +84,8 @@ def extract_video_frame_webp(
                 "-hide_banner",
                 "-loglevel",
                 "error",
+                "-threads",
+                "2",
                 "-ss",
                 f"{ss:.3f}",
                 "-i",

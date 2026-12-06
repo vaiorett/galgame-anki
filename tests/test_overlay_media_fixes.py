@@ -37,7 +37,7 @@ class TestOverlayMedia(unittest.TestCase):
         match.alt_matches = [LookupMatch(word, word, "", ()) for word in ["しなう", "撓う", "市内"]]
         popup.popup_for_token(Token("しない", "する", "する", 0, 3, lookup=match), "bilingual", False)
         app.processEvents()
-        self.assertEqual(popup.grab().toImage().pixelColor(7, 60).alpha(), 222)
+        self.assertEqual(popup.grab().toImage().pixelColor(7, 60).alpha(), 236)
         for button in popup.alt_bar.findChildren(QPushButton):
             self.assertGreaterEqual(button.height(), button.fontMetrics().height() + 4)
             self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()))

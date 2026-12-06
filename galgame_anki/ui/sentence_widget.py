@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QFontDatabase, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QLayout,
     QLayoutItem,
@@ -91,6 +91,15 @@ def _normalize_hex_color(color_str: str, fallback: str = "#EAE5DA") -> str:
     return c.name().upper() if c.isValid() else fallback
 
 
+_UNIT_RINGS: dict[int, tuple[tuple[float, float], ...]] = {
+    steps: tuple(
+        (math.cos(2.0 * math.pi * i / steps), math.sin(2.0 * math.pi * i / steps))
+        for i in range(steps)
+    )
+    for steps in (8, 12, 16, 20)
+}
+
+
 def _paint_native_outlined_text(
     painter: QPainter,
     x: float,
@@ -114,21 +123,18 @@ def _paint_native_outlined_text(
 
     if draw_shadow_and_stroke:
         if shadow_enabled:
-            # 柔和向下投影（兩層半透明柔暈）
+            # 柔和向下投影（兩層半透明柔暈，使用預計算查表零三角函數開銷）
             for dy, spread, alpha, steps in (
-                (2.2, r + 1.1, 52, 12),
-                (1.4, r + 0.35, 118, 12),
+                (2.2, r + 1.1, 52, 8),
+                (1.4, r + 0.35, 118, 8),
             ):
                 painter.setPen(QColor(0, 0, 0, alpha))
                 if spread <= 0.2:
                     painter.drawText(QPointF(x, baseline_y + dy), text)
                 else:
-                    for i in range(steps):
-                        ang = 2.0 * math.pi * i / steps
-                        painter.drawText(
-                            QPointF(x + math.cos(ang) * spread, baseline_y + dy + math.sin(ang) * spread),
-                            text,
-                        )
+                    by = baseline_y + dy
+                    for cx, cy in _UNIT_RINGS[steps]:
+                        painter.drawText(QPointF(x + cx * spread, by + cy * spread), text)
 
         if stroke_enabled and r > 0.0:
             painter.setPen(stroke_color)
@@ -140,12 +146,8 @@ def _paint_native_outlined_text(
             else:
                 rings = ((r, 12),)
             for rad, steps in rings:
-                for i in range(steps):
-                    ang = 2.0 * math.pi * i / steps
-                    painter.drawText(
-                        QPointF(x + math.cos(ang) * rad, baseline_y + math.sin(ang) * rad),
-                        text,
-                    )
+                for cx, cy in _UNIT_RINGS[steps]:
+                    painter.drawText(QPointF(x + cx * rad, baseline_y + cy * rad), text)
 
     if draw_fill:
         painter.setPen(fill_color)
@@ -244,17 +246,19 @@ class _OutlinedTokenButton(QPushButton):
     def enterEvent(self, event) -> None:  # noqa: N802
         if self.isEnabled():
             self._hovered = True
-            self.update()
             if self._parent_painted and self.parentWidget() is not None:
-                self.parentWidget().update()
+                self.parentWidget().update(self.geometry().adjusted(-6, -4, 6, 4))
+            else:
+                self.update()
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         if self._hovered:
             self._hovered = False
-            self.update()
             if self._parent_painted and self.parentWidget() is not None:
-                self.parentWidget().update()
+                self.parentWidget().update(self.geometry().adjusted(-6, -4, 6, 4))
+            else:
+                self.update()
         super().leaveEvent(event)
 
     def paint_decorations(self, painter: QPainter, origin: QPointF) -> None:
@@ -459,6 +463,9 @@ class InteractiveSentenceWidget(QWidget):
         self._btn_to_token: dict[QPushButton, Token] = {}
         self._sentence: TokenizedSentence | None = None
         self._pending_hover: tuple[Token, QPushButton] | None = None
+        self._outline_cache_pixmap: QPixmap | None = None
+        self._outline_cache_key: tuple | None = None
+        self._outline_cache_builds: int = 0
 
         self._hover_timer = QTimer(self)
         self._hover_timer.setSingleShot(True)
@@ -477,11 +484,16 @@ class InteractiveSentenceWidget(QWidget):
     def set_text_align(self, align: str) -> None:
         normalized = "center" if align == "center" else "left"
         self._text_align = normalized
+        self._invalidate_outline_cache()
         self._flow.set_horizontal_alignment(
             Qt.AlignmentFlag.AlignHCenter if normalized == "center" else Qt.AlignmentFlag.AlignLeft
         )
         self.updateGeometry()
         self.update()
+
+    def _invalidate_outline_cache(self) -> None:
+        self._outline_cache_pixmap = None
+        self._outline_cache_key = None
 
     def set_hover_lookup_enabled(self, enabled: bool) -> None:
         self._hover_enabled = enabled
@@ -540,12 +552,14 @@ class InteractiveSentenceWidget(QWidget):
 
     def set_theme_name(self, theme_name: str) -> None:
         self._theme_name = theme_name
+        self._invalidate_outline_cache()
         for i, (b, t) in enumerate(self._buttons):
             self._apply_button_visuals(b, t, selected=(i == self._selected_index))
 
     def clear_tokens(self) -> None:
         self._hover_timer.stop()
         self._pending_hover = None
+        self._invalidate_outline_cache()
         while self._flow.count():
             item = self._flow.takeAt(0)
             if item and item.widget():
@@ -610,16 +624,50 @@ class InteractiveSentenceWidget(QWidget):
         outlined = [b for b, _t in self._buttons if isinstance(b, _OutlinedTokenButton) and b._parent_painted and b.isVisible()]
         if not outlined:
             return
+        w, h = self.width(), self.height()
+        if w <= 0 or h <= 0:
+            return
+
+        dpr = max(1.0, float(self.devicePixelRatioF()))
+        cache_key = (
+            w,
+            h,
+            round(dpr, 2),
+            id(self._sentence),
+            self._font_family,
+            self._font_size,
+            self._font_weight,
+            self._stroke_enabled,
+            round(self._stroke_width, 2),
+            self._shadow_enabled,
+            self._cinema_shadow,
+            self._theme_name,
+            self._show_furigana,
+            tuple((b.x(), b.y(), b.width(), b.height(), b._font.weight()) for b in outlined),
+        )
+        if self._outline_cache_pixmap is None or self._outline_cache_key != cache_key:
+            pix = QPixmap(max(1, round(w * dpr)), max(1, round(h * dpr)))
+            pix.setDevicePixelRatio(dpr)
+            pix.fill(Qt.GlobalColor.transparent)
+            cache_painter = QPainter(pix)
+            cache_painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            cache_painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+            for b in outlined:
+                b.paint_outline_pass(cache_painter, QPointF(float(b.x()), float(b.y())))
+            cache_painter.end()
+            self._outline_cache_pixmap = pix
+            self._outline_cache_key = cache_key
+            self._outline_cache_builds += 1
+
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
         # Pass 0: 懸停／選取／1T 底色與柔和底線
         for b in outlined:
             b.paint_decorations(painter, QPointF(float(b.x()), float(b.y())))
-        # Pass 1: 全部詞元的柔和陰影與黑色描邊（先統一畫外框，絕不會蓋到相鄰字元的筆畫！）
-        for b in outlined:
-            b.paint_outline_pass(painter, QPointF(float(b.x()), float(b.y())))
-        # Pass 2: 全部詞元的原生 FreeType 銳利主色前景文字
+        # Pass 1: 直接 Blit 快取的高解析度柔和陰影與黑描邊圖層（懸停與重繪零重複運算！）
+        painter.drawPixmap(0, 0, self._outline_cache_pixmap)
+        # Pass 2: 全部詞元的原生 FreeType 銳利主色前景文字（精準反應懸停／選取變色）
         for b in outlined:
             b.paint_fill_pass(painter, QPointF(float(b.x()), float(b.y())))
         painter.end()

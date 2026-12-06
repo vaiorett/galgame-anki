@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QPoint, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QEvent, QPoint, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QAction, QGuiApplication, QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
@@ -143,6 +143,13 @@ class MainWindow(QMainWindow):
         self.tray_icon: QSystemTrayIcon | None = None
         self._force_quit: bool = False
         self._closing: bool = False
+        self._main_panel_dirty: bool = False
+        self._snapshot_in_flight: bool = False
+        self._pending_assoc_request: tuple[int, str, str, str, str] | None = None
+        self._assoc_debounce_timer = QTimer(self)
+        self._assoc_debounce_timer.setSingleShot(True)
+        self._assoc_debounce_timer.setInterval(220)
+        self._assoc_debounce_timer.timeout.connect(self._flush_word_associations_request)
 
         self.overlay = OverlayWindow(
             theme_name=self.config.ui_theme,
@@ -1244,8 +1251,9 @@ class MainWindow(QMainWindow):
         # 1. 若已索引遊戲純淨人聲包，新台詞到達時即刻背景抽出 0% BGM 聲優原聲並推進劇情游標
         self._prefetch_voice_pack_in_background(rec)
 
-        # 2. 自動於背景靜默捕獲當下遊戲 / 動畫畫面 CG 快照（音畫情景記憶核心！）
-        if source in ("hook", "mpv") and (
+        # 2. 僅針對無法事後回溯時間軸的即時遊戲畫面（source="hook"）靜默捕獲 CG；
+        #    mpv 影片具備精準 video_path + sub_start，改為按下「一鍵收錄」時按需裁切，徹底避免每句啟動 4K FFmpeg 導致風扇狂轉！
+        if source == "hook" and (
             self.config.capture_screenshot_on_mine or self.config.quick_forge_before_mine
         ):
             self._snapshot_scene_in_background(rec)
@@ -1254,22 +1262,37 @@ class MainWindow(QMainWindow):
             src_label = media_title or self.config.current_game_name or source
             self.progress_store.record_sentence_seen(analysis.grammar_hits, text, src_label)
 
-        self._refresh_history_list(select_record_id=rec.record_id)
-        self._display_record(rec)
+        self._prepend_history_record(rec)
+        self._display_record(rec, force_ui=False)
         if self.overlay.isVisible():
             self.overlay.show_record(rec)
         return rec
 
+    def _extract_screenshot_for_record(self, rec: SentenceRecord) -> tuple[bytes, str] | None:
+        """按需擷取記憶卡配圖：mpv 影片直接依時間軸抽幀（零平時功耗），其餘來源則即時擷取畫面。"""
+        if rec.screenshot_clip is not None:
+            return rec.screenshot_clip
+        if rec.video_path and rec.sub_start is not None:
+            frame = extract_video_frame_webp(rec.video_path, rec.sub_start)
+            if frame is not None:
+                rec.screenshot_clip = frame
+                return frame
+        shot = self.adapter.capture_screenshot_webp()
+        if shot is not None:
+            rec.screenshot_clip = shot
+        return shot
+
     def _snapshot_scene_in_background(self, rec: SentenceRecord) -> None:
+        # 節流守衛：快速連點劇本跳句時避免堆疊大量背景截圖子進程
+        if self._snapshot_in_flight:
+            return
+        self._snapshot_in_flight = True
+
         def _snap() -> None:
-            if rec.video_path and rec.sub_start is not None:
-                frame = extract_video_frame_webp(rec.video_path, rec.sub_start)
-                if frame is not None:
-                    rec.screenshot_clip = frame
-                    return
-            shot = self.adapter.capture_screenshot_webp()
-            if shot is not None:
-                rec.screenshot_clip = shot
+            try:
+                self._extract_screenshot_for_record(rec)
+            finally:
+                self._snapshot_in_flight = False
 
         worker = FunctionWorker(_snap)
         self._start_worker(worker)
@@ -1383,16 +1406,45 @@ class MainWindow(QMainWindow):
             )
 
         self._prefetch_voice_pack_in_background(rec)
-        self._refresh_history_list(select_record_id=rec.record_id)
-        self._display_record(rec)
+        self._prepend_history_record(rec)
+        self._display_record(rec, force_ui=False)
         if self.overlay.isVisible():
             self.overlay.show_record(rec)
 
-    def _display_record(self, rec: SentenceRecord) -> None:
+    def _should_defer_main_panel_render(self) -> bool:
+        """覆蓋層運作且主視窗隱藏／最小化／背景非焦點時，延後主面板重繪與聯想查詢以大幅降低 CPU 功耗。"""
+        if not self.overlay.isVisible():
+            return False
+        return (not self.isVisible()) or self.isMinimized() or (not self.isActiveWindow())
+
+    def _sync_deferred_main_panel(self) -> None:
+        if self._closing or not self._main_panel_dirty:
+            return
+        self._main_panel_dirty = False
+        if self._current_record is not None:
+            self._display_record(self._current_record, force_ui=True)
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        super().showEvent(event)
+        self._sync_deferred_main_panel()
+
+    def changeEvent(self, event) -> None:  # noqa: N802
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.ActivationChange, QEvent.Type.WindowStateChange):
+            if self.isVisible() and not self.isMinimized() and self.isActiveWindow():
+                self._sync_deferred_main_panel()
+
+    def _display_record(self, rec: SentenceRecord, *, force_ui: bool = True) -> None:
         self._current_record = rec
         self._selected_token = None
         if rec.grammar_analysis is None:
             rec.grammar_analysis = self.grammar_engine.analyze(rec.tokenized)
+
+        if not force_ui and self._should_defer_main_panel_render():
+            self._main_panel_dirty = True
+            self._assoc_debounce_timer.stop()
+            return
+        self._main_panel_dirty = False
 
         self.sentence_widget.set_sentence(rec.tokenized)
         self.lookup_panel.set_sentence_analysis(rec.grammar_analysis)
@@ -1407,12 +1459,14 @@ class MainWindow(QMainWindow):
         grammar_suffix = f" · 句型 {hit_cnt}" if hit_cnt else ""
         if rec.tokenized.is_1t_sentence:
             self.sentence_badge.setText(f"1T{grammar_suffix}")
-            self.sentence_badge.setObjectName("PillOk")
+            target_obj_name = "PillOk"
         else:
             self.sentence_badge.setText(f"生詞 {rec.tokenized.unknown_count}{grammar_suffix}")
-            self.sentence_badge.setObjectName("PillInfo")
-        self.sentence_badge.style().unpolish(self.sentence_badge)
-        self.sentence_badge.style().polish(self.sentence_badge)
+            target_obj_name = "PillInfo"
+        if self.sentence_badge.objectName() != target_obj_name:
+            self.sentence_badge.setObjectName(target_obj_name)
+            self.sentence_badge.style().unpolish(self.sentence_badge)
+            self.sentence_badge.style().polish(self.sentence_badge)
 
         auto_tok = next((t for t in rec.tokenized.tokens if t.is_1t_candidate), None)
         if auto_tok is None:
@@ -1422,23 +1476,48 @@ class MainWindow(QMainWindow):
             )
         if auto_tok is not None:
             self._selected_token = auto_tok
-            self._show_token_in_panel(auto_tok)
+            self._show_token_in_panel(auto_tok, immediate_assoc=False)
         else:
             self._selected_token = None
+            self._assoc_debounce_timer.stop()
             self.lookup_panel.clear_token()
             self.lookup_panel.set_word_associations(None)
+
+    @staticmethod
+    def _format_history_item_text(rec: SentenceRecord) -> str:
+        prefix = "★ " if rec.tokenized.is_1t_sentence else ""
+        mined_tag = f" ✓{len(rec.mined_words)}" if rec.mined_words else ""
+        preview = rec.raw_text.replace("\n", " ")
+        if len(preview) > 26:
+            preview = preview[:26] + "…"
+        return f"{prefix}{preview}{mined_tag}"
+
+    def _prepend_history_record(self, rec: SentenceRecord) -> None:
+        """O(1) 增量更新歷史列表，避免每句字幕清空重建全部項目。"""
+        label = self._format_history_item_text(rec)
+        self.history_list.blockSignals(True)
+        try:
+            top = self.history_list.item(0) if self.history_list.count() > 0 else None
+            if top is not None and top.data(Qt.ItemDataRole.UserRole) == rec.record_id:
+                top.setText(label)
+            else:
+                item = QListWidgetItem(label)
+                item.setData(Qt.ItemDataRole.UserRole, rec.record_id)
+                self.history_list.insertItem(0, item)
+                max_rows = len(self.store.all_records())
+                while self.history_list.count() > max_rows:
+                    removed = self.history_list.takeItem(self.history_list.count() - 1)
+                    del removed
+            self.history_list.setCurrentRow(0)
+        finally:
+            self.history_list.blockSignals(False)
 
     def _refresh_history_list(self, select_record_id: int | None = None) -> None:
         self.history_list.blockSignals(True)
         self.history_list.clear()
         target_row = 0
         for row, rec in enumerate(self.store.all_records()):
-            prefix = "★ " if rec.tokenized.is_1t_sentence else ""
-            mined_tag = f" ✓{len(rec.mined_words)}" if rec.mined_words else ""
-            preview = rec.raw_text.replace("\n", " ")
-            if len(preview) > 26:
-                preview = preview[:26] + "…"
-            item = QListWidgetItem(f"{prefix}{preview}{mined_tag}")
+            item = QListWidgetItem(self._format_history_item_text(rec))
             item.setData(Qt.ItemDataRole.UserRole, rec.record_id)
             self.history_list.addItem(item)
             if select_record_id is not None and rec.record_id == select_record_id:
@@ -1497,7 +1576,7 @@ class MainWindow(QMainWindow):
         self._selected_token = token
         self._show_token_in_panel(token)
 
-    def _show_token_in_panel(self, token: Token) -> None:
+    def _show_token_in_panel(self, token: Token, *, immediate_assoc: bool = True) -> None:
         self._selected_token = token
         record = self._current_record
         phrase_tok: Token | None = None
@@ -1518,9 +1597,11 @@ class MainWindow(QMainWindow):
             phrase_token=phrase_tok,
             tokens=record.tokenized.tokens if record else (),
         )
-        # 離線即時展開「🌳 聯想記憶樹」（同漢字詞族・常用複合・自他/同音易混・本作品重現）
+        # 離線即時展開「🌳 聯想記憶樹」（自動切句時短防抖避免快進連刷 SQLite，手動點詞則立刻查詢）
         req_id = getattr(self, "_assoc_req_id", 0) + 1
         self._assoc_req_id = req_id
+        self._assoc_debounce_timer.stop()
+        self._pending_assoc_request = None
         self.lookup_panel.set_word_associations(None)
         match = active_tok.lookup
         lemma = match.lemma if match else active_tok.lemma
@@ -1529,6 +1610,19 @@ class MainWindow(QMainWindow):
             return
         cur_sent = self._current_record.raw_text if self._current_record else ""
         pack_id = self._resolve_voice_pack_id(self._current_record) or ""
+        self._pending_assoc_request = (req_id, lemma, reading, cur_sent, pack_id)
+        if immediate_assoc:
+            self._flush_word_associations_request()
+        else:
+            self._assoc_debounce_timer.start()
+
+    def _flush_word_associations_request(self) -> None:
+        if self._closing or self._pending_assoc_request is None:
+            return
+        req_id, lemma, reading, cur_sent, pack_id = self._pending_assoc_request
+        self._pending_assoc_request = None
+        if getattr(self, "_assoc_req_id", 0) != req_id:
+            return
         known_snap = set(self.store.known_words)
 
         def _build() -> WordAssociationTree:
@@ -1714,6 +1808,8 @@ class MainWindow(QMainWindow):
         if should_open_forge:
             audio_clip = self._extract_audio_for_record(record)
             shot_clip = record.screenshot_clip
+            if shot_clip is None and want_shot and record.video_path and record.sub_start is not None:
+                shot_clip = self._extract_screenshot_for_record(record)
             include_audio_default = want_audio and (record.source == "mpv" or audio_clip is not None)
 
             assoc_html = ""
@@ -1747,7 +1843,7 @@ class MainWindow(QMainWindow):
                 include_audio_default=include_audio_default,
                 include_screenshot_default=want_shot or (shot_clip is not None),
                 thread_pool=self.thread_pool,
-                capture_shot_fn=self.adapter.capture_screenshot_webp,
+                capture_shot_fn=lambda r=record: self._extract_screenshot_for_record(r),
                 alt_lemmas=alt_lemmas,
                 audio_source=record.audio_source,
                 pack_translation=record.pack_translation,
@@ -1824,7 +1920,7 @@ class MainWindow(QMainWindow):
                 forged.screenshot_clip if forged.screenshot_clip else (None, "")
             )
             if forged.include_screenshot and screenshot_bytes is None:
-                shot = self.adapter.capture_screenshot_webp()
+                shot = self._extract_screenshot_for_record(record)
                 if shot:
                     screenshot_bytes, screenshot_name = shot
 
@@ -2681,6 +2777,7 @@ class MainWindow(QMainWindow):
             self._background_sync_anki()
 
     def _retokenize_current(self) -> None:
+        self.word_associations.invalidate_cache()
         if self._closing or self._current_record is None:
             return
         self._current_record.tokenized = self.tokenizer.tokenize(
@@ -2699,6 +2796,7 @@ class MainWindow(QMainWindow):
             self.hide()
             return
         self._closing = True
+        self._assoc_debounce_timer.stop()
         self._source_close_hide_timer.stop()
         if self._blueprint_dialog is not None:
             self._blueprint_dialog.close()

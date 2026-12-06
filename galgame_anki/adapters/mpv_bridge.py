@@ -155,18 +155,48 @@ def is_mpv_installed() -> bool:
     return bool(detect_mpv_backend()["installed"])
 
 
+_SOCKET_DISCOVERY_CACHE: tuple[tuple[tuple[str, int], ...], list[str]] | None = None
+
+
+def _conf_has_hwdec(cfg_file: Path) -> bool:
+    if not cfg_file.exists():
+        return False
+    try:
+        for ln in cfg_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = ln.strip()
+            if s.startswith("[") and s.endswith("]") and len(s) >= 3:
+                break
+            if s.startswith("hwdec=") or s == "no-hwdec":
+                return True
+    except OSError:
+        return False
+    return False
+
+
 def discover_configured_mpv_sockets() -> list[str]:
-    """從原生與 Flatpak mpv.conf 自動讀取既有 input-ipc-server 路徑，搭配預設 Socket 清單。"""
-    sockets: list[str] = list(DEFAULT_MPV_SOCKETS)
+    """從原生與 Flatpak mpv.conf 自動讀取既有 input-ipc-server 路徑，搭配預設 Socket 清單（帶 mtime 快取）。"""
+    global _SOCKET_DISCOVERY_CACHE
     conf_files = (
         Path.home() / ".var" / "app" / FLATPAK_MPV_APP_ID / "config" / "mpv" / "mpv.conf",
         Path.home() / ".config" / "mpv" / "mpv.conf",
     )
+    sig_items: list[tuple[str, int]] = []
     for cf in conf_files:
-        if not cf.exists():
+        try:
+            sig_items.append((str(cf), cf.stat().st_mtime_ns))
+        except OSError:
+            sig_items.append((str(cf), -1))
+    sig = tuple(sig_items)
+    cached = _SOCKET_DISCOVERY_CACHE
+    if cached is not None and cached[0] == sig:
+        return list(cached[1])
+
+    sockets: list[str] = list(DEFAULT_MPV_SOCKETS)
+    for cf, mtime in sig:
+        if mtime < 0:
             continue
         try:
-            for ln in cf.read_text(encoding="utf-8", errors="ignore").splitlines():
+            for ln in Path(cf).read_text(encoding="utf-8", errors="ignore").splitlines():
                 stripped = ln.strip()
                 if stripped.startswith("input-ipc-server="):
                     val = stripped.split("=", 1)[1].strip().strip("\"'")
@@ -174,10 +204,16 @@ def discover_configured_mpv_sockets() -> list[str]:
                         sockets.insert(0, val)
         except OSError:
             pass
+    _SOCKET_DISCOVERY_CACHE = (sig, list(sockets))
     return sockets
 
 
-def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bool = False) -> Path:
+def _patch_single_mpv_conf(
+    cfg_file: Path,
+    socket_path: str,
+    hide_native_sub: bool = False,
+    enable_hwdec: bool = True,
+) -> Path:
     cfg_file.parent.mkdir(parents=True, exist_ok=True)
     existing = cfg_file.read_text(encoding="utf-8", errors="ignore") if cfg_file.exists() else ""
     lines = existing.splitlines()
@@ -207,10 +243,14 @@ def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bo
     global_stripped = [ln.strip() for ln in cleaned_global]
     has_ipc = any(s.startswith("input-ipc-server=") for s in global_stripped)
     has_sub_vis = any(s.startswith("sub-visibility=") for s in global_stripped)
+    has_hwdec = any(s.startswith("hwdec=") or s == "no-hwdec" for s in global_stripped)
 
     additions: list[str] = []
     if not has_ipc:
         additions.append(f"input-ipc-server={socket_path}")
+    if enable_hwdec and not has_hwdec:
+        # 啟用安全 GPU 硬體解碼（VA-API / NVDEC），避免 4K HEVC-10bit 軟解拉滿 CPU 與風扇噪音；不支援時自動回退軟解
+        additions.append("hwdec=auto-safe")
     if hide_native_sub and not has_sub_vis:
         additions.append("sub-visibility=no")
 
@@ -218,7 +258,7 @@ def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bo
         before = "\n".join(cleaned_global).rstrip()
         after = "\n".join(tail_raw)
         if additions:
-            block = "# GalAnki 字幕自動連線設定\n" + "\n".join(additions)
+            block = "# GalAnki 字幕自動連線與硬解省電設定\n" + "\n".join(additions)
             if first_section_idx >= 0:
                 new_text = (f"{before}\n\n{block}\n\n{after}\n" if before else f"{block}\n\n{after}\n")
             else:
@@ -235,12 +275,22 @@ def _patch_single_mpv_conf(cfg_file: Path, socket_path: str, hide_native_sub: bo
 def install_mpv_ipc_config(
     socket_path: str = DEFAULT_MPV_SOCKET,
     hide_native_sub: bool = False,
+    enable_hwdec: bool = True,
 ) -> list[Path]:
-    """一鍵為系統原生 mpv 與 Flatpak io.mpv.Mpv 寫入 input-ipc-server（並清理殘留的 sub-visibility=no）。"""
+    """一鍵為系統原生 mpv 與 Flatpak io.mpv.Mpv 寫入 input-ipc-server 與安全硬解（並清理殘留的 sub-visibility=no）。"""
+    global _SOCKET_DISCOVERY_CACHE
     info = detect_mpv_backend()
     written: list[Path] = []
     for cfg_file in info["config_paths"]:
-        written.append(_patch_single_mpv_conf(cfg_file, socket_path, hide_native_sub=hide_native_sub))
+        written.append(
+            _patch_single_mpv_conf(
+                cfg_file,
+                socket_path,
+                hide_native_sub=hide_native_sub,
+                enable_hwdec=enable_hwdec,
+            )
+        )
+    _SOCKET_DISCOVERY_CACHE = None
     return written
 
 
@@ -259,6 +309,8 @@ def launch_mpv_video(
         raise FileNotFoundError(f"找不到影片檔：{video_path}")
 
     cmd = list(info["cmd"]) + [f"--input-ipc-server={socket_path}"]
+    if not any(_conf_has_hwdec(p) for p in info.get("config_paths", [])):
+        cmd.append("--hwdec=auto-safe")
     if hide_native_sub:
         cmd.append("--sub-visibility=no")
     cmd.append(str(video_path))
@@ -551,7 +603,7 @@ class MpvSubtitleBridge(QObject):
             if session is None:
                 session = self._connect_newest()
             if session is None:
-                self._stop_event.wait(0.75)
+                self._stop_event.wait(1.5)
             else:
                 session = self._run_session(*session)
         if session is not None:
@@ -575,7 +627,7 @@ class MpvSubtitleBridge(QObject):
             except OSError:
                 continue
             try:
-                sock.settimeout(0.75)
+                sock.settimeout(2.0)
                 sock.connect(endpoint.path)
             except OSError:
                 sock.close()
@@ -615,7 +667,7 @@ class MpvSubtitleBridge(QObject):
         last_event = None
         snapshot_id = 100
         buf = b""
-        next_check = time.monotonic() + 0.75
+        next_check = time.monotonic() + 1.0
         switching_to_replacement = False
         try:
             for cmd in observe_cmds:
@@ -632,7 +684,7 @@ class MpvSubtitleBridge(QObject):
                         self.restore_native_subtitle_if_hidden()
                         switching_to_replacement = True
                         return replacement
-                    next_check = time.monotonic() + 0.75
+                    next_check = time.monotonic() + 2.5
                 try:
                     chunk = sock.recv(4096)
                 except socket.timeout:
@@ -704,6 +756,19 @@ class MpvSubtitleBridge(QObject):
                         if msg.get("event") == "property-change" and msg.get("name") in ("sub-text", "aid", "sub-start"):
                             if msg["name"] == "sub-text":
                                 active_text = str(msg.get("data") or "").strip()
+                            elif msg["name"] == "sub-start":
+                                raw_start = msg.get("data")
+                                new_start = float(raw_start) if isinstance(raw_start, (int, float)) else None
+                                state["sub_start"] = new_start
+                                if (
+                                    (pending_text and pending_text == active_text)
+                                    or (
+                                        last_event is not None
+                                        and last_event.text == active_text
+                                        and new_start == last_event.sub_start
+                                    )
+                                ):
+                                    continue
                             pending_text = active_text
                             if pending_text:
                                 snapshot_id += 1

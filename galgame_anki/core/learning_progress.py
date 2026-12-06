@@ -21,11 +21,61 @@ class LearningProgressStore:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._closed = False
+        self._pending_sentences: int = 0
+        self._pending_grammar: dict[str, tuple[str, int, str, str, float]] = {}
+        self._last_flush_ts: float = time.monotonic()
+        self._flush_batch_size: int = 12
+        self._flush_interval_sec: float = 10.0
         self._init_schema()
+
+    def flush(self) -> None:
+        """將記憶體中暫存的批次閱讀統計與語法紀錄一次性寫入 SQLite。"""
+        with self._lock:
+            self._flush_locked()
+
+    def _flush_locked(self) -> None:
+        if self._closed:
+            return
+        if self._pending_sentences == 0 and not self._pending_grammar:
+            return
+        cur = self._conn.cursor()
+        if self._pending_sentences > 0:
+            cur.execute(
+                """
+                INSERT INTO study_stats (key, value) VALUES ('sentences_read', ?)
+                ON CONFLICT(key) DO UPDATE SET value = value + excluded.value
+                """,
+                (self._pending_sentences,),
+            )
+        for pattern_id, (level, delta_seen, last_example, last_source, updated_at) in self._pending_grammar.items():
+            cur.execute(
+                """
+                INSERT INTO grammar_progress
+                (pattern_id, level, seen_count, status, last_example, last_source, updated_at)
+                VALUES (?, ?, ?, 'seen', ?, ?, ?)
+                ON CONFLICT(pattern_id) DO UPDATE SET
+                    seen_count = seen_count + excluded.seen_count,
+                    last_example = excluded.last_example,
+                    last_source = CASE WHEN excluded.last_source != '' THEN excluded.last_source ELSE last_source END,
+                    updated_at = excluded.updated_at
+                """,
+                (pattern_id, level, delta_seen, last_example, last_source, updated_at),
+            )
+        self._conn.commit()
+        self._pending_sentences = 0
+        self._pending_grammar.clear()
+        self._last_flush_ts = time.monotonic()
 
     def close(self) -> None:
         with self._lock:
-            self._conn.close()
+            if self._closed:
+                return
+            try:
+                self._flush_locked()
+            finally:
+                self._closed = True
+                self._conn.close()
 
     def _init_schema(self) -> None:
         with self._lock:
@@ -150,47 +200,35 @@ class LearningProgressStore:
             self._conn.commit()
 
     def record_sentence_seen(self, hits: list[GrammarHit], sentence: str, source_name: str = "") -> None:
-        """每讀到一句台詞（Galgame / mpv），自動點亮對應語法節點並留存真實例句。"""
+        """每讀到一句台詞（Galgame / mpv），批次累積對應語法節點並留存真實例句，減少每句磁碟 commit 開銷。"""
         now = time.time()
         with self._lock:
-            cur = self._conn.cursor()
-            cur.execute(
-                """
-                INSERT INTO study_stats (key, value) VALUES ('sentences_read', 1)
-                ON CONFLICT(key) DO UPDATE SET value = value + 1
-                """
-            )
+            if self._closed:
+                return
+            self._pending_sentences += 1
             for h in hits:
-                existing = cur.execute(
-                    "SELECT seen_count, status FROM grammar_progress WHERE pattern_id = ?",
-                    (h.pattern_id,),
-                ).fetchone()
-                if existing is None:
-                    cur.execute(
-                        """
-                        INSERT INTO grammar_progress
-                        (pattern_id, level, seen_count, status, last_example, last_source, updated_at)
-                        VALUES (?, ?, 1, 'seen', ?, ?, ?)
-                        """,
-                        (h.pattern_id, h.level, sentence, source_name, now),
-                    )
+                prev = self._pending_grammar.get(h.pattern_id)
+                if prev is None:
+                    self._pending_grammar[h.pattern_id] = (h.level, 1, sentence, source_name, now)
                 else:
-                    cur.execute(
-                        """
-                        UPDATE grammar_progress
-                        SET seen_count = seen_count + 1,
-                            last_example = ?,
-                            last_source = CASE WHEN ? != '' THEN ? ELSE last_source END,
-                            updated_at = ?
-                        WHERE pattern_id = ?
-                        """,
-                        (sentence, source_name, source_name, now, h.pattern_id),
+                    prev_lvl, prev_cnt, _prev_ex, prev_src, _prev_ts = prev
+                    self._pending_grammar[h.pattern_id] = (
+                        prev_lvl or h.level,
+                        prev_cnt + 1,
+                        sentence,
+                        source_name or prev_src,
+                        now,
                     )
-            self._conn.commit()
+            if (
+                self._pending_sentences >= self._flush_batch_size
+                or (time.monotonic() - self._last_flush_ts) >= self._flush_interval_sec
+            ):
+                self._flush_locked()
 
     def set_grammar_status(self, pattern_id: str, level: str, status: str) -> None:
         now = time.time()
         with self._lock:
+            self._flush_locked()
             self._conn.execute(
                 """
                 INSERT INTO grammar_progress (pattern_id, level, seen_count, status, updated_at)
@@ -203,11 +241,13 @@ class LearningProgressStore:
 
     def get_all_grammar_progress(self) -> dict[str, dict[str, Any]]:
         with self._lock:
+            self._flush_locked()
             rows = self._conn.execute("SELECT * FROM grammar_progress").fetchall()
             return {r["pattern_id"]: dict(r) for r in rows}
 
     def get_sentences_read(self) -> int:
         with self._lock:
+            self._flush_locked()
             row = self._conn.execute(
                 "SELECT value FROM study_stats WHERE key = 'sentences_read'"
             ).fetchone()

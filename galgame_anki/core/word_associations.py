@@ -12,8 +12,8 @@ import html
 import json
 import re
 import threading
-from collections import defaultdict
-from dataclasses import dataclass, field
+from collections import OrderedDict, defaultdict
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from galgame_anki.core.dictionary import DictionaryEngine
@@ -335,6 +335,12 @@ class WordAssociationEngine:
         self._index_ready = False
         self._kanji_index: dict[str, list[tuple[str, int]]] = defaultdict(list)
         self._top_terms: list[tuple[str, int]] = []
+        self._tree_cache: OrderedDict[tuple[str, str, str, str], WordAssociationTree] = OrderedDict()
+        self._tree_cache_max = 128
+
+    def invalidate_cache(self) -> None:
+        with self._lock:
+            self._tree_cache.clear()
 
     def _ensure_kanji_index(self) -> None:
         with self._lock:
@@ -401,6 +407,21 @@ class WordAssociationEngine:
         )
         if not clean_lemma:
             return tree
+
+        cache_key = (clean_lemma, clean_reading, active_pack_id, current_sentence if active_pack_id else "")
+        with self._lock:
+            cached = self._tree_cache.get(cache_key)
+            if cached is not None:
+                self._tree_cache.move_to_end(cache_key)
+                return WordAssociationTree(
+                    lemma=cached.lemma,
+                    reading=cached.reading,
+                    kanji_roots=list(cached.kanji_roots),
+                    kanji_family=[replace(n, is_known=(n.term in known)) for n in cached.kanji_family],
+                    compounds=[replace(n, is_known=(n.term in known)) for n in cached.compounds],
+                    confusables=[replace(n, is_known=(n.term in known)) for n in cached.confusables],
+                    game_recurrences=list(cached.game_recurrences),
+                )
 
         self._ensure_kanji_index()
         seen_terms: set[str] = {clean_lemma}
@@ -525,5 +546,11 @@ class WordAssociationEngine:
                 )
                 if len(tree.game_recurrences) >= 2:
                     break
+
+        with self._lock:
+            self._tree_cache[cache_key] = tree
+            self._tree_cache.move_to_end(cache_key)
+            while len(self._tree_cache) > self._tree_cache_max:
+                self._tree_cache.popitem(last=False)
 
         return tree

@@ -195,7 +195,7 @@ class MediaBridgeDialog(QDialog):
             # 僅寫入 input-ipc-server 並清理舊版殘留的 sub-visibility=no，確保單獨開 mpv 永遠正常顯示字幕
             paths = install_mpv_ipc_config(hide_native_sub=False)
             joined = "、".join(str(p) for p in paths)
-            self.mpv_status.setText(f"✓ 已寫入 mpv IPC 設定並確保原字幕預設顯示：{joined}")
+            self.mpv_status.setText(f"✓ 已寫入 mpv IPC 與 GPU 硬解省電設定（保留原字幕顯示）：{joined}")
         except Exception as exc:
             QMessageBox.warning(self, "寫入 mpv.conf 失敗", str(exc))
 
