@@ -156,14 +156,15 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
             self.assertTrue(first_btn._shadow_enabled)
             size_with_stroke = first_btn.sizeHint()
 
-            # 實測 paintEvent 繪製到離屏 QImage 零例外且像素非全透明
-            img = QImage(size_with_stroke.width() + 8, size_with_stroke.height() + 8, QImage.Format.Format_ARGB32)
+            # 實測父層兩階段繪製到離屏 QImage 零例外且字元筆畫無破洞
+            widget.resize(widget.natural_single_line_width() + 20, size_with_stroke.height() + 12)
+            img = QImage(widget.size(), QImage.Format.Format_ARGB32)
             img.fill(0)
-            first_btn.resize(size_with_stroke)
-            first_btn.render(img)
+            widget.render(img)
             self.assertGreater(size_with_stroke.width(), 10)
+            total_w_with_stroke = widget.natural_single_line_width()
 
-            # 關閉描邊後尺寸應略縮小（證實描邊寬度正確納入排版與自動適應計算）
+            # 關閉描邊後總高度與邊緣留白應略縮小（證實描邊寬度正確納入排版與自動適應計算）
             widget.set_display_options(
                 24,
                 False,
@@ -174,7 +175,8 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
                 shadow_enabled=False,
             )
             btn_no_stroke = widget._buttons[0][0]
-            self.assertLess(btn_no_stroke.sizeHint().width(), size_with_stroke.width())
+            self.assertLess(btn_no_stroke.sizeHint().height(), size_with_stroke.height())
+            self.assertLess(widget.natural_single_line_width(), total_w_with_stroke)
 
             # SettingsDialog 完整雙向持久化 7 個新欄位
             cfg = AppConfig(

@@ -91,8 +91,69 @@ def _normalize_hex_color(color_str: str, fallback: str = "#EAE5DA") -> str:
     return c.name().upper() if c.isValid() else fallback
 
 
+def _paint_native_outlined_text(
+    painter: QPainter,
+    x: float,
+    baseline_y: float,
+    text: str,
+    font: QFont,
+    *,
+    fill_color: QColor,
+    stroke_enabled: bool,
+    stroke_width: float,
+    stroke_color: QColor,
+    shadow_enabled: bool,
+    draw_shadow_and_stroke: bool = True,
+    draw_fill: bool = True,
+) -> None:
+    """使用 FreeType 原生 drawText 環形描邊＋柔影繪製字幕，徹底避免可變字體 OddEvenFill 筆畫交錯破洞。"""
+    if not text:
+        return
+    painter.setFont(font)
+    r = max(0.0, min(4.5, float(stroke_width))) if stroke_enabled else 0.0
+
+    if draw_shadow_and_stroke:
+        if shadow_enabled:
+            # 柔和向下投影（兩層半透明柔暈）
+            for dy, spread, alpha, steps in (
+                (2.2, r + 1.1, 52, 12),
+                (1.4, r + 0.35, 118, 12),
+            ):
+                painter.setPen(QColor(0, 0, 0, alpha))
+                if spread <= 0.2:
+                    painter.drawText(QPointF(x, baseline_y + dy), text)
+                else:
+                    for i in range(steps):
+                        ang = 2.0 * math.pi * i / steps
+                        painter.drawText(
+                            QPointF(x + math.cos(ang) * spread, baseline_y + dy + math.sin(ang) * spread),
+                            text,
+                        )
+
+        if stroke_enabled and r > 0.0:
+            painter.setPen(stroke_color)
+            rings: tuple[tuple[float, int], ...]
+            if r > 2.4:
+                rings = ((r, 20), (r * 0.65, 12), (r * 0.35, 8))
+            elif r > 1.2:
+                rings = ((r, 16), (r * 0.55, 8))
+            else:
+                rings = ((r, 12),)
+            for rad, steps in rings:
+                for i in range(steps):
+                    ang = 2.0 * math.pi * i / steps
+                    painter.drawText(
+                        QPointF(x + math.cos(ang) * rad, baseline_y + math.sin(ang) * rad),
+                        text,
+                    )
+
+    if draw_fill:
+        painter.setPen(fill_color)
+        painter.drawText(QPointF(x, baseline_y), text)
+
+
 class _OutlinedTokenButton(QPushButton):
-    """自繪電影級字幕詞元按鈕：支援 crisp 黑色圓角外描邊（QPainterPath）＋柔和陰影＋護眼柔白填色。"""
+    """電影級字幕詞元按鈕：搭配父層兩階段繪製實現零縫隙自然日文排字、銳利黑描邊與柔和陰影。"""
 
     def __init__(self, raw_text: str, parent: QWidget | None = None) -> None:
         super().__init__(raw_text.replace("&", "&&"), parent)
@@ -106,12 +167,14 @@ class _OutlinedTokenButton(QPushButton):
         self._hover_bg = QColor(244, 114, 182, 72)
         self._underline_color = QColor(0, 0, 0, 0)
         self._underline_dotted = False
+        self._underline_width = 1.6
         self._stroke_enabled = True
         self._stroke_width = 2.2
         self._stroke_color = QColor("#0B0D14")
         self._shadow_enabled = True
         self._is_punctuation = False
         self._hovered = False
+        self._parent_painted = False
         self.setFlat(True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setStyleSheet("QPushButton { background: transparent; border: none; padding: 0px; }")
@@ -126,11 +189,13 @@ class _OutlinedTokenButton(QPushButton):
         hover_bg: QColor,
         underline_color: QColor,
         underline_dotted: bool,
+        underline_width: float = 1.6,
         stroke_enabled: bool,
         stroke_width: float,
         stroke_color: QColor,
         shadow_enabled: bool,
         is_punctuation: bool,
+        parent_painted: bool = False,
     ) -> None:
         self._font = QFont(font)
         self._fill_color = QColor(fill_color)
@@ -139,23 +204,32 @@ class _OutlinedTokenButton(QPushButton):
         self._hover_bg = QColor(hover_bg)
         self._underline_color = QColor(underline_color)
         self._underline_dotted = bool(underline_dotted)
+        self._underline_width = float(underline_width)
         self._stroke_enabled = bool(stroke_enabled)
         self._stroke_width = max(0.0, min(4.5, float(stroke_width)))
         self._stroke_color = QColor(stroke_color)
         self._shadow_enabled = bool(shadow_enabled)
         self._is_punctuation = bool(is_punctuation)
+        self._parent_painted = bool(parent_painted)
         self.setFont(self._font)
         self.updateGeometry()
         self.update()
+        if self._parent_painted and self.parentWidget() is not None:
+            self.parentWidget().update()
 
     def _paddings(self) -> tuple[int, int, int, int]:
         sw = math.ceil(self._stroke_width) if self._stroke_enabled else 0
         extra_shadow = 2 if self._shadow_enabled else 0
-        # 緊湊橫向留白：剛好包住黑色外描邊，讓相鄰日文詞元呈現自然連貫的電影字幕間距
-        pad_x = sw + (0 if self._is_punctuation else 1)
-        pad_top = sw + 2
+        # 父層統一兩階段繪製時，橫向零多餘空白讓日文字幕自然緊密（外の世界を知りたい）；獨立繪製則保留描邊留白
+        pad_x = 0 if self._parent_painted else (sw + (0 if self._is_punctuation else 1))
+        pad_top = sw + 1
         pad_bottom = sw + extra_shadow + 3
         return pad_x, pad_top, pad_x, pad_bottom
+
+    def baseline_offset(self) -> tuple[float, float]:
+        fm = QFontMetrics(self._font)
+        pl, pt, _pr, _pb = self._paddings()
+        return float(pl), float(pt + fm.ascent())
 
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetrics(self._font)
@@ -171,75 +245,82 @@ class _OutlinedTokenButton(QPushButton):
         if self.isEnabled():
             self._hovered = True
             self.update()
+            if self._parent_painted and self.parentWidget() is not None:
+                self.parentWidget().update()
         super().enterEvent(event)
 
     def leaveEvent(self, event) -> None:  # noqa: N802
         if self._hovered:
             self._hovered = False
             self.update()
+            if self._parent_painted and self.parentWidget() is not None:
+                self.parentWidget().update()
         super().leaveEvent(event)
 
-    def paintEvent(self, event) -> None:  # noqa: N802
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-
-        rect = QRectF(self.rect())
+    def paint_decorations(self, painter: QPainter, origin: QPointF) -> None:
+        rect = QRectF(origin.x(), origin.y(), float(self.width()), float(self.height()))
         bg = self._hover_bg if (self._hovered and self.isEnabled()) else self._bg_color
         if bg.alpha() > 0:
             bg_path = QPainterPath()
-            bg_path.addRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), 6.0, 6.0)
+            bg_path.addRoundedRect(rect.adjusted(-1.0, 0.5, 1.0, -0.5), 5.0, 5.0)
             painter.fillPath(bg_path, bg)
 
         if self._underline_color.alpha() > 0:
             pen = QPen(
                 self._underline_color,
-                2.0,
+                self._underline_width,
                 Qt.PenStyle.DotLine if self._underline_dotted else Qt.PenStyle.SolidLine,
             )
             painter.setPen(pen)
             y_line = rect.bottom() - 1.5
-            painter.drawLine(QPointF(rect.left() + 2.0, y_line), QPointF(rect.right() - 2.0, y_line))
+            painter.drawLine(QPointF(rect.left() + 1.5, y_line), QPointF(rect.right() - 1.5, y_line))
 
-        fm = QFontMetrics(self._font)
-        pl, pt, _pr, _pb = self._paddings()
-        baseline_y = float(pt + fm.ascent())
-        path = QPainterPath()
-        path.addText(QPointF(float(pl), baseline_y), self._font, self._raw_text)
+    def paint_outline_pass(self, painter: QPainter, origin: QPointF) -> None:
+        dx, dy = self.baseline_offset()
+        _paint_native_outlined_text(
+            painter,
+            origin.x() + dx,
+            origin.y() + dy,
+            self._raw_text,
+            self._font,
+            fill_color=self._fill_color,
+            stroke_enabled=self._stroke_enabled,
+            stroke_width=self._stroke_width,
+            stroke_color=self._stroke_color,
+            shadow_enabled=self._shadow_enabled,
+            draw_shadow_and_stroke=True,
+            draw_fill=False,
+        )
 
-        sw = self._stroke_width if self._stroke_enabled else 0.0
-        if self._shadow_enabled:
-            # 兩層柔和電影陰影（低不透明度外暈＋貼近底影）
-            for dy, spread, alpha in (
-                (2.4, sw * 2.0 + 3.6, 58),
-                (1.6, sw * 2.0 + 1.4, 138),
-            ):
-                painter.save()
-                painter.translate(0.0, dy)
-                spen = QPen(
-                    QColor(0, 0, 0, alpha),
-                    max(1.4, spread),
-                    Qt.PenStyle.SolidLine,
-                    Qt.PenCapStyle.RoundCap,
-                    Qt.PenJoinStyle.RoundJoin,
-                )
-                painter.strokePath(path, spen)
-                if sw <= 0.0:
-                    painter.fillPath(path, QColor(0, 0, 0, alpha))
-                painter.restore()
-
-        if self._stroke_enabled and sw > 0.0:
-            pen = QPen(
-                self._stroke_color,
-                sw * 2.0,
-                Qt.PenStyle.SolidLine,
-                Qt.PenCapStyle.RoundCap,
-                Qt.PenJoinStyle.RoundJoin,
-            )
-            painter.strokePath(path, pen)
-
+    def paint_fill_pass(self, painter: QPainter, origin: QPointF) -> None:
+        dx, dy = self.baseline_offset()
         fill = self._hover_fill if (self._hovered and self.isEnabled()) else self._fill_color
-        painter.fillPath(path, fill)
+        _paint_native_outlined_text(
+            painter,
+            origin.x() + dx,
+            origin.y() + dy,
+            self._raw_text,
+            self._font,
+            fill_color=fill,
+            stroke_enabled=self._stroke_enabled,
+            stroke_width=self._stroke_width,
+            stroke_color=self._stroke_color,
+            shadow_enabled=self._shadow_enabled,
+            draw_shadow_and_stroke=False,
+            draw_fill=True,
+        )
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        # 當由 InteractiveSentenceWidget 父層統一兩階段繪製時，不在子按鈕重複繪製
+        if self._parent_painted:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        origin = QPointF(0.0, 0.0)
+        self.paint_decorations(painter, origin)
+        self.paint_outline_pass(painter, origin)
+        self.paint_fill_pass(painter, origin)
         painter.end()
 
 
@@ -480,6 +561,16 @@ class InteractiveSentenceWidget(QWidget):
         self.clear_tokens()
         self._sentence = tokenized
         use_outlined = self._use_outlined_renderer()
+        # 電影字幕模式使用零詞距＋外圍描邊留白，使相鄰詞元呈現自然連貫的日文字幕排版
+        if use_outlined:
+            sw_margin = math.ceil(self._stroke_width) + 3 if self._stroke_enabled else 4
+            self._flow._h_spacing = 0
+            self._flow._v_spacing = 2
+            self._flow.setContentsMargins(sw_margin, 3, sw_margin, 4)
+        else:
+            self._flow._h_spacing = 1
+            self._flow._v_spacing = 5
+            self._flow.setContentsMargins(4, 4, 4, 4)
 
         for idx, tok in enumerate(tokenized.tokens):
             label_text = tok.surface
@@ -512,6 +603,26 @@ class InteractiveSentenceWidget(QWidget):
             self._buttons.append((btn, tok))
 
         self.updateGeometry()
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        outlined = [b for b, _t in self._buttons if isinstance(b, _OutlinedTokenButton) and b._parent_painted and b.isVisible()]
+        if not outlined:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+        # Pass 0: 懸停／選取／1T 底色與柔和底線
+        for b in outlined:
+            b.paint_decorations(painter, QPointF(float(b.x()), float(b.y())))
+        # Pass 1: 全部詞元的柔和陰影與黑色描邊（先統一畫外框，絕不會蓋到相鄰字元的筆畫！）
+        for b in outlined:
+            b.paint_outline_pass(painter, QPointF(float(b.x()), float(b.y())))
+        # Pass 2: 全部詞元的原生 FreeType 銳利主色前景文字
+        for b in outlined:
+            b.paint_fill_pass(painter, QPointF(float(b.x()), float(b.y())))
+        painter.end()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:  # noqa: N802
         if self._hover_enabled and isinstance(watched, QPushButton) and watched in self._btn_to_token:
@@ -559,9 +670,10 @@ class InteractiveSentenceWidget(QWidget):
         font.setWeight(QFont.Weight.Medium if want_medium else QFont.Weight.Normal)
 
         bg = QColor(0, 0, 0, 0)
-        hover_bg = QColor(244, 114, 182, 74) if is_dark_subtitle else QColor(236, 72, 153, 28)
+        hover_bg = QColor(244, 114, 182, 68) if is_dark_subtitle else QColor(236, 72, 153, 28)
         underline = QColor(0, 0, 0, 0)
         underline_dotted = False
+        underline_width = 1.6
         fill = QColor(base_col)
         hover_fill = QColor(base_col).lighter(106) if is_dark_subtitle else QColor(p.text_primary)
 
@@ -570,24 +682,28 @@ class InteractiveSentenceWidget(QWidget):
             fill.setAlpha(224 if is_dark_subtitle else 195)
             hover_bg = QColor(0, 0, 0, 0)
         elif selected:
-            bg = QColor(244, 114, 182, 66) if is_dark_subtitle else QColor(236, 72, 153, 42)
+            bg = QColor(244, 114, 182, 62) if is_dark_subtitle else QColor(236, 72, 153, 42)
             underline = QColor(p.accent_pink)
+            underline_width = 1.8
             fill = QColor("#FBCFE8") if is_dark_subtitle else QColor(p.token_selected_fg)
             hover_fill = fill
         elif tok.is_1t_candidate:
-            bg = QColor(250, 204, 21, 52) if is_dark_subtitle else QColor(245, 158, 11, 36)
+            bg = QColor(250, 204, 21, 46) if is_dark_subtitle else QColor(245, 158, 11, 36)
             underline = QColor("#F3DF8B" if is_dark_subtitle else p.token_1t_line)
+            underline_width = 1.8
             fill = QColor("#F6E7A8" if is_dark_subtitle else p.token_1t_fg)
             hover_fill = QColor("#FDF4C4") if is_dark_subtitle else fill
         elif tok.is_function_word:
             fill = QColor(base_col)
-            fill.setAlpha(226 if is_dark_subtitle else 185)
+            fill.setAlpha(232 if is_dark_subtitle else 185)
         elif not tok.is_known and tok.has_dict_entry:
-            underline = QColor(244, 114, 182, 210) if is_dark_subtitle else QColor(p.border_accent)
+            # 細緻低調的生詞提示線，看片不搶戲
+            underline = QColor(244, 114, 182, 125) if is_dark_subtitle else QColor(p.border_accent)
             underline_dotted = True
+            underline_width = 1.2
         elif tok.is_known:
             fill = QColor(base_col)
-            fill.setAlpha(238 if is_dark_subtitle else 210)
+            fill.setAlpha(240 if is_dark_subtitle else 210)
 
         stroke_on = self._stroke_enabled and is_dark_subtitle
         shadow_on = (self._shadow_enabled or self._cinema_shadow) and is_dark_subtitle
@@ -599,11 +715,13 @@ class InteractiveSentenceWidget(QWidget):
             hover_bg=hover_bg,
             underline_color=underline,
             underline_dotted=underline_dotted,
+            underline_width=underline_width,
             stroke_enabled=stroke_on,
             stroke_width=self._stroke_width,
             stroke_color=QColor("#0B0D14"),
             shadow_enabled=shadow_on,
             is_punctuation=tok.is_punctuation,
+            parent_painted=True,
         )
 
     def _token_style(self, tok: Token, selected: bool) -> str:
