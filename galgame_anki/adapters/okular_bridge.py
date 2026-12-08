@@ -1,4 +1,4 @@
-"""外置 KDE Okular 閱讀伴讀橋接（純剪貼簿文字）：DBus 書名頁碼查詢與 PDF/EPUB 折行清理。"""
+"""外置 KDE Okular 阅读伴读桥接（纯剪贴板文字）：DBus 书名页码查询与 PDF/EPUB 折行清理。"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ _OKULAR_SERVICE_RE = re.compile(r"^org\.kde\.okular(?:-(\d+))?$")
 
 @dataclass(frozen=True)
 class OkularContext:
-    """目前執行中 Okular 的文件書名與頁碼資訊。"""
+    """目前执行中 Okular 的文件书名与页码信息。"""
 
     title: str
     page: int = 0
@@ -32,7 +32,7 @@ class OkularContext:
 
 
 def parse_okular_document_title(raw_doc: str) -> str:
-    """將 Okular DBus 回傳的 file:// URL 或本機路徑轉為乾淨書名。"""
+    """将 Okular DBus 返回的 file:// URL 或本机路径转为干净书名。"""
     s = (raw_doc or "").strip()
     if not s:
         return ""
@@ -54,7 +54,7 @@ def query_okular_context(
     qdbus_exe: str | None = None,
     timeout: float = 0.6,
 ) -> OkularContext | None:
-    """透過 KDE DBus 靜默查詢執行中 Okular 的書名與頁碼（未開啟或不可用時安全回傳 None）。"""
+    """通过 KDE DBus 静默查询执行中 Okular 的书名与页码（未打开或不可用时安全返回 None）。"""
     exe = _pick_qdbus_executable(qdbus_exe)
     if not exe:
         return None
@@ -81,7 +81,7 @@ def query_okular_context(
     if not services:
         return None
 
-    # 優先取 PID 較大（最近開啟）且有載入文件的 Okular 實例
+    # 优先取 PID 较大（最近打开）且有加载文件的 Okular 实例
     services.sort(key=lambda item: item[0], reverse=True)
     for _pid, svc in services:
         try:
@@ -140,7 +140,7 @@ def query_okular_context(
 
 
 def clean_okular_clipboard_text(raw: str) -> str:
-    """修復從 Okular PDF / EPUB 複製多行日文時的硬換行斷句，同時保留英文單詞空格。"""
+    """修复从 Okular PDF / EPUB 复制多行日文时的硬换行断句，同时保留英文单词空格。"""
     if not raw:
         return ""
     normalized = raw.replace("\r\n", "\n").replace("\r", "\n")

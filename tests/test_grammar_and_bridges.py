@@ -69,9 +69,9 @@ class TestGrammarAndMediaBridges(unittest.TestCase):
         self.assertTrue(any("すぎ" in h.name for h in a4.grammar_hits))
 
     def test_pos_friendly_and_web_ai_prompt(self) -> None:
-        self.assertIn("一段動詞", explain_pos_friendly("v1 vt"))
-        self.assertIn("他動詞", explain_pos_friendly("他下一"))
-        self.assertIn("い形容詞", explain_pos_friendly("adj-i"))
+        self.assertIn("一段动词", explain_pos_friendly("v1 vt"))
+        self.assertIn("他动词", explain_pos_friendly("他下一"))
+        self.assertIn("い形容词", explain_pos_friendly("adj-i"))
 
         tok = self.tokenizer.tokenize("外の世界を知りたいという想いは、募る一方だ")
         analysis = self.grammar.analyze(tok)

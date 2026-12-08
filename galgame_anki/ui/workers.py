@@ -1,4 +1,4 @@
-"""Qt 執行緒池非阻塞背景工作器（AnkiConnect、詞典下載與匯入）。"""
+"""Qt 线程池非阻塞背景工作器（AnkiConnect、词典下载与导入）。"""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class WorkerSignals(QObject):
 
 
 class FunctionWorker(QRunnable):
-    """通用背景工作器：執行任意同步函式並透過 Qt Signal 回傳結果。"""
+    """通用背景工作器：执行任意同步函式并通过 Qt Signal 返回结果。"""
 
     def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         super().__init__()
@@ -40,7 +40,7 @@ class FunctionWorker(QRunnable):
 
 
 def _safe_emit(sig: Any, *args: Any) -> None:
-    """避免視窗已關閉或 WorkerSignals 已被 Qt 回收時跨執行緒發送訊號拋出 RuntimeError。"""
+    """避免窗口已关闭或 WorkerSignals 已被 Qt 回收时跨线程发送讯号抛出 RuntimeError。"""
     try:
         sig.emit(*args)
     except RuntimeError:
@@ -48,7 +48,7 @@ def _safe_emit(sig: Any, *args: Any) -> None:
 
 
 class DictDownloadWorker(QRunnable):
-    """在背景下載並匯入開源 Yomitan 詞典，即時回報進度條。"""
+    """在背景下载并导入开源 Yomitan 词典，即时回报进度条。"""
 
     def __init__(self, dictionary: DictionaryEngine, catalog_id: str) -> None:
         super().__init__()
@@ -68,7 +68,7 @@ class DictDownloadWorker(QRunnable):
 
 
 class DictBundleDownloadWorker(QRunnable):
-    """在背景一鍵下載並匯入全套 5 部黃金推薦詞典。"""
+    """在背景一键下载并导入全套 5 部黄金推荐词典。"""
 
     def __init__(self, dictionary: DictionaryEngine) -> None:
         super().__init__()
@@ -86,7 +86,7 @@ class DictBundleDownloadWorker(QRunnable):
 
 
 class DictImportWorker(QRunnable):
-    """在背景匯入本機 Yomitan .zip 詞典，以執行緒安全 Signal 回報進度。"""
+    """在背景导入本机 Yomitan .zip 词典，以线程安全 Signal 回报进度。"""
 
     def __init__(self, dictionary: DictionaryEngine, zip_path: Any) -> None:
         super().__init__()

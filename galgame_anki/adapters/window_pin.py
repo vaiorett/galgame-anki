@@ -1,12 +1,12 @@
-"""跨平台覆蓋層置頂與 Wayland KWin 原生置頂／懸停查詞定位適配器。
+"""跨平台覆盖层置顶与 Wayland KWin 原生置顶／悬停查词定位适配器。
 
-在 Linux KDE Plasma Wayland 下，Qt 的 `WindowStaysOnTopHint` 與 `move(x, y)` 會被 Wayland
-xdg-shell 協議忽略，導致點擊遊戲或 mpv 後覆蓋層立即掉到視窗後方。
-本模組透過 KDE KWin 6 DBus Scripting（零修改 `~/.config/kwinrulesrc`、關閉即自動卸載）實現：
-1. 0ms 即時將「GalAnki 覆蓋層」與「GalAnki 查詞浮窗」設為 KWin 原生 `keepAbove = true`（真實置頂）。
-2. 自動避開工作列與視窗切換器（`skipTaskbar` / `skipPager`），並支援跨虛擬桌面跟隨（`onAllDesktops`）。
-3. 懸停查詞浮窗彈出時自動對齊游標 X 座標並貼齊於覆蓋層正上方，絕不跑偏或擋住台詞。
-4. 支援即時開關「📌 置頂」與程式關閉時自動卸載腳本。
+在 Linux KDE Plasma Wayland 下，Qt 的 `WindowStaysOnTopHint` 与 `move(x, y)` 会被 Wayland
+xdg-shell 协议忽略，导致点击游戏或 mpv 后覆盖层立即掉到窗口后方。
+本模组通过 KDE KWin 6 DBus Scripting（零修改 `~/.config/kwinrulesrc`、关闭即自动卸载）实现：
+1. 0ms 即时将「GalAnki 覆盖层」与「GalAnki 查词浮窗」设为 KWin 原生 `keepAbove = true`（真实置顶）。
+2. 自动避开工作列与窗口切换器（`skipTaskbar` / `skipPager`），并支援跨虚拟桌面跟随（`onAllDesktops`）。
+3. 悬停查词浮窗弹出时自动对齐光标 X 座标并贴齐于覆盖层正上方，绝不跑偏或挡住台词。
+4. 支援即时开关「📌 置顶」与程式关闭时自动卸载脚本。
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
 
-OVERLAY_WINDOW_TITLE = "GalAnki 覆蓋層"
-POPUP_WINDOW_TITLE = "GalAnki 查詞浮窗"
-TOAST_WINDOW_TITLE = "GalAnki 收錄通知"
+OVERLAY_WINDOW_TITLE = "GalAnki 覆盖层"
+POPUP_WINDOW_TITLE = "GalAnki 查词浮窗"
+TOAST_WINDOW_TITLE = "GalAnki 收录通知"
 KWIN_PLUGIN_NAME = "galanki_overlay_pin"
 KWIN_MINIMIZE_ANKI_PLUGIN = "galanki_minimize_anki_once"
 KWIN_RULE_SECTION = "galanki-overlay-layer"
@@ -34,7 +34,7 @@ POSITION_INTERFACE = "org.galanki.Overlay"
 
 
 def _kwin_runtime_dir() -> Path:
-    """回傳目前使用者專屬（0700）的 KWin 暫存腳本目錄，避免多使用者 `/tmp` 競態與權限外洩。"""
+    """返回目前使用者专属（0700）的 KWin 暂存脚本目录，避免多使用者 `/tmp` 竞态与权限外泄。"""
     base = Path(os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
     uid = os.getuid() if hasattr(os, "getuid") else os.getpid()
     runtime = base / f"galanki-{uid}"
@@ -51,7 +51,7 @@ def ensure_kwin_overlay_layer_rule(
     kwinrules_path: Path | None = None,
     reconfigure: bool = True,
 ) -> bool:
-    """在 KDE Plasma 6 `~/.config/kwinrulesrc` 冪等寫入或移除 `layer=overlay` 規則，使覆蓋層在 mpv 全螢幕時亦穩居最上層。"""
+    """在 KDE Plasma 6 `~/.config/kwinrulesrc` 幂等写入或移除 `layer=overlay` 规则，使覆盖层在 mpv 全屏幕时亦稳居最上层。"""
     if kwinrules_path is None:
         if not is_kde_wayland_kwin_available():
             return False
@@ -62,7 +62,7 @@ def ensure_kwin_overlay_layer_rule(
     except OSError:
         return False
 
-    # 逐段保留原始文字，絕不改動使用者既有的 mpv / obsidian 等其他視窗規則（含 \s 等跳脫）
+    # 逐段保留原始文字，绝不改动使用者既有的 mpv / obsidian 等其他窗口规则（含 \s 等跳脱）
     sections: list[tuple[str, list[str]]] = []
     cur_name: str | None = None
     cur_lines: list[str] = []
@@ -82,10 +82,10 @@ def ensure_kwin_overlay_layer_rule(
     if cur_name is not None:
         sections.append((cur_name, cur_lines))
 
-    # 移除舊的 GalAnki 規則段
+    # 移除旧的 GalAnki 规则段
     sections = [(name, lines) for name, lines in sections if name != KWIN_RULE_SECTION]
 
-    # 更新 [General] Order= 與 count=
+    # 更新 [General] Order= 与 count=
     general_idx = next((i for i, (name, _) in enumerate(sections) if name == "General"), -1)
     if general_idx >= 0:
         g_name, g_lines = sections[general_idx]
@@ -111,7 +111,7 @@ def ensure_kwin_overlay_layer_rule(
             re.escape(t) for t in (OVERLAY_WINDOW_TITLE, POPUP_WINDOW_TITLE, TOAST_WINDOW_TITLE)
         )
         rule_lines = [
-            "Description=GalAnki 字幕覆蓋層與查詞浮窗置頂於全螢幕之上",
+            "Description=GalAnki 字幕覆盖层与查词浮窗置顶于全屏幕之上",
             "acceptfocus=false",
             "acceptfocusrule=2",
             "above=true",
@@ -166,7 +166,7 @@ def _find_qdbus() -> str | None:
 
 
 def is_kde_wayland_kwin_available() -> bool:
-    """偵測目前是否執行於支援 KWin DBus Scripting 的 KDE Plasma Wayland 環境。"""
+    """检测目前是否执行于支援 KWin DBus Scripting 的 KDE Plasma Wayland 环境。"""
     if os.name == "nt":
         return False
     if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal"):
@@ -188,7 +188,7 @@ def build_kwin_pin_script(
     position_service: str = "",
     anchor_center: bool = False,
 ) -> str:
-    """產生 KWin 6 JS 腳本：控制覆蓋層、查詞浮窗與右下角收錄通知置頂、記憶拖曳位置並在字幕改變尺寸時維持錨點與螢幕邊界。"""
+    """产生 KWin 6 JS 脚本：控制覆盖层、查词浮窗与右下角收录通知置顶、记忆拖拽位置并在字幕改变尺寸时维持锚点与屏幕边界。"""
     ov_js = json.dumps(overlay_title, ensure_ascii=False)
     pop_js = json.dumps(popup_title, ensure_ascii=False)
     toast_js = json.dumps(toast_title, ensure_ascii=False)
@@ -377,7 +377,7 @@ if (workspace.windowAdded) {{
 
 
 class KWinOverlayPinner(QObject):
-    """背景非同步管理 KDE Plasma Wayland KWin 6 置頂腳本的生命週期。"""
+    """背景非同步管理 KDE Plasma Wayland KWin 6 置顶脚本的生命周期。"""
 
     position_changed = Signal(int, int)
 
@@ -426,7 +426,7 @@ class KWinOverlayPinner(QObject):
         initial_geometry: tuple[int, int, int, int] | None = None,
         force_reload: bool = True,
     ) -> None:
-        """非同步將 KWin 置頂狀態套用至覆蓋層與查詞浮窗（永不阻塞 UI 執行緒）。"""
+        """非同步将 KWin 置顶状态套用至覆盖层与查词浮窗（永不阻塞 UI 线程）。"""
         self._pinned = bool(pinned)
         if not self.is_supported or self._closed:
             return
@@ -437,7 +437,7 @@ class KWinOverlayPinner(QObject):
         ).start()
 
     def ensure_active(self, initial_geometry: tuple[int, int, int, int] | None = None) -> None:
-        """若尚未載入 KWin 置頂腳本，背景自動啟用（保留執行期間使用者拖曳過的位置）。"""
+        """若尚未加载 KWin 置顶脚本，背景自动启用（保留执行期间使用者拖拽过的位置）。"""
         self.apply_pin(self._pinned, initial_geometry=initial_geometry, force_reload=False)
 
     def _apply_sync(
@@ -507,7 +507,7 @@ class KWinOverlayPinner(QObject):
             pass
 
     def shutdown(self) -> None:
-        """退出應用程式時卸載 KWin 腳本並清理暫存檔。"""
+        """退出应用程式时卸载 KWin 脚本并清理暂存档。"""
         qdbus = _find_qdbus()
         with self._lock:
             self._closed = True
@@ -527,7 +527,7 @@ class KWinOverlayPinner(QObject):
 
 
 def build_kwin_minimize_anki_script(window_ms: int = 18000) -> str:
-    """產生一次性 KWin 6 JS 腳本：自動將剛在背景啟動的 Anki 主視窗最小化一次，絕不干擾 GalAnki 自身或之後手動點開 Anki。"""
+    """产生一次性 KWin 6 JS 脚本：自动将刚在背景启动的 Anki 主窗口最小化一次，绝不干扰 GalAnki 自身或之后手动点开 Anki。"""
     deadline_ms = max(3000, int(window_ms))
     return f"""
 const DEADLINE = Date.now() + {deadline_ms};
@@ -566,7 +566,7 @@ if (!done && workspace.windowAdded) {{
 
 
 def minimize_anki_once_kwin(window_ms: int = 18000) -> None:
-    """背景啟動 Anki 後，在 KDE Plasma Wayland 自動將剛彈出的 Anki 視窗最小化一次並自動卸載腳本。"""
+    """背景启动 Anki 后，在 KDE Plasma Wayland 自动将刚弹出的 Anki 窗口最小化一次并自动卸载脚本。"""
     if not is_kde_wayland_kwin_available():
         return
     qdbus = _find_qdbus()

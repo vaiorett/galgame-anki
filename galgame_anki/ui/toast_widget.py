@@ -1,4 +1,4 @@
-"""輕量右下角浮動通知條（支援「一鍵收錄 → ↩ 撤銷」，永不搶佔遊戲／mpv 焦點）。"""
+"""轻量右下角浮动通知条（支援「一键收录 → ↩ 撤销」，永不抢占游戏／mpv 焦点）。"""
 
 from __future__ import annotations
 
@@ -18,9 +18,9 @@ from galgame_anki.ui.theme import get_palette
 
 
 class FloatingUndoToast(QWidget):
-    """螢幕右下角置頂浮動提示條：顯示「已收錄『xxx』｜↩ 撤銷」，6 秒後自動收起。"""
+    """屏幕右下角置顶浮动提示条：显示「已收录『xxx』｜↩ 撤销」，6 秒后自动收起。"""
 
-    undo_requested = Signal("qint64", str)  # Anki 的筆記 ID 為毫秒時間戳。
+    undo_requested = Signal("qint64", str)  # Anki 的笔记 ID 为毫秒时间戳。
 
     def __init__(self, theme_name: str = "starlight", parent: QWidget | None = None) -> None:
         super().__init__(
@@ -57,7 +57,7 @@ class FloatingUndoToast(QWidget):
         self.msg_label.setWordWrap(False)
         row.addWidget(self.msg_label)
 
-        self.undo_btn = QPushButton("撤銷")
+        self.undo_btn = QPushButton("撤销")
         self.undo_btn.setObjectName("UndoToastBtn")
         self.undo_btn.setFixedHeight(24)
         self.undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -122,7 +122,7 @@ class FloatingUndoToast(QWidget):
         )
 
     def show_mined(self, message: str, note_id: int = 0, lemma: str = "", duration_ms: int = 6000) -> None:
-        """顯示收錄成功通知並附帶「↩ 撤銷」按鈕（duration_ms 後自動收起）。"""
+        """显示收录成功通知并附带「↩ 撤销」按钮（duration_ms 后自动收起）。"""
         self._pending_note_id = int(note_id or 0)
         self._pending_lemma = lemma
         self.msg_label.setText(message)
@@ -135,7 +135,7 @@ class FloatingUndoToast(QWidget):
         self._hide_timer.start(duration_ms)
 
     def show_info(self, message: str, duration_ms: int = 3500) -> None:
-        """顯示簡短狀態訊息（不含撤銷按鈕）。"""
+        """显示简短状态讯息（不含撤销按钮）。"""
         self.show_mined(message, note_id=0, lemma="", duration_ms=duration_ms)
 
     def _position_bottom_right(self) -> None:
@@ -159,7 +159,7 @@ class FloatingUndoToast(QWidget):
         self._pending_note_id = 0
         self.undo_btn.setEnabled(False)
         self.undo_btn.hide()
-        self.msg_label.setText(f"↩ 正在撤銷「{lemma}」…")
+        self.msg_label.setText(f"↩ 正在撤销「{lemma}」…")
         self.adjustSize()
         self._position_bottom_right()
         self.undo_requested.emit(nid, lemma)

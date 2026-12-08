@@ -211,25 +211,25 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
         # (A) 高頻多義動詞「名詞＋助詞＋動詞」搭配消歧（含跨修飾詞！）
         colloc_cases = [
             ("彼女に優しく声をかけた。", "かけた", "かける", "打招呼", "声を＋かける"),
-            ("こんなに時間をかけて作った。", "かけて", "かける", "花費", "時間を＋かける"),
+            ("こんなに時間をかけて作った。", "かけて", "かける", "花费", "時間を＋かける"),
             ("彼は眼鏡をかけている。", "かけている", "かける", "戴上", "眼鏡を＋かける"),
-            ("友達に電話をかけた。", "かけた", "かける", "打電話", "電話を＋かける"),
-            ("玄関の鍵をかける。", "かける", "かける", "上鎖", "鍵を＋かける"),
-            ("やっと気がついた。", "ついた", "つく", "察覺", "気が＋つく"),
+            ("友達に電話をかけた。", "かけた", "かける", "打电话", "電話を＋かける"),
+            ("玄関の鍵をかける。", "かける", "かける", "上锁", "鍵を＋かける"),
+            ("やっと気がついた。", "ついた", "つく", "察觉", "気が＋つく"),
             ("静かに席についた。", "ついた", "つく", "就（座", "席に＋つく"),
-            ("彼は嘘をついた。", "ついた", "つく", "說謊", "嘘を＋つく"),
+            ("彼は嘘をついた。", "ついた", "つく", "说谎", "嘘を＋つく"),
             ("風邪を引いてしまった。", "引いて", "引く", "感冒", "風邪を＋引く"),
             ("わからない言葉を辞書で引く。", "引く", "引く", "", ""),  # 測試非「を」不亂配
             ("辞書を引いて確認した。", "引いて", "引く", "查字典", "辞書を＋引く"),
-            ("明日は休みを取る。", "取る", "取る", "請（假）", "休みを＋取る"),
-            ("電話を切ってしまった。", "切って", "切る", "掛斷電話", "電話を＋切る"),
-            ("本当に腹が立つ。", "立つ", "立つ", "生氣", "腹が＋立つ"),
-            ("彼女に恋に落ちた。", "落ちた", "落ちる", "墜入愛河", "恋に＋落ちる"),
+            ("明日は休みを取る。", "取る", "取る", "请（假）", "休みを＋取る"),
+            ("電話を切ってしまった。", "切って", "切る", "挂断电话", "電話を＋切る"),
+            ("本当に腹が立つ。", "立つ", "立つ", "生气", "腹が＋立つ"),
+            ("彼女に恋に落ちた。", "落ちた", "落ちる", "坠入爱河", "恋に＋落ちる"),
             ("この店が気に入った。", "入った", "入る", "中意", "気に＋入る"),
-            ("友達の相談に乗った。", "乗った", "乗る", "聽取商量", "相談に＋乗る"),
-            ("あまりの美しさに息を呑んだ。", "呑んだ", "呑む", "倒抽一口氣", "息を＋呑む"),
-            ("なぜか目を逸らされた。", "逸らされた", "逸らす", "移開視線", "目を＋逸らす"),
-            ("言いかけた言葉を飲み込んだ。", "飲み込んだ", "飲み込む", "把話吞回去", "言葉を＋飲み込む"),
+            ("友達の相談に乗った。", "乗った", "乗る", "听取商量", "相談に＋乗る"),
+            ("あまりの美しさに息を呑んだ。", "呑んだ", "呑む", "倒抽一口气", "息を＋呑む"),
+            ("なぜか目を逸らされた。", "逸らされた", "逸らす", "移开视线", "目を＋逸らす"),
+            ("言いかけた言葉を飲み込んだ。", "飲み込んだ", "飲み込む", "把话吞回去", "言葉を＋飲み込む"),
         ]
         for sent, surf, lemma, want_m, want_basis in colloc_cases:
             idx = sent.index(surf)
@@ -245,11 +245,11 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
 
         # (B) 複合動詞後項（V連用形＋V2）與接「て」後補助動詞
         comp_cases = [
-            ("言いかけた言葉を飲み込んだ。", "言いかけた", "言いかける", "說到一半", "V連用形＋かける"),
-            ("パンを食べかけた。", "食べかけた", "食べかける", "吃到一半", "V連用形＋かける"),
-            ("急に泣きだした。", "泣きだした", "泣きだす", "突然哭起來", "V連用形＋だす"),
-            ("本を読みきった。", "読みきった", "読みきる", "徹底讀完", "V連用形＋きる"),
-            ("最初からやりなおす。", "やりなおす", "やりなおす", "重新再做一次", "V連用形＋なおす"),
+            ("言いかけた言葉を飲み込んだ。", "言いかけた", "言いかける", "说到一半", "V连用形＋かける"),
+            ("パンを食べかけた。", "食べかけた", "食べかける", "吃到一半", "V连用形＋かける"),
+            ("急に泣きだした。", "泣きだした", "泣きだす", "突然哭起来", "V连用形＋だす"),
+            ("本を読みきった。", "読みきった", "読みきる", "彻底读完", "V连用形＋きる"),
+            ("最初からやりなおす。", "やりなおす", "やりなおす", "重新再做一次", "V连用形＋なおす"),
         ]
         for sent, surf, lemma, want_m, want_b in comp_cases:
             idx = sent.index(surf)
@@ -261,10 +261,10 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
             self.assertIn(want_b, res.basis)
 
         aux_cases = [
-            ("友達がこっちに歩いてきた。", "きた", "くる", "朝向說話者", "〜てくる"),
-            ("これからも続けていく。", "いく", "いく", "遠離說話者", "〜ていく"),
-            ("一口食べてみた。", "みた", "みる", "試著做看看", "〜てみる"),
-            ("友達が教えてくれた。", "くれた", "くれる", "對方為我", "〜てくれる"),
+            ("友達がこっちに歩いてきた。", "きた", "くる", "朝向说话者", "〜てくる"),
+            ("これからも続けていく。", "いく", "いく", "远离说话者", "〜ていく"),
+            ("一口食べてみた。", "みた", "みる", "试着做看看", "〜てみる"),
+            ("友達が教えてくれた。", "くれた", "くれる", "对方为我", "〜てくれる"),
         ]
         for sent, surf, lemma, want_m, want_b in aux_cases:
             idx = sent.index(surf)
@@ -282,33 +282,33 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
 
         dead_tok = Token("死んでいる", "死ぬ", "しぬ", 4, 9, verb_type="五段")
         m_dead, b_dead, u_dead, c_dead = analyze_lookup_context(dead_tok, "彼はもう死んでいる。")
-        self.assertIn("已經死了", m_dead)
+        self.assertIn("已经死了", m_dead)
         self.assertNotIn("正在死", m_dead)
-        self.assertIn("結果狀態", b_dead)
-        self.assertIn("瞬間", u_dead)
+        self.assertIn("结果状态", b_dead)
+        self.assertIn("瞬间", u_dead)
         self.assertIn("食べている", c_dead)
 
         know_tok = Token("知っている", "知る", "しる", 2, 7, verb_type="五段")
         m_know, b_know, _, _ = analyze_lookup_context(know_tok, "もう知っているよ。")
         self.assertIn("知道", m_know)
         self.assertNotIn("正在", m_know)
-        self.assertIn("結果狀態", b_know)
+        self.assertIn("结果状态", b_know)
 
         # 持續動詞仍為進行中
-        eat_m = format_contextual_meaning("食べている", "食べる", "吃", ("ている 進行",))
+        eat_m = format_contextual_meaning("食べている", "食べる", "吃", ("ている 进行",))
         self.assertIn("正在吃", eat_m)
         # 瞬間動詞經由 format_contextual_meaning 亦絕不輸出「正在死」
-        dead_fmt = format_contextual_meaning("死んでいる", "死ぬ", "死", ("ている 進行",))
+        dead_fmt = format_contextual_meaning("死んでいる", "死ぬ", "死", ("ている 进行",))
         self.assertNotIn("正在死", dead_fmt)
-        self.assertIn("已經死", dead_fmt)
+        self.assertIn("已经死", dead_fmt)
 
         # (D) 形式名詞語境消歧
         formal_cases = [
-            ("今食べるところだ。", "ところ", "ところ", "正準備要"),
-            ("さっき食べたところだ。", "ところ", "ところ", "剛剛"),
+            ("今食べるところだ。", "ところ", "ところ", "正准备要"),
+            ("さっき食べたところだ。", "ところ", "ところ", "刚刚"),
             ("そんなわけがない。", "わけ", "わけ", "不可能"),
-            ("知っているはずだ。", "はず", "はず", "按理應該"),
-            ("靴を履いたまま入った。", "まま", "まま", "保持原樣"),
+            ("知っているはずだ。", "はず", "はず", "按理应该"),
+            ("靴を履いたまま入った。", "まま", "まま", "保持原样"),
         ]
         for sent, surf, lemma, want_m in formal_cases:
             idx = sent.index(surf)
@@ -347,7 +347,7 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
         panel.show_token(tok_k, sentence=sent_k)
         popup.popup_for_token(tok_k, "bilingual", False, sentence=sent_k, show=False)
         self.assertIn("打招呼", panel.bi_view.toPlainText())
-        self.assertIn("語境依據", panel.bi_view.toPlainText())
+        self.assertIn("语境依据", panel.bi_view.toPlainText())
         self.assertIn("声を＋かける", popup.def_label.text())
         self.assertIn("打招呼", popup.def_label.text())
         # 驗證深色浮動查詞卡內「其他」候選按鈕具自包含高對比樣式（不受主視窗淺色主題影響而隱形）
@@ -368,10 +368,10 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
         self.assertEqual(len(branches), 6)
         self.assertTrue(any("五十音" in b for b in branches))
         self.assertTrue(any("主要部" in b for b in branches))
-        self.assertTrue(any("助詞思維" in b for b in branches))
-        self.assertTrue(any("動詞語幹" in b for b in branches))
-        self.assertTrue(any("視點" in b for b in branches))
-        self.assertTrue(any("母語者自然度" in b for b in branches))
+        self.assertTrue(any("助词思维" in b for b in branches))
+        self.assertTrue(any("动词语干" in b for b in branches))
+        self.assertTrue(any("视点" in b for b in branches))
+        self.assertTrue(any("母语者自然度" in b for b in branches))
 
         self.assertEqual(set(EXAMPLES), set(CONCEPTS))
         official_keys = {t.key for t in official_topics()}
@@ -410,7 +410,7 @@ class TestSmartOverlayAndAmber(unittest.TestCase):
 
             # 單變因實驗包含 瞬間動詞體貌（結果狀態）與 視點朝己（〜てくる）
             muts_dead = build_mutations("彼は死ぬ。", "死ぬ", "死ぬ", "v5")
-            self.assertTrue(any("結果狀態" in m.label for m in muts_dead))
+            self.assertTrue(any("结果状态" in m.label for m in muts_dead))
             muts_call = build_mutations("声をかける。", "かける", "かける", "v1")
             self.assertTrue(any("てくる" in m.label for m in muts_call))
 

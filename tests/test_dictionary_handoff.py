@@ -274,7 +274,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         t_kun = next(t for t in ts_tanaka.tokens if t.surface == "君")
         self.assertEqual(t_kun.reading, "くん")
         ctx_kun, _ = explain_lookup_in_sentence(t_kun, "田中君は優しい。", "")
-        self.assertIn("後綴", ctx_kun)
+        self.assertIn("后缀", ctx_kun)
 
         ts_kunshu = self.tokenizer.tokenize("あの君主は誰？")
         t_kunshu = next(t for t in ts_kunshu.tokens if t.surface == "君主")
@@ -305,7 +305,7 @@ class TestDictionaryHandoff(unittest.TestCase):
             self.assertEqual(pm.surface, "気を遣う")
             ptok = build_phrase_token(pm)
             ctx, _ = explain_lookup_in_sentence(ptok, s1, "")
-            self.assertIn("顧慮先輩", ctx)
+            self.assertIn("顾虑先輩", ctx)
             self.assertEqual(highlight_target_in_sentence(s1, ptok.start, ptok.end), "先輩に【気を遣う】。")
             # wty-ja-ja 缺假名讀音條目應已對齊並合併入日日分頁
             self.assertTrue(pm.lookup.senses_by_language()["ja"])
@@ -328,7 +328,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertIsNotNone(pm2a)
         assert pm2a is not None
         self.assertEqual(pm2a.surface, "話の腰を折る")
-        self.assertIn("打斷話頭", explain_lookup_in_sentence(build_phrase_token(pm2a), s2a, "")[0])
+        self.assertIn("打断话头", explain_lookup_in_sentence(build_phrase_token(pm2a), s2a, "")[0])
 
         s2b = "深々と腰を折る。"
         ts2b = self.tokenizer.tokenize(s2b)
@@ -336,7 +336,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertIsNotNone(pm2b)
         assert pm2b is not None
         self.assertEqual(pm2b.surface, "腰を折る")
-        self.assertIn("彎腰", explain_lookup_in_sentence(build_phrase_token(pm2b), s2b, "")[0])
+        self.assertIn("弯腰", explain_lookup_in_sentence(build_phrase_token(pm2b), s2b, "")[0])
 
         # 3) とりま / ガチ / ワンチャン vs 犬のワンちゃん
         s3 = "とりま駅に行こう。"
@@ -345,7 +345,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertIsNotNone(pm3)
         assert pm3 is not None
         self.assertEqual(pm3.surface, "とりま")
-        self.assertIn("總之就先", explain_lookup_in_sentence(build_phrase_token(pm3), s3, "")[0])
+        self.assertIn("总之就先", explain_lookup_in_sentence(build_phrase_token(pm3), s3, "")[0])
 
         s4 = "ガチでワンチャンある。"
         ts4 = self.tokenizer.tokenize(s4)
@@ -356,7 +356,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertIsNotNone(pm4)
         assert pm4 is not None
         self.assertEqual(pm4.surface, "ワンチャン")
-        self.assertIn("有機會", explain_lookup_in_sentence(build_phrase_token(pm4), s4, "")[0])
+        self.assertIn("有机会", explain_lookup_in_sentence(build_phrase_token(pm4), s4, "")[0])
 
         s5 = "犬のワンちゃんが走った。"
         ts5 = self.tokenizer.tokenize(s5)
@@ -378,7 +378,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         assert pm is not None
         self.assertEqual(pm.surface, "さすがに")
         ctx, _ = explain_lookup_in_sentence(build_phrase_token(pm), s, "")
-        self.assertEqual(ctx, "實在")
+        self.assertEqual(ctx, "实在")
         self.assertTrue(pm.lookup.senses_by_language()["ja"])
         self.assertTrue(pm.lookup.senses_by_language()["en"])
 
@@ -387,7 +387,7 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertIsNotNone(m_ja)
         assert m_ja is not None
         txt_ja, lang_ja, fb_ja = m_ja.best_sense_with_fallback("bilingual", strict=False)
-        self.assertEqual((lang_ja, fb_ja), ("ja", "日日備援"))
+        self.assertEqual((lang_ja, fb_ja), ("ja", "日日备援"))
         self.assertIn("日本語辞典", txt_ja)
 
         popup = OverlayLookupPopup()
@@ -396,14 +396,14 @@ class TestDictionaryHandoff(unittest.TestCase):
 
         tok_ja = Token("純日詞", "純日詞", "じゅんにちし", 0, 3, has_dict_entry=True, lookup=m_ja)
         popup.popup_for_token(tok_ja, "bilingual", False)
-        self.assertIn("日日備援", popup.def_label.text())
+        self.assertIn("日日备援", popup.def_label.text())
 
         # 純日英條目（無中文）在雙語模式下須清楚標記「日英備援」
         m_en = self.engine.lookup_exact_or_deinflect("純英詞")
         self.assertIsNotNone(m_en)
         tok_en = Token("純英詞", "純英詞", "じゅんえいし", 0, 3, has_dict_entry=True, lookup=m_en)
         popup.popup_for_token(tok_en, "bilingual", False)
-        self.assertIn("日英備援", popup.def_label.text())
+        self.assertIn("日英备援", popup.def_label.text())
         self.assertIn("english-only fallback", popup.def_label.text())
 
     def test_jitendex_structured_boundaries_and_legacy_compat(self) -> None:
@@ -568,14 +568,14 @@ class TestDictionaryHandoff(unittest.TestCase):
             dialog.original.click()
             view = dialog.findChild(View)
             view.loadFinished.emit(False)
-            self.assertTrue(any("未能載入" in s.text() and s.isVisible()
+            self.assertTrue(any("未能加载" in s.text() and s.isVisible()
                                 for s in dialog.findChildren(QLabel)))
             for source, host in (("sigure", "www.sigure.tw"), ("japandict", "www.japandict.com"),
                                  ("jisho", "jisho.org"), ("kotobank_ja", "kotobank.jp")):
                 switch.setCurrentIndex(switch.findData(source))
                 self.assertEqual(requests[-1].host(), host)
                 self.assertTrue(requests[-1].path().endswith("壊れる"))
-            next(b for b in dialog.findChildren(QPushButton) if b.text() == "重試").click()
+            next(b for b in dialog.findChildren(QPushButton) if b.text() == "重试").click()
             self.assertEqual(requests[-1], requests[-2])
             self.assertEqual(len(requests), 7)
             view.loadFinished.emit(True)
@@ -617,7 +617,7 @@ class TestDictionaryHandoff(unittest.TestCase):
             overlay._on_token_hovered(tok_tsukau, QPoint(240, 260))
             self.app.processEvents()
             self.assertEqual(overlay.popup.title_label.text(), "気を遣う")
-            self.assertIn("顧慮先輩", overlay.popup.def_label.text())
+            self.assertIn("顾虑先輩", overlay.popup.def_label.text())
             open_url.assert_not_called()
 
             # 切換至獨立詞模式，驗證可順利回到單詞「遣う」再切回語塊
@@ -632,7 +632,7 @@ class TestDictionaryHandoff(unittest.TestCase):
             pm = find_phrase_for_token("先輩に気を遣う。", overlay._current_record.tokenized.tokens, tok_tsukau, self.engine)
             assert pm is not None
             panel.show_token(tok_tsukau, sentence="先輩に気を遣う。", phrase_token=build_phrase_token(pm))
-            self.assertIn("顧慮先輩", panel.bi_view.toPlainText())
+            self.assertIn("顾虑先輩", panel.bi_view.toPlainText())
             self.assertIn("配慮", panel.mono_view.toPlainText())
             self.assertIn("to worry", panel.en_view.toPlainText())
             open_url.assert_not_called()

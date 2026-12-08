@@ -143,7 +143,7 @@ class TestAnkiAndOfflineGrammar(unittest.TestCase):
             eng.close()
 
         self.assertIn("一方だ", grammar_html)
-        self.assertIn("助詞", grammar_html)
+        self.assertIn("助词", grammar_html)
 
         note_id = anki.add_card(
             deck_name="Galgame日語",

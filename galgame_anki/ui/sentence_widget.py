@@ -1,4 +1,4 @@
-"""可互動點擊分詞台詞渲染元件（支援二次元雙主題與自然視覺小說行文節奏）。"""
+"""可互动点击分词台词渲染元件（支援二次元双主题与自然视觉小说行文节奏）。"""
 
 from __future__ import annotations
 
@@ -22,38 +22,38 @@ from galgame_anki.core.tokenizer import (
 )
 from galgame_anki.ui.theme import get_palette
 
-# 護眼柔和字幕配色預設（取代刺眼純白 #FFFFFF）
+# 护眼柔和字幕配色默认（取代刺眼纯白 #FFFFFF）
 SUBTITLE_COLOR_PRESETS: tuple[tuple[str, str], ...] = (
-    ("柔暖象牙白（推薦）", "#EAE5DA"),
-    ("護眼米白", "#EDE7D5"),
-    ("柔霧灰白", "#E2E4EA"),
-    ("淺霧青白", "#DCE6EC"),
+    ("柔暖象牙白（推荐）", "#EAE5DA"),
+    ("护眼米白", "#EDE7D5"),
+    ("柔雾灰白", "#E2E4EA"),
+    ("浅雾青白", "#DCE6EC"),
 )
 
-# 精選常見日文字體優先排序與中文標註
+# 精选常见日文字体优先排序与中文标注
 _PREFERRED_JP_FONTS: tuple[tuple[str, str], ...] = (
-    ("Noto Sans CJK JP", "現代黑體"),
-    ("BIZ UDPGothic", "森澤護眼黑體"),
-    ("BIZ UDGothic", "森澤黑體"),
-    ("M+ 1p", "圓潤現代黑體"),
-    ("M+ 2p", "圓潤黑體"),
-    ("M+ 1c", "圓角黑體"),
-    ("Source Han Sans JP", "思源黑體"),
-    ("Noto Serif CJK JP", "日系明朝體"),
-    ("BIZ UDPMincho", "森澤護眼明朝"),
-    ("Source Han Serif JP", "思源宋體"),
-    ("IPAexGothic", "IPA 標準黑體"),
-    ("IPAexMincho", "IPA 標準明朝"),
-    ("IPAGothic", "IPA 黑體"),
+    ("Noto Sans CJK JP", "现代黑体"),
+    ("BIZ UDPGothic", "森泽护眼黑体"),
+    ("BIZ UDGothic", "森泽黑体"),
+    ("M+ 1p", "圆润现代黑体"),
+    ("M+ 2p", "圆润黑体"),
+    ("M+ 1c", "圆角黑体"),
+    ("Source Han Sans JP", "思源黑体"),
+    ("Noto Serif CJK JP", "日系明朝体"),
+    ("BIZ UDPMincho", "森泽护眼明朝"),
+    ("Source Han Serif JP", "思源宋体"),
+    ("IPAexGothic", "IPA 标准黑体"),
+    ("IPAexMincho", "IPA 标准明朝"),
+    ("IPAGothic", "IPA 黑体"),
     ("IPAMincho", "IPA 明朝"),
-    ("Noto Sans Mono CJK JP", "等寬黑體"),
-    ("Droid Sans Japanese", "經典日文字體"),
-    ("VL PGothic", "VL 比例黑體"),
+    ("Noto Sans Mono CJK JP", "等宽黑体"),
+    ("Droid Sans Japanese", "经典日文字体"),
+    ("VL PGothic", "VL 比例黑体"),
 )
 
 
 def discover_japanese_fonts() -> list[tuple[str, str]]:
-    """偵測系統目前已安裝的日文字體，回傳 [(font_family, display_label), ...]。"""
+    """检测系统目前已安装的日文字体，返回 [(font_family, display_label), ...]。"""
     try:
         ja_families = set(QFontDatabase.families(QFontDatabase.WritingSystem.Japanese))
         all_families = set(QFontDatabase.families())
@@ -73,7 +73,7 @@ def discover_japanese_fonts() -> list[tuple[str, str]]:
         if fam in seen:
             continue
         low = fam.lower()
-        # 略過純繁簡或韓文變體以保持清單俐落
+        # 略过纯繁简或韩文变体以保持清单俐落
         if any(tag in low for tag in ("cjk tc", "cjk sc", "cjk hk", "cjk kr")):
             continue
         results.append((fam, fam))
@@ -82,7 +82,7 @@ def discover_japanese_fonts() -> list[tuple[str, str]]:
             break
 
     if not results:
-        results.append(("Noto Sans CJK JP", "Noto Sans CJK JP（現代黑體）"))
+        results.append(("Noto Sans CJK JP", "Noto Sans CJK JP（现代黑体）"))
     return results
 
 
@@ -115,7 +115,7 @@ def _paint_native_outlined_text(
     draw_shadow_and_stroke: bool = True,
     draw_fill: bool = True,
 ) -> None:
-    """使用 FreeType 原生 drawText 環形描邊＋柔影繪製字幕，徹底避免可變字體 OddEvenFill 筆畫交錯破洞。"""
+    """使用 FreeType 原生 drawText 环形描边＋柔影绘制字幕，彻底避免可变字体 OddEvenFill 笔画交错破洞。"""
     if not text:
         return
     painter.setFont(font)
@@ -123,7 +123,7 @@ def _paint_native_outlined_text(
 
     if draw_shadow_and_stroke:
         if shadow_enabled:
-            # 柔和向下投影（兩層半透明柔暈，使用預計算查表零三角函數開銷）
+            # 柔和向下投影（两层半透明柔晕，使用预计算查表零三角函数开销）
             for dy, spread, alpha, steps in (
                 (2.2, r + 1.1, 52, 8),
                 (1.4, r + 0.35, 118, 8),
@@ -155,7 +155,7 @@ def _paint_native_outlined_text(
 
 
 class _OutlinedTokenButton(QPushButton):
-    """電影級字幕詞元按鈕：搭配父層兩階段繪製實現零縫隙自然日文排字、銳利黑描邊與柔和陰影。"""
+    """电影级字幕词元按钮：搭配父层两阶段绘制实现零缝隙自然日文排字、锐利黑描边与柔和阴影。"""
 
     def __init__(self, raw_text: str, parent: QWidget | None = None) -> None:
         super().__init__(raw_text.replace("&", "&&"), parent)
@@ -222,7 +222,7 @@ class _OutlinedTokenButton(QPushButton):
     def _paddings(self) -> tuple[int, int, int, int]:
         sw = math.ceil(self._stroke_width) if self._stroke_enabled else 0
         extra_shadow = 2 if self._shadow_enabled else 0
-        # 父層統一兩階段繪製時，橫向零多餘空白讓日文字幕自然緊密（外の世界を知りたい）；獨立繪製則保留描邊留白
+        # 父层统一两阶段绘制时，横向零多余空白让日文字幕自然紧密（外の世界を知りたい）；独立绘制则保留描边留白
         pad_x = 0 if self._parent_painted else (sw + (0 if self._is_punctuation else 1))
         pad_top = sw + 1
         pad_bottom = sw + extra_shadow + 3
@@ -315,7 +315,7 @@ class _OutlinedTokenButton(QPushButton):
         )
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        # 當由 InteractiveSentenceWidget 父層統一兩階段繪製時，不在子按鈕重複繪製
+        # 当由 InteractiveSentenceWidget 父层统一两阶段绘制时，不在子按钮重复绘制
         if self._parent_painted:
             return
         painter = QPainter(self)
@@ -329,7 +329,7 @@ class _OutlinedTokenButton(QPushButton):
 
 
 class FlowLayout(QLayout):
-    """Qt 標準自動換行流式佈局，讓日文台詞自然橫排換行且每個詞都能獨立點擊，並支援逐行左對齊／居中對齊。"""
+    """Qt 标准自动换行流式布局，让日文台词自然横排换行且每个词都能独立点击，并支援逐行左对齐／居中对齐。"""
 
     def __init__(self, parent: QWidget | None = None, margin: int = 2, h_spacing: int = 1, v_spacing: int = 4) -> None:
         super().__init__(parent)
@@ -374,7 +374,7 @@ class FlowLayout(QLayout):
         return self._do_layout(QRect(0, 0, width, 0), test_only=True)
 
     def single_line_width(self) -> int:
-        """計算全部詞元排在同一行所需的自然寬度（含左右內距與詞間距）。"""
+        """计算全部词元排在同一行所需的自然宽度（含左右内距与词间距）。"""
         m = self.contentsMargins()
         total = 0
         for idx, item in enumerate(self._items):
@@ -438,7 +438,7 @@ class FlowLayout(QLayout):
 
 
 class InteractiveSentenceWidget(QWidget):
-    """將 TokenizedSentence 渲染為自然緊湊、支援【滑鼠懸停即查（Yomitan 風格）＋點擊選詞】的日語台詞區。"""
+    """将 TokenizedSentence 渲染为自然紧凑、支援【鼠标悬停即查（Yomitan 风格）＋点击选词】的日语台词区。"""
 
     token_clicked = Signal(object, QPoint)   # (Token, global_top_left_point)
     token_hovered = Signal(object, QPoint)   # (Token, global_top_left_point)
@@ -452,7 +452,7 @@ class InteractiveSentenceWidget(QWidget):
         self._cinema_shadow = False
         self._font_family = "Noto Sans CJK JP"
         self._font_weight = 500
-        self._text_color = ""        # 空字串＝跟隨主題；設值時套用護眼柔白或自訂色
+        self._text_color = ""        # 空字串＝跟随主题；设值时套用护眼柔白或自订色
         self._stroke_enabled = False
         self._stroke_width = 2.2
         self._shadow_enabled = False
@@ -501,13 +501,13 @@ class InteractiveSentenceWidget(QWidget):
             self._hover_timer.stop()
 
     def natural_single_line_width(self) -> int:
-        """回傳目前句子的單行自然寬度（已先套用樣式表字體大小）。"""
+        """返回目前句子的单行自然宽度（已先套用样式表字体大小）。"""
         for btn, _tok in self._buttons:
             btn.ensurePolished()
         return self._flow.single_line_width()
 
     def content_height_for_width(self, width: int) -> int:
-        """回傳在指定寬度下自動換行所需的實際內容高度。"""
+        """返回在指定宽度下自动换行所需的实际内容高度。"""
         for btn, _tok in self._buttons:
             btn.ensurePolished()
         return self._flow.heightForWidth(max(40, int(width)))
@@ -575,7 +575,7 @@ class InteractiveSentenceWidget(QWidget):
         self.clear_tokens()
         self._sentence = tokenized
         use_outlined = self._use_outlined_renderer()
-        # 電影字幕模式使用零詞距＋外圍描邊留白，使相鄰詞元呈現自然連貫的日文字幕排版
+        # 电影字幕模式使用零词距＋外围描边留白，使相邻词元呈现自然连贯的日文字幕排版
         if use_outlined:
             sw_margin = math.ceil(self._stroke_width) + 3 if self._stroke_enabled else 4
             self._flow._h_spacing = 0
@@ -613,7 +613,7 @@ class InteractiveSentenceWidget(QWidget):
                 btn.installEventFilter(self)
                 self._btn_to_token[btn] = tok
             self._flow.addWidget(btn)
-            btn.show()  # 讓捲動區立即取得新詞元的尺寸。
+            btn.show()  # 让卷动区立即取得新词元的尺寸。
             self._buttons.append((btn, tok))
 
         self.updateGeometry()
@@ -662,12 +662,12 @@ class InteractiveSentenceWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-        # Pass 0: 懸停／選取／1T 底色與柔和底線
+        # Pass 0: 悬停／选取／1T 底色与柔和底线
         for b in outlined:
             b.paint_decorations(painter, QPointF(float(b.x()), float(b.y())))
-        # Pass 1: 直接 Blit 快取的高解析度柔和陰影與黑描邊圖層（懸停與重繪零重複運算！）
+        # Pass 1: 直接 Blit 快取的高解析度柔和阴影与黑描边图层（悬停与重绘零重复运算！）
         painter.drawPixmap(0, 0, self._outline_cache_pixmap)
-        # Pass 2: 全部詞元的原生 FreeType 銳利主色前景文字（精準反應懸停／選取變色）
+        # Pass 2: 全部词元的原生 FreeType 锐利主色前景文字（精准反应悬停／选取变色）
         for b in outlined:
             b.paint_fill_pass(painter, QPointF(float(b.x()), float(b.y())))
         painter.end()
@@ -745,7 +745,7 @@ class InteractiveSentenceWidget(QWidget):
             fill = QColor(base_col)
             fill.setAlpha(232 if is_dark_subtitle else 185)
         elif not tok.is_known and tok.has_dict_entry:
-            # 細緻低調的生詞提示線，看片不搶戲
+            # 细致低调的生词提示线，看片不抢戏
             underline = QColor(244, 114, 182, 125) if is_dark_subtitle else QColor(p.border_accent)
             underline_dotted = True
             underline_width = 1.2

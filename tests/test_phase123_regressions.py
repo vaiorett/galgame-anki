@@ -56,10 +56,10 @@ class TestPhase123Regressions(unittest.TestCase):
     def test_spoken_polarity_and_deinflection_accuracy(self) -> None:
         # 1) 食べちゃだめ → 禁止；行かなきゃ → 必須；食べてない / 食べてなかった → 否定 / 過去否定
         for surf, lemma, base, reasons, expected_substr in (
-            ("食べちゃだめ", "食べる", "吃", ("口語禁止",), "不可"),
-            ("行かなきゃ", "行く", "去", ("口語必須",), "必須"),
-            ("食べてない", "食べる", "吃", ("進行形", "否定形"), "沒"),
-            ("食べてなかった", "食べる", "吃", ("進行形", "過去否定"), "沒"),
+            ("食べちゃだめ", "食べる", "吃", ("口语禁止",), "不可"),
+            ("行かなきゃ", "行く", "去", ("口语必须",), "必须"),
+            ("食べてない", "食べる", "吃", ("进行形", "否定形"), "没"),
+            ("食べてなかった", "食べる", "吃", ("进行形", "过去否定"), "没"),
         ):
             with self.subTest(surf=surf):
                 out = format_contextual_meaning(surf, lemma, base, reasons)

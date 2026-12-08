@@ -1,4 +1,4 @@
-"""即時文本接收引擎：WebSocket Server (對接 LunaHook / Textractor / Agent) + Wayland/Qt 剪貼簿監聽。"""
+"""即时文本接收引擎：WebSocket Server (对接 LunaHook / Textractor / Agent) + Wayland/Qt 剪贴板监听。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from galgame_anki.core.tokenizer import clean_hooked_text, is_japanese_text
 
 
 def parse_ws_payload(raw_message: str) -> tuple[str, str, str]:
-    """解析純文字或常見 Hooker JSON 格式，回傳 (sentence, source, media_title)。"""
+    """解析纯文字或常见 Hooker JSON 格式，返回 (sentence, source, media_title)。"""
     text = raw_message.strip()
     if not text:
         return "", "ws", ""
@@ -39,7 +39,7 @@ def parse_ws_payload(raw_message: str) -> tuple[str, str, str]:
 
 
 def is_allowed_ws_origin(origin: str) -> bool:
-    """僅允許空白 Origin（原生本機程式）或本機迴路（localhost / 127.0.0.1 / ::1），阻擋外部網頁 CSWSH。"""
+    """仅允许空白 Origin（原生本机程式）或本机回路（localhost / 127.0.0.1 / ::1），阻挡外部网页 CSWSH。"""
     cleaned = (origin or "").strip()
     if not cleaned:
         return True
@@ -50,13 +50,13 @@ def is_allowed_ws_origin(origin: str) -> bool:
 
 
 def extract_sentence_from_payload(raw_message: str) -> str:
-    """解析純文字或常見 Hooker JSON 格式（Agent / LunaTranslator / GSM）。"""
+    """解析纯文字或常见 Hooker JSON 格式（Agent / LunaTranslator / GSM）。"""
     sentence, _, _ = parse_ws_payload(raw_message)
     return sentence
 
 
 class TextIngestionManager(QObject):
-    """統一管理多來源 Galgame 與剪貼簿文本串流，輸出已清理與去重的乾淨日文台詞。"""
+    """统一管理多来源 Galgame 与剪贴板文本串流，输出已清理与去重的干净日文台词。"""
 
     sentence_received = Signal(str, str)            # (cleaned_sentence, source_name)
     sentence_meta_received = Signal(str, str, str)  # (cleaned_sentence, source_name, media_title)
@@ -80,7 +80,7 @@ class TextIngestionManager(QObject):
         self._self_copied_ts: float = 0.0
 
     def mark_self_copied(self, text: str) -> None:
-        """記錄由 GalAnki 自身複製到剪貼簿的內容（如 AI 提問詞），避免回灌成假台詞。"""
+        """记录由 GalAnki 自身复制到剪贴板的内容（如 AI 提问词），避免回灌成假台词。"""
         self._self_copied_text = (text or "").strip()
         self._self_copied_ts = time.monotonic()
 
@@ -93,12 +93,12 @@ class TextIngestionManager(QObject):
         )
         addr = QHostAddress(host)
         if not server.listen(addr, port):
-            self.status_changed.emit(f"WebSocket 監聽失敗 ({host}:{port})：{server.errorString()}")
+            self.status_changed.emit(f"WebSocket 监听失败 ({host}:{port})：{server.errorString()}")
             return False
 
         server.newConnection.connect(self._on_ws_new_connection)
         self._ws_server = server
-        self.status_changed.emit(f"WebSocket 已就緒：ws://{host}:{port}")
+        self.status_changed.emit(f"WebSocket 已就绪：ws://{host}:{port}")
         return True
 
     def stop_websocket(self) -> None:
@@ -132,7 +132,7 @@ class TextIngestionManager(QObject):
         client = self._ws_server.nextPendingConnection()
         if client is None:
             return
-        # 拒絕附帶外部網頁 Origin 的跨站 WebSocket 連線（防瀏覽器惡意頁面注入台詞）與過多連線
+        # 拒绝附带外部网页 Origin 的跨站 WebSocket 连线（防浏览器恶意页面注入台词）与过多连线
         if not is_allowed_ws_origin(client.origin() or ""):
             client.close()
             client.deleteLater()
@@ -145,7 +145,7 @@ class TextIngestionManager(QObject):
         client.textMessageReceived.connect(lambda msg, c=client: self._on_ws_message(msg, c))
         client.disconnected.connect(lambda c=client: self._on_ws_disconnected(c))
         self.ws_clients_changed.emit(len(self._ws_clients))
-        self.status_changed.emit(f"Hook 客戶端已連線（目前 {len(self._ws_clients)} 個連線）")
+        self.status_changed.emit(f"Hook 客户端已连线（目前 {len(self._ws_clients)} 个连线）")
 
     def _on_ws_disconnected(self, client: QWebSocket) -> None:
         if client in self._ws_clients:
@@ -171,11 +171,11 @@ class TextIngestionManager(QObject):
             except json.JSONDecodeError:
                 pass
         extracted, _claimed_source, title = parse_ws_payload(message)
-        # 外部 WebSocket 一律標為 "ws"，防止遠端封包偽造 source="hook" 干擾語音包游標
+        # 外部 WebSocket 一律标为 "ws"，防止远端封包伪造 source="hook" 干扰语音包光标
         self._handle_raw_text(extracted, source="ws", media_title=title)
 
     def start_clipboard_watch(self) -> str:
-        """啟動剪貼簿文字監聽：KDE Wayland 優先採用 wl-paste --watch（支援背景無焦點攔截）。"""
+        """启动剪贴板文字监听：KDE Wayland 优先采用 wl-paste --watch（支援背景无焦点拦截）。"""
         self.stop_clipboard_watch()
 
         is_wayland = os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland"
@@ -183,7 +183,7 @@ class TextIngestionManager(QObject):
 
         if is_wayland and wl_paste:
             proc = QProcess(self)
-            # 每次剪貼簿變更時輸出內容並附帶明確分隔符，使用 --type text 相容 XWayland/Wine/Okular
+            # 每次剪贴板变更时输出内容并附带明确分隔符，使用 --type text 相容 XWayland/Wine/Okular
             proc.setProgram(wl_paste)
             proc.setArguments(
                 [
@@ -201,21 +201,21 @@ class TextIngestionManager(QObject):
             proc.start()
             if proc.waitForStarted(1500):
                 self._wl_process = proc
-                self.status_changed.emit("剪貼簿監聽中（KDE Wayland 背景模式）")
+                self.status_changed.emit("剪贴板监听中（KDE Wayland 背景模式）")
                 return "wayland-wl-paste"
             proc.deleteLater()
 
         return self._connect_qt_clipboard()
 
     def _connect_qt_clipboard(self) -> str:
-        """備援：Qt 內建剪貼簿訊號（X11 / Windows / wl-paste 不可用或意外中止時）。"""
+        """备援：Qt 内建剪贴板讯号（X11 / Windows / wl-paste 不可用或意外中止时）。"""
         if self._clipboard_connected:
             return "qt-clipboard"
         clipboard = QGuiApplication.clipboard()
         if clipboard is not None:
             clipboard.dataChanged.connect(self._on_qt_clipboard_changed)
             self._clipboard_connected = True
-            self.status_changed.emit("剪貼簿監聽中（Qt 標準模式）")
+            self.status_changed.emit("剪贴板监听中（Qt 标准模式）")
             return "qt-clipboard"
         return "unavailable"
 
@@ -269,7 +269,7 @@ class TextIngestionManager(QObject):
         self._handle_raw_text(text, source="clipboard")
 
     def submit_manual_text(self, text: str, source: str = "manual", media_title: str = "") -> None:
-        """供手動輸入測試或匯入攻略範例句使用。"""
+        """供手动输入测试或导入攻略示例句使用。"""
         self._handle_raw_text(text, source=source, media_title=media_title, force=True)
 
     def _handle_raw_text(

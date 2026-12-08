@@ -1,4 +1,4 @@
-"""離線日語語法拆解、助詞角色解說、詞性白話翻譯與 Web AI 提問詞產生器（零付費 API 依賴）。"""
+"""离线日语语法拆解、助词角色解说、词性白话翻译与 Web AI 提问词产生器（零付费 API 依赖）。"""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ class ParticleInfo:
 
 @dataclass(frozen=True)
 class ClauseChunk:
-    """依助詞與句型接續切出的日語文節，標明在整句中的邏輯角色。"""
+    """依助词与句型接续切出的日语文节，标明在整句中的逻辑角色。"""
 
     text: str
     role_key: str
@@ -51,7 +51,7 @@ class ClauseChunk:
 
 @dataclass(frozen=True)
 class SyntaxRelation:
-    """明確呈現「誰修飾誰／前件如何導向結論」的句法箭頭。"""
+    """明确呈现「谁修饰谁／前件如何导向结论」的句法箭头。"""
 
     source: str
     relation: str
@@ -61,33 +61,33 @@ class SyntaxRelation:
 
 @dataclass(frozen=True)
 class SentenceSkeletonSplit:
-    """Amber.L 語言學拆解：把日語長短句切為「修飾部（前方細節）──▶ ★ 主要部（句尾核心結論）」。"""
+    """Amber.L 语言学拆解：把日语长短句切为「修饰部（前方细节）──▶ ★ 主要部（句尾核心结论）」。"""
 
-    modifiers: tuple[tuple[str, str], ...]   # ((角色標籤, 文節原文), ...)
-    head_label: str                          # ★ 主要部（句尾核心結論）
-    head_text: str                           # 句尾核心述語文節
-    reading_tip: str                         # 由句尾鎖定主要部再往前剝修飾的讀句提示
+    modifiers: tuple[tuple[str, str], ...]   # ((角色标签, 文节原文), ...)
+    head_label: str                          # ★ 主要部（句尾核心结论）
+    head_text: str                           # 句尾核心述语文节
+    reading_tip: str                         # 由句尾锁定主要部再往前剥修饰的读句提示
 
 
 def split_modifier_and_head(
     analysis: "SentenceGrammarAnalysis | None",
     sentence: str = "",
 ) -> SentenceSkeletonSplit | None:
-    """依文節與句尾核心述語切分「修飾部（前方細節）」與「主要部（句尾結論）」。"""
+    """依文节与句尾核心述语切分「修饰部（前方细节）」与「主要部（句尾结论）」。"""
     sent = (analysis.sentence if analysis is not None else sentence).strip()
     if not sent:
         return None
 
     chunks = list(analysis.chunks) if (analysis is not None and analysis.chunks) else []
     if len(chunks) >= 2:
-        # 最後一個實質述語／主要文節作為句尾「主要部」，前方皆為修飾或條件鋪陳「修飾部」
+        # 最后一个实质述语／主要文节作为句尾「主要部」，前方皆为修饰或条件铺陈「修饰部」
         head_idx = len(chunks) - 1
         for i in range(len(chunks) - 1, -1, -1):
             if chunks[i].role_key in ("predicate", "conclusion"):
                 head_idx = i
                 break
-        # 若句尾區塊只是純助動詞／語氣收尾（如 んだ／のだ／よ／ね／だろう／はずだ／わけだ），
-        # 自動向前併入緊鄰的述語區塊，確保「主要部」呈現完整的核心動詞結論（如 かけてみたんだ）！
+        # 若句尾区块只是纯助动词／语气收尾（如 んだ／のだ／よ／ね／だろう／はずだ／わけだ），
+        # 自动向前并入紧邻的述语区块，确保「主要部」呈现完整的核心动词结论（如 かけてみたんだ）！
         _MODAL_TAIL_RE = re.compile(
             r"^(?:んだ|のだ|んだよ|んです|のです|よ|ね|か|かな|ぞ|ぜ|わ|さ|だろう|でしょう|はずだ|わけだ|みたいだ|そうだ|らしい|かも|かもしれない|ている|てる|てた|てみる|てみた|てきた|ていった|てくれた|てしまった|ちゃった|じゃった)[。！？!?…」』]*$"
         )
@@ -97,27 +97,27 @@ def split_modifier_and_head(
             if _MODAL_TAIL_RE.match(cur_head) or (
                 len(cur_head.strip("。！？!?")) <= 2
                 and re.fullmatch(r"[ぁ-んー。！？!?]+", cur_head)
-                and "述語" in prev_chunk.role_label
+                and "述语" in prev_chunk.role_label
             ):
                 head_idx -= 1
             else:
                 break
         head_text = "".join(c.text for c in chunks[head_idx:]).strip()
         raw_mods = chunks[:head_idx]
-        # 若修飾文節過多（>3），將相鄰細項合併成最多 3 個清晰區塊避免視覺擁擠
+        # 若修饰文节过多（>3），将相邻细项合并成最多 3 个清晰区块避免视觉拥挤
         mods: list[tuple[str, str]] = []
         if len(raw_mods) <= 3:
             for idx, c in enumerate(raw_mods, start=1):
-                mods.append((f"修飾部 {idx} · {c.role_label}", c.text))
+                mods.append((f"修饰部 {idx} · {c.role_label}", c.text))
         else:
             head_group = "".join(c.text for c in raw_mods[:-2])
-            mods.append((f"修飾部 1 · 背景／條件", head_group))
-            mods.append((f"修飾部 2 · {raw_mods[-2].role_label}", raw_mods[-2].text))
-            mods.append((f"修飾部 3 · {raw_mods[-1].role_label}", raw_mods[-1].text))
-        tip = f"先直接跳到句尾讀主要部「{head_text}」掌握核心結論，再回頭看前方修飾部交代對象、時間或前提。"
+            mods.append((f"修饰部 1 · 背景／条件", head_group))
+            mods.append((f"修饰部 2 · {raw_mods[-2].role_label}", raw_mods[-2].text))
+            mods.append((f"修饰部 3 · {raw_mods[-1].role_label}", raw_mods[-1].text))
+        tip = f"先直接跳到句尾读主要部「{head_text}」掌握核心结论，再回头看前方修饰部交代对象、时间或前提。"
         return SentenceSkeletonSplit(
             modifiers=tuple(mods),
-            head_label="★ 主要部（句尾核心結論）",
+            head_label="★ 主要部（句尾核心结论）",
             head_text=head_text,
             reading_tip=tip,
         )
@@ -129,17 +129,17 @@ def split_modifier_and_head(
         right = sent[idx:].strip()
         if left and right:
             return SentenceSkeletonSplit(
-                modifiers=(("修飾部 · 主題／對象／條件", left),),
-                head_label="★ 主要部（句尾核心結論）",
+                modifiers=(("修饰部 · 主题／对象／条件", left),),
+                head_label="★ 主要部（句尾核心结论）",
                 head_text=right,
-                reading_tip=f"先鎖定句尾主要部「{right}」，再往前補回「{left}」的細節修飾。",
+                reading_tip=f"先锁定句尾主要部「{right}」，再往前补回「{left}」的细节修饰。",
             )
 
     return SentenceSkeletonSplit(
         modifiers=(),
         head_label="★ 主要部（核心短句）",
         head_text=sent,
-        reading_tip="此句本身即為核心主要部，直接觀察句尾動詞詞尾與說話語氣即可。",
+        reading_tip="此句本身即为核心主要部，直接观察句尾动词词尾与说话语气即可。",
     )
 
 
@@ -158,11 +158,11 @@ class SentenceGrammarAnalysis:
     verb_lessons: list[VerbLesson] = field(default_factory=list)
 
     def to_compact_html(self, accent_color: str = "#ec4899", muted_color: str = "#8e7a9c", focus_word: str = "") -> str:
-        """輸出清晰的結構化邏輯 HTML：主幹 → 分塊結構 → 修飾箭頭 → 命中句型 → 活用拆解。"""
+        """输出清晰的结构化逻辑 HTML：主干 → 分块结构 → 修饰箭头 → 命中句型 → 活用拆解。"""
         blocks: list[str] = []
 
         if self.skeleton_predicate:
-            topic_txt = html.escape(self.skeleton_topic or "（省略主語）")
+            topic_txt = html.escape(self.skeleton_topic or "（省略主语）")
             pred_txt = html.escape(self.skeleton_predicate)
             hint_html = (
                 f'<div style="font-size:12px; color:{muted_color}; margin-top:4px; line-height:1.5;">'
@@ -173,7 +173,7 @@ class SentenceGrammarAnalysis:
             blocks.append(
                 f'<div style="margin-bottom:9px; padding:8px 11px; border-left:3px solid {accent_color}; '
                 f'background:rgba(127,127,127,0.08); border-radius:6px;">'
-                f'<div style="font-size:11px; font-weight:500; color:{accent_color}; margin-bottom:3px;">句子主幹</div>'
+                f'<div style="font-size:11px; font-weight:500; color:{accent_color}; margin-bottom:3px;">句子主干</div>'
                 f'<div style="font-size:14px; font-weight:500;">{topic_txt} '
                 f'<span style="color:{accent_color};">──▶</span> {pred_txt}</div>'
                 f"{hint_html}</div>"
@@ -184,7 +184,7 @@ class SentenceGrammarAnalysis:
                 blocks.append(lesson.html())
 
         if self.chunks:
-            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">分段讀這句話</div>')
+            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">分段读这句话</div>')
             chunk_rows: list[str] = []
             for ch in self.chunks:
                 gl = f" — {html.escape(ch.gloss)}" if ch.gloss else ""
@@ -196,7 +196,7 @@ class SentenceGrammarAnalysis:
             blocks.append(f'<div style="margin-bottom:9px;">{"".join(chunk_rows)}</div>')
 
         if self.logic_relations:
-            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">修飾與邏輯鏈</div>')
+            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin-bottom:4px;">修饰与逻辑链</div>')
             for rel in self.logic_relations:
                 note = f' <span style="font-size:11.5px; color:{muted_color};">（{html.escape(rel.explanation)}）</span>' if rel.explanation else ""
                 blocks.append(
@@ -207,14 +207,14 @@ class SentenceGrammarAnalysis:
                 )
 
         if self.grammar_hits:
-            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin:9px 0 6px 0;">這句用到的說法</div>')
+            blocks.append(f'<div style="font-weight:500; color:{accent_color}; margin:9px 0 6px 0;">这句用到的说法</div>')
             for hit in self.grammar_hits:
                 blocks.append(
                     f'<div style="margin-bottom:7px; padding:7px 10px; border-left:3px solid {accent_color}; '
                     f'background:rgba(127,127,127,0.07); border-radius:6px;">'
                     f'<div><b>[{html.escape(hit.level)}] {html.escape(hit.name)}</b> '
                     f'<span style="font-size:11px; color:{muted_color};">{html.escape(hit.category)} · 「{html.escape(hit.matched_text)}」</span></div>'
-                    f'<div style="font-size:12px; color:{muted_color}; margin:2px 0;">接續：{html.escape(hit.formula)}</div>'
+                    f'<div style="font-size:12px; color:{muted_color}; margin:2px 0;">接续：{html.escape(hit.formula)}</div>'
                     f'<div style="font-size:13px; line-height:1.55;">{html.escape(hit.meaning)}</div>'
                     f"</div>"
                 )
@@ -226,17 +226,17 @@ class SentenceGrammarAnalysis:
 
         if not blocks:
             return (
-                f'<p style="color:{muted_color};">本句為基礎詞組，點上方單詞或助詞即可查看詞義與用法。</p>'
+                f'<p style="color:{muted_color};">本句为基础词组，点上方单词或助词即可查看词义与用法。</p>'
             )
         return "".join(blocks)
 
 
-def translate_sentence_free(sentence: str, target_lang: str = "zh-TW") -> str:
-    """按需呼叫免費免金鑰翻譯端點核對整句自然意思（僅於使用者主動點擊時觸發，零付費 API）。"""
+def translate_sentence_free(sentence: str, target_lang: str = "zh-CN") -> str:
+    """按需呼叫免费免金钥翻译端点核对整句自然意思（仅在使用者主动点击时触发，零付费 API）。"""
     text = sentence.strip()
     if not text:
         return ""
-    # 字幕行首的人名屬於旁註，分開保留可避免機翻將說話者當作受詞。
+    # 字幕行首的人名属于旁注，分开保留可避免机翻将说话者当作宾语。
     speaker = re.match(r"^[（(]([一-龯ぁ-んァ-ヶー]{1,10})[）)]\s*(?=\S)", text)
     if speaker:
         text = text[speaker.end():]
@@ -257,42 +257,42 @@ def translate_sentence_free(sentence: str, target_lang: str = "zh-TW") -> str:
 
 
 def explain_pos_friendly(pos_raw: str) -> str:
-    """把詞典裡艱澀的詞性縮寫（如 他下一 / v5r / adj-i）翻成白話中文標籤。"""
+    """把词典里艰涩的词性缩写（如 他下一 / v5r / adj-i）翻成白话中文标签。"""
     if not pos_raw:
         return ""
     p = pos_raw.lower()
     tags: list[str] = []
 
     if "v1" in p or "一段" in p or "下一" in p or "上一" in p:
-        tags.append("一段動詞（如食べる去掉る，加た變成食べた）")
+        tags.append("一段动词（如食べる去掉る，加た变成食べた）")
     elif "v5" in p or "五段" in p:
-        tags.append("五段動詞（換詞尾時會換音，如書く → 書かない）")
-    elif "vs" in p or "サ変" in p:
-        tags.append("する這一類（做 → 做了是する → した）")
-    elif "vk" in p or "カ変" in p:
-        tags.append("来る這一類（來 → 來了讀作くる → きた）")
-    elif p == "v" or p == "verb" or ("動詞" in p and "形容動詞" not in p):
-        tags.append("動詞")
+        tags.append("五段动词（换词尾时会换音，如書く → 書かない）")
+    elif "vs" in p or "サ変" in p or "サ变" in p:
+        tags.append("する这一类（做 → 做了是する → した）")
+    elif "vk" in p or "カ変" in p or "カ变" in p:
+        tags.append("来る这一类（来 → 来了读作 くる → きた）")
+    elif p == "v" or p == "verb" or (("動詞" in p or "动词" in p) and "形容動詞" not in p and "形容动词" not in p):
+        tags.append("动词")
 
     if "vt" in p or "他" in pos_raw:
-        tags.append("他動詞（如「開門」，說誰對什麼做了動作）")
+        tags.append("他动词（如「开门」，说谁对什么做了动作）")
     elif "vi" in p or "自" in pos_raw:
-        tags.append("自動詞（如「門開了」，說發生了什麼）")
+        tags.append("自动词（如「门开了」，说发生了什么）")
 
-    if "adj-i" in p or "形容詞" in pos_raw:
-        tags.append("い形容詞")
-    elif "adj-na" in p or "形容動詞" in pos_raw or "形状詞" in pos_raw:
-        tags.append("な形容詞")
+    if "adj-i" in p or "形容詞" in pos_raw or "形容词" in pos_raw:
+        tags.append("い形容词")
+    elif "adj-na" in p or "形容動詞" in pos_raw or "形容动词" in pos_raw or "形状詞" in pos_raw or "形状词" in pos_raw:
+        tags.append("な形容词")
     elif "adv" in p or "副" in pos_raw:
-        tags.append("副詞")
+        tags.append("副词")
     elif "conj" in p or "接" in pos_raw:
-        tags.append("接續詞")
-    elif "exp" in p or "慣用" in pos_raw:
-        tags.append("慣用語")
+        tags.append("接续词")
+    elif "exp" in p or "慣用" in pos_raw or "惯用" in pos_raw:
+        tags.append("惯用语")
     elif re.search(r"\bn\b", p) or "名" in pos_raw:
-        tags.append("名詞")
+        tags.append("名词")
 
-    # 去重保持順序
+    # 去重保持顺序
     out: list[str] = []
     for t in tags:
         if t not in out:
@@ -306,25 +306,25 @@ def build_web_ai_prompt(
     target_reading: str = "",
     grammar_hits: list[GrammarHit] | None = None,
 ) -> str:
-    """為使用者的 Google AI Pro (Gemini) / ChatGPT Plus 網頁版產出 1 鍵可貼上的高品質日語學習提問詞。"""
+    """为使用者的 Google AI Pro (Gemini) / ChatGPT Plus 网页版产出 1 键可贴上的高品质日语学习提问词。"""
     lines = [
-        "我正在透過 Galgame / 動畫啃生肉系統性學習日語，請幫我用清晰的邏輯拆解這句日語：",
-        f"【日語原句】{sentence}",
+        "我正在通过 Galgame / 动画啃生肉系统性学习日语，请帮我用清晰的逻辑拆解这句日语：",
+        f"【日语原句】{sentence}",
     ]
     if target_word:
         rd = f"（{target_reading}）" if target_reading and target_reading != target_word else ""
-        lines.append(f"【特別關注詞】{target_word}{rd}")
+        lines.append(f"【特别关注词】{target_word}{rd}")
     if grammar_hits:
         names = "、".join(f"[{h.level}] {h.name}" for h in grammar_hits[:4])
-        lines.append(f"【句中出現的句型】{names}")
+        lines.append(f"【句中出现的句型】{names}")
     lines.extend(
         [
             "",
-            "請用繁體中文精簡、有條理地回答：",
-            "1. 自然中文翻譯（保留語氣）",
-            "2. 句子骨架拆解：誰是主語/主題、對象是誰、每個助詞的作用",
-            "3. 關鍵動詞/形容詞的「原型 → 變形步驟 → 句中意思」",
-            "4. 關注詞與句型的實戰用法＋1 個簡單生活造句",
+            "请用简体中文精简、有条理地回答：",
+            "1. 自然中文翻译（保留语气）",
+            "2. 句子骨架拆解：谁是主语/主题、对象是谁、每个助词的作用",
+            "3. 关键动词/形容词的「原型 → 变形步骤 → 句中意思」",
+            "4. 关注词与句型的实战用法＋1 个简单生活造句",
         ]
     )
     return "\n".join(lines)
@@ -336,34 +336,34 @@ _FINAL_MODAL_SURFACES = frozenset(
     {"よ", "ね", "ねぇ", "ねえ", "わ", "ぞ", "ぜ", "さ", "かな", "か", "の", "のか", "だ", "です", "ます", "な", "なあ", "なぁ"}
 )
 _CASE_PARTICLE_ROLES: dict[str, tuple[str, str]] = {
-    "は": ("topic", "主題"),
-    "が": ("subject", "主語"),
-    "を": ("object", "受詞"),
-    "で": ("place", "場所/手段"),
-    "に": ("target", "對象/方向"),
+    "は": ("topic", "主题"),
+    "が": ("subject", "主语"),
+    "を": ("object", "宾语"),
+    "で": ("place", "场所/手段"),
+    "に": ("target", "对象/方向"),
     "へ": ("target", "方向"),
-    "と": ("quote", "對象/並列"),
-    "から": ("time_place", "起點/原因"),
-    "まで": ("time_place", "終點"),
-    "より": ("modifier", "比較基準"),
-    "も": ("topic", "並列主題"),
-    "の": ("modifier", "修飾"),
+    "と": ("quote", "对象/并列"),
+    "から": ("time_place", "起点/原因"),
+    "まで": ("time_place", "终点"),
+    "より": ("modifier", "比较基准"),
+    "も": ("topic", "并列主题"),
+    "の": ("modifier", "修饰"),
 }
 _CLAUSE_CONJ_ROLES: dict[str, tuple[str, str]] = {
-    "ても": ("concession", "讓步前件"),
-    "でも": ("concession", "讓步前件"),
+    "ても": ("concession", "让步前件"),
+    "でも": ("concession", "让步前件"),
     "のに": ("concession", "逆接前件"),
-    "けど": ("concession", "轉折前件"),
-    "けれど": ("concession", "轉折前件"),
-    "けれども": ("concession", "轉折前件"),
-    "が": ("concession", "轉折前件"),
+    "けど": ("concession", "转折前件"),
+    "けれど": ("concession", "转折前件"),
+    "けれども": ("concession", "转折前件"),
+    "が": ("concession", "转折前件"),
     "ので": ("reason", "原因前件"),
     "から": ("reason", "原因前件"),
-    "ば": ("condition", "條件前件"),
-    "たら": ("condition", "條件前件"),
-    "なら": ("condition", "條件前件"),
-    "と": ("condition", "條件前件"),
-    "ながら": ("modifier", "伴隨前件"),
+    "ば": ("condition", "条件前件"),
+    "たら": ("condition", "条件前件"),
+    "なら": ("condition", "条件前件"),
+    "と": ("condition", "条件前件"),
+    "ながら": ("modifier", "伴随前件"),
 }
 _COMMON_ADVERBS = frozenset(
     {
@@ -373,9 +373,9 @@ _COMMON_ADVERBS = frozenset(
     }
 )
 _DEMONSTRATIVES = frozenset({"この", "その", "あの", "どの", "こんな", "そんな", "あんな", "どんな"})
-_PREFIX_SURFACES = frozenset({"再", "不", "無", "非", "未", "お", "ご", "大", "小", "新", "元"})
+_PREFIX_SURFACES = frozenset({"再", "不", "无", "非", "未", "お", "ご", "大", "小", "新", "元"})
 _TIME_WORDS = frozenset(
-    {"明日", "今日", "昨日", "今", "毎日", "朝", "昼", "夜", "今年", "来年", "去年", "先ほど", "さっき", "以降", "以前", "以後"}
+    {"明日", "今日", "昨日", "今", "毎日", "朝", "昼", "夜", "今年", "来年", "去年", "先ほど", "さっき", "以降", "以前", "以后"}
 )
 _SURU_LEMMAS = frozenset({"する", "為る", "できる", "出来る"})
 _AUX_FOLLOW_LEMMAS = frozenset(
@@ -384,7 +384,7 @@ _AUX_FOLLOW_LEMMAS = frozenset(
 
 
 def _first_short_gloss(tok: Token, max_len: int = 12) -> str:
-    """從 Token 擷取極精短的語塊核心中文義（去雜訊、不含長括號說明）。"""
+    """从 Token 截取极精短的语块核心中文义（去杂讯、不含长括号说明）。"""
     if tok.lookup is None:
         return ""
     base = tok.lookup.best_concise_meaning("bilingual", strict=True)
@@ -392,10 +392,10 @@ def _first_short_gloss(tok: Token, max_len: int = 12) -> str:
         return ""
     ctx = format_contextual_meaning(tok.surface, tok.lemma, base, tok.lookup.reasons)
     short = ctx.split("（原形")[0].strip() if "（原形" in ctx else ctx
-    # 去掉 Wiktionary 詞頭重複（如「無い：没有，无」->「没有，无」）
+    # 去掉 Wiktionary 词头重复（如「無い：没有，无」->「没有，无」）
     if "：" in short and len(short.split("：", 1)[0]) <= 5:
         short = short.split("：", 1)[1].strip()
-    # 去掉括號補充後取前 1~2 個最核心詞
+    # 去掉括号补充后取前 1~2 个最核心词
     short = re.sub(r"[（\(][^）\)]{1,14}[）\)]", "", short).strip(" 、，,;；。")
     parts = [s.strip() for s in re.split(r"[、，,;；/／]", short) if s.strip()]
     out = "、".join(parts[:2]) if parts else short
@@ -418,7 +418,7 @@ def _is_verb_or_adj(tok: Token, particles: dict[str, ParticleInfo]) -> bool:
     if tok.verb_type:
         return True
     pos = _tok_pos(tok)
-    if any(k in pos for k in ("v1", "v5", "vs", "vk", "godan", "ichidan", "verb", "adj-i", "adj-na", "adj", "動", "形")):
+    if any(k in pos for k in ("v1", "v5", "vs", "vk", "godan", "ichidan", "verb", "adj-i", "adj-na", "adj", "动", "形")):
         if "adj-pn" not in pos:
             return True
     if tok.lookup and tok.lookup.reasons:
@@ -446,7 +446,7 @@ def _is_noun_like(tok: Token, particles: dict[str, ParticleInfo]) -> bool:
 
 
 def _split_token_sentences(tokens: list[Token]) -> list[list[Token]]:
-    """依句末標點（。！？）切分子句，過濾開頭結尾引號，保留逗號供語塊邊界判斷。"""
+    """依句末标点（。！？）切分子句，过滤开头结尾引号，保留逗号供语块边界判断。"""
     clauses: list[list[Token]] = []
     cur: list[Token] = []
     for tok in tokens:
@@ -470,7 +470,7 @@ def _chunk_single_clause(
     clause_idx: int,
     particles: dict[str, ParticleInfo],
 ) -> list[ClauseChunk]:
-    """把單一子句的 Token 序列聚合成清晰的日語文節（ClauseChunk）。"""
+    """把单一子句的 Token 序列聚合成清晰的日语文节（ClauseChunk）。"""
     chunks: list[ClauseChunk] = []
     n = len(tokens)
     i = 0
@@ -481,7 +481,7 @@ def _chunk_single_clause(
             i += 1
             continue
 
-        # 1) 固定多詞修飾連接：か + の + よう + に/な/だ
+        # 1) 固定多词修饰连接：か + の + よう + に/な/だ
         if (
             i + 3 < n
             and tokens[i].surface == "か"
@@ -490,7 +490,7 @@ def _chunk_single_clause(
             and tokens[i + 3].surface in ("に", "な", "だ")
         ):
             txt = "".join(tokens[k].surface for k in range(i, i + 4))
-            chunks.append(ClauseChunk(txt, "simile", "比喻接續", "彷彿…一樣", particle=txt, clause_index=clause_idx))
+            chunks.append(ClauseChunk(txt, "simile", "比喻接续", "仿佛…一样", particle=txt, clause_index=clause_idx))
             i += 4
             continue
 
@@ -502,26 +502,26 @@ def _chunk_single_clause(
             and tokens[i + 2].surface in ("に", "な", "だ")
         ):
             txt = "".join(tokens[k].surface for k in range(i, i + 3))
-            chunks.append(ClauseChunk(txt, "simile", "比喻接續", "像…一樣", particle=txt, clause_index=clause_idx))
+            chunks.append(ClauseChunk(txt, "simile", "比喻接续", "像…一样", particle=txt, clause_index=clause_idx))
             i += 3
             continue
 
         # という / っていう / といった
         if tok.surface in ("という", "っていう", "といった"):
-            chunks.append(ClauseChunk(tok.surface, "content_link", "內容修飾", "…這樣的", particle=tok.surface, clause_index=clause_idx))
+            chunks.append(ClauseChunk(tok.surface, "content_link", "内容修饰", "…这样的", particle=tok.surface, clause_index=clause_idx))
             i += 1
             continue
 
-        # 2) 副詞（如 まるで、やけに、少し）
+        # 2) 副词（如 まるで、やけに、少し）
         if _is_adverb(tok):
-            role_lbl = "比喻副詞" if tok.surface == "まるで" else "程度修飾"
+            role_lbl = "比喻副词" if tok.surface == "まるで" else "程度修饰"
             chunks.append(
                 ClauseChunk(tok.surface, "adverb", role_lbl, _first_short_gloss(tok), clause_index=clause_idx)
             )
             i += 1
             continue
 
-        # 3) 述語（動詞／形容詞，或 前綴+名詞+する サ變動詞）
+        # 3) 述语（动词／形容词，或 前缀+名词+する サ变动词）
         is_suru_compound = False
         suru_end = i
         if _is_noun_like(tok, particles) or tok.surface in _PREFIX_SURFACES:
@@ -543,9 +543,9 @@ def _chunk_single_clause(
                 head_tokens = [tok]
                 j = i + 1
 
-            # 合併連用副詞形（〜く）+ (は/も)? + 補助述語（ない/なる/なってしまう）
+            # 合并连用副词形（〜く）+ (は/も)? + 补助述语（ない/なる/なってしまう）
             last_t = head_tokens[-1]
-            if last_t.lookup and any("副詞化" in r or "連用形" in r for r in last_t.lookup.reasons):
+            if last_t.lookup and any("副词化" in r or "连用形" in r for r in last_t.lookup.reasons):
                 k = j
                 if k < n and tokens[k].surface in ("は", "も"):
                     k += 1
@@ -553,7 +553,7 @@ def _chunk_single_clause(
                     head_tokens.extend(tokens[j : k + 1])
                     j = k + 1
 
-            # 合併 連用形動詞 + て/で（+ 補助動詞，或留給ても讓步判斷）
+            # 合并 连用形动词 + て/で（+ 补助动词，或留給ても讓步判斷）
             trailing_conj = ""
             if j < n and tokens[j].surface in ("て", "で"):
                 if j + 1 < n and tokens[j + 1].surface == "も":
@@ -567,7 +567,7 @@ def _chunk_single_clause(
                     head_tokens.append(tokens[j])
                     j += 1
 
-            # 合併 動詞 + 一方 + (だ/です)
+            # 合并 动词 + 一方 + (だ/です)
             if j < n and tokens[j].surface == "一方":
                 head_tokens.append(tokens[j])
                 j += 1
@@ -575,26 +575,26 @@ def _chunk_single_clause(
                     head_tokens.append(tokens[j])
                     j += 1
 
-            # 檢查述語後是否接續子句連接詞（ても/のに/けど/ので/から/ば/たら/なら/と/ながら）
+            # 检查述语后是否接续子句连接词（ても/のに/けど/ので/から/ば/たら/なら/と/ながら）
             if not trailing_conj and j < n and not tokens[j].is_punctuation:
                 nxt = tokens[j].surface
                 if nxt in _CLAUSE_CONJ_ROLES:
-                    # 只有當後面還有其他內容（不是句末單純結尾）才視為前件連接詞
+                    # 只有当后面还有其他内容（不是句末单纯结尾）才视为前件连接词
                     has_more = any(not t.is_punctuation for t in tokens[j + 1 :])
                     if has_more or nxt in ("ても", "でも", "のに", "ので", "ながら"):
                         head_tokens.append(tokens[j])
                         trailing_conj = nxt
                         j += 1
 
-            # 吸收句尾語氣／斷定助詞（のか / わねぇ / だ / です / よ / ね）
+            # 吸收句尾语气／断定助词（のか / わねぇ / だ / です / よ / ね）
             if not trailing_conj:
                 while j < n and not tokens[j].is_punctuation and tokens[j].surface in _FINAL_MODAL_SURFACES:
-                    # 保留後面接「よう」的「の」或「か」（留給 かのように）
+                    # 保留后面接「よう」的「の」或「か」（留给 かのように）
                     if tokens[j].surface == "か" and j + 2 < n and tokens[j + 1].surface == "の" and tokens[j + 2].surface == "よう":
                         break
                     if tokens[j].surface == "の" and j + 1 < n and tokens[j + 1].surface == "よう":
                         break
-                    # 如果後面還有實詞（不是逗號/結尾/另一個語氣詞），停止吸收「の」「か」
+                    # 如果后面还有实词（不是逗号/结尾/另一个语气词），停止吸收「の」「か」
                     if tokens[j].surface in ("の", "か") and j + 1 < n and not tokens[j + 1].is_punctuation:
                         if tokens[j + 1].surface not in _FINAL_MODAL_SURFACES:
                             break
@@ -602,7 +602,7 @@ def _chunk_single_clause(
                     j += 1
 
             text = "".join(t.surface for t in head_tokens)
-            # 組合精煉中文意思（複合述語取最精簡首義，避免重複堆疊同義詞）
+            # 组合精炼中文意思（复合述语取最精简首义，避免重复堆叠同义词）
             content_glosses = [
                 _first_short_gloss(t, max_len=10).split("、")[0]
                 for t in head_tokens
@@ -624,14 +624,14 @@ def _chunk_single_clause(
             elif any(t.lemma in ("ない", "無い") for t in head_tokens[1:]) and gloss and not gloss.startswith("不"):
                 gloss = f"不{gloss}"
             if any(t.surface == "一方" for t in head_tokens) and gloss:
-                gloss = f"越來越{gloss.lstrip('变得變得')}" if "越" not in gloss else gloss
+                gloss = f"越来越{gloss.lstrip('变得变得')}" if "越" not in gloss else gloss
             if any(t.lemma == "なる" and t.lookup and any("てしまう" in r for r in t.lookup.reasons) for t in head_tokens):
                 if gloss:
-                    gloss = f"變成{gloss}了"
-            if any(t.surface in ("か", "のか") for t in head_tokens[-2:]) and gloss and not gloss.endswith("嗎"):
-                gloss = f"{gloss}嗎"
+                    gloss = f"变成{gloss}了"
+            if any(t.surface in ("か", "のか") for t in head_tokens[-2:]) and gloss and not gloss.endswith("吗"):
+                gloss = f"{gloss}吗"
 
-            # 判斷角色：前件 / 修飾述語（後面緊接 という、かのように、或名詞） / 述語
+            # 判断角色：前件 / 修饰述语（后面紧接 という、かのように、或名词） / 述语
             if trailing_conj:
                 role_key, role_label = _CLAUSE_CONJ_ROLES[trailing_conj]
                 if trailing_conj in ("ても", "でも") and gloss and not gloss.startswith("即使"):
@@ -642,7 +642,7 @@ def _chunk_single_clause(
                     gloss = f"如果{gloss}"
                     trailing_conj = "ないと"
             else:
-                # 檢查後面是否緊接 という / かのように / 名詞（表示此述語是修飾子句）
+                # 检查后面是否紧接 という / かのように / 名词（表示此述语是修饰子句）
                 nxt_real = next((tokens[k] for k in range(j, n) if not tokens[k].is_punctuation), None)
                 is_followed_by_comma = j < n and tokens[j].is_punctuation
                 if (
@@ -659,9 +659,9 @@ def _chunk_single_clause(
                         or _is_noun_like(nxt_real, particles)
                     )
                 ):
-                    role_key, role_label = "clause_mod", "修飾述語"
+                    role_key, role_label = "clause_mod", "修饰述语"
                 else:
-                    role_key, role_label = "predicate", "核心結論"
+                    role_key, role_label = "predicate", "核心结论"
 
             chunks.append(
                 ClauseChunk(
@@ -676,7 +676,7 @@ def _chunk_single_clause(
             i = j
             continue
 
-        # 4) 名詞語塊（含指示詞 / 複合名詞 / N1 の N2 + 格助詞）
+        # 4) 名词语块（含指示词 / 复合名词 / N1 の N2 + 格助词）
         start = i
         j = i
         no_count = 0
@@ -687,7 +687,7 @@ def _chunk_single_clause(
                 noun_tokens.append(cur_t)
                 j += 1
                 continue
-            # 允許 N1 の N2 合併成單一清晰名詞組（最多串接 2 個「の」）
+            # 允许 N1 の N2 合并成单一清晰名词组（最多串接 2 个「の」）
             if (
                 cur_t.surface == "の"
                 and noun_tokens
@@ -705,17 +705,17 @@ def _chunk_single_clause(
 
         if noun_tokens:
             particle_surf = ""
-            # 吸收後隨格助詞／提示助詞
+            # 吸收后随格助词／提示助词
             if j < n and not tokens[j].is_punctuation and tokens[j].surface in _CASE_PARTICLE_ROLES:
                 particle_surf = tokens[j].surface
                 noun_tokens.append(tokens[j])
                 j += 1
-                # 若緊接句尾語氣詞（如 私自身もね）也一併收入
+                # 若紧接句尾语气词（如 私自身もね）也一并收入
                 while j < n and not tokens[j].is_punctuation and tokens[j].surface in ("ね", "ねぇ", "よ", "わ", "さ"):
                     noun_tokens.append(tokens[j])
                     j += 1
             elif j < n and not tokens[j].is_punctuation and tokens[j].surface in ("だ", "です"):
-                # 名詞述語（如 ここは学校だ）
+                # 名词述语（如 ここは学校だ）
                 noun_tokens.append(tokens[j])
                 j += 1
                 while j < n and not tokens[j].is_punctuation and tokens[j].surface in _FINAL_MODAL_SURFACES:
@@ -723,12 +723,12 @@ def _chunk_single_clause(
                     j += 1
                 text = "".join(t.surface for t in noun_tokens)
                 gl = _first_short_gloss(noun_tokens[0], max_len=14)
-                chunks.append(ClauseChunk(text, "predicate", "核心結論", f"是{gl}" if gl else "", clause_index=clause_idx))
+                chunks.append(ClauseChunk(text, "predicate", "核心结论", f"是{gl}" if gl else "", clause_index=clause_idx))
                 i = j
                 continue
 
             text = "".join(t.surface for t in noun_tokens)
-            # 組合名詞組精簡釋義（如 外の世界 -> 外面的世界）
+            # 组合名词组精简释义（如 外の世界 -> 外面的世界）
             content_toks = [
                 t for t in noun_tokens
                 if t.surface not in _CASE_PARTICLE_ROLES and t.surface not in _FINAL_MODAL_SURFACES
@@ -749,14 +749,14 @@ def _chunk_single_clause(
             if particle_surf:
                 role_key, role_label = _CASE_PARTICLE_ROLES[particle_surf]
                 if particle_surf == "に" and any(t.surface in _TIME_WORDS for t in content_toks):
-                    role_key, role_label = "time_place", "時間"
+                    role_key, role_label = "time_place", "时间"
             else:
                 if any(t.surface in _TIME_WORDS for t in content_toks):
-                    role_key, role_label = "time_place", "時間"
+                    role_key, role_label = "time_place", "时间"
                 elif j < n and tokens[j].is_punctuation and any(c in _COMMA_CHARS for c in tokens[j].surface):
-                    role_key, role_label = "bare_topic", "主題/稱呼"
+                    role_key, role_label = "bare_topic", "主题/称呼"
                 else:
-                    role_key, role_label = "noun", "名詞"
+                    role_key, role_label = "noun", "名词"
 
             chunks.append(
                 ClauseChunk(
@@ -771,13 +771,13 @@ def _chunk_single_clause(
             i = j
             continue
 
-        # 5) 其餘孤立助詞／接續詞兜底
+        # 5) 其余孤立助词／接续词兜底
         p_info = particles.get(tok.surface)
         chunks.append(
             ClauseChunk(
                 text=tok.surface,
                 role_key="other",
-                role_label=p_info.role if p_info else "語氣/成分",
+                role_label=p_info.role if p_info else "语气/成分",
                 gloss=_first_short_gloss(tok, max_len=12),
                 particle=tok.surface if p_info else "",
                 clause_index=clause_idx,
@@ -785,27 +785,27 @@ def _chunk_single_clause(
         )
         i += 1
 
-    # 細化「主題/稱呼」：若同子句內已有明確「主題（は）」，逗號前單名詞屬稱呼；否則屬省略「は」的口語主題
+    # 细化「主题/称呼」：若同子句内已有明确「主題（は）」，逗号前单名词属称呼；否则属省略「は」的口语主题
     has_explicit_topic = any(c.role_key == "topic" for c in chunks)
     refined: list[ClauseChunk] = []
     for idx, ch in enumerate(chunks):
         if ch.role_key == "bare_topic":
             if has_explicit_topic:
-                refined.append(ClauseChunk(ch.text, "vocative", "稱呼", ch.gloss, ch.particle, ch.clause_index))
+                refined.append(ClauseChunk(ch.text, "vocative", "称呼", ch.gloss, ch.particle, ch.clause_index))
             else:
-                refined.append(ClauseChunk(ch.text, "topic", "主題（省は）", ch.gloss, ch.particle, ch.clause_index))
+                refined.append(ClauseChunk(ch.text, "topic", "主题（省は）", ch.gloss, ch.particle, ch.clause_index))
         else:
             refined.append(ch)
 
-    # 若子句有多個 predicate，只把最後一個標為「核心結論」，其餘標為「分句述語」
+    # 若子句有多个 predicate，只把最后一个标为「核心结论」，其余标为「分句述语」
     pred_indices = [idx for idx, c in enumerate(refined) if c.role_key == "predicate"]
     if len(pred_indices) > 1:
         last_p = pred_indices[-1]
         for idx in pred_indices[:-1]:
             c = refined[idx]
-            refined[idx] = ClauseChunk(c.text, "clause_mod", "分句述語", c.gloss, c.particle, c.clause_index)
+            refined[idx] = ClauseChunk(c.text, "clause_mod", "分句述语", c.gloss, c.particle, c.clause_index)
         c_last = refined[last_p]
-        refined[last_p] = ClauseChunk(c_last.text, "predicate", "核心結論", c_last.gloss, c_last.particle, c_last.clause_index)
+        refined[last_p] = ClauseChunk(c_last.text, "predicate", "核心结论", c_last.gloss, c_last.particle, c_last.clause_index)
 
     return refined
 
@@ -814,12 +814,12 @@ def _analyze_sentence_logic(
     tokenized: TokenizedSentence,
     particles: dict[str, ParticleInfo],
 ) -> tuple[list[ClauseChunk], str, str, list[SyntaxRelation], str]:
-    """離線解析整句主幹、分塊結構與「誰修飾誰」的邏輯箭頭鏈。"""
+    """离线解析整句主干、分块结构与「谁修饰谁」的逻辑箭头链。"""
     token_clauses = _split_token_sentences(tokenized.tokens)
     if not token_clauses:
         return [], "", "", [], ""
 
-    # 選出實詞最多的子句作為主句分析主幹；其餘極短子句標示為補充
+    # 选出实词最多的子句作为主句分析主干；其余极短子句标示为补充
     primary_idx = max(range(len(token_clauses)), key=lambda idx: len([t for t in token_clauses[idx] if not t.is_punctuation]))
     all_chunks: list[ClauseChunk] = []
     primary_chunks: list[ClauseChunk] = []
@@ -830,27 +830,27 @@ def _analyze_sentence_logic(
             primary_chunks = c_chunks
             all_chunks.extend(c_chunks)
         else:
-            # 短補充子句合併為 1 塊清楚標註
+            # 短补充子句合并为 1 块清楚标注
             txt = "".join(t.surface for t in c_toks if not t.is_punctuation)
             if txt:
                 gl = " ".join(ch.gloss for ch in c_chunks if ch.gloss)[:16]
-                all_chunks.append(ClauseChunk(txt, "supplement", "補充句", gl, clause_index=c_idx))
+                all_chunks.append(ClauseChunk(txt, "supplement", "补充句", gl, clause_index=c_idx))
 
     if not primary_chunks:
         return all_chunks, "", "", [], ""
 
-    # 尋找主句核心結論（最後一個 predicate；若無則取最後一塊）
+    # 寻找主句核心结论（最后一个 predicate；若无则取最后一块）
     main_pred_idx = next(
         (idx for idx in range(len(primary_chunks) - 1, -1, -1) if primary_chunks[idx].role_key == "predicate"),
         len(primary_chunks) - 1,
     )
     main_pred = primary_chunks[main_pred_idx]
 
-    # 識別修飾語與內嵌子句邊界，建構「誰修飾誰」邏輯箭頭（保留來源位置以便自然由左到右排序）
+    # 识别修饰语与内嵌子句边界，建构「谁修饰谁」逻辑箭头（保留来源位置以便自然由左到右排序）
     indexed_relations: list[tuple[int, SyntaxRelation]] = []
     embedded_indices: set[int] = set()
 
-    # A) 處理 `という`（內容修飾：左邊子句 ──內容修飾(という)──▶ 右邊名詞）
+    # A) 处理 `という`（内容修饰：左边子句 ──内容修饰(という)──▶ 右边名词）
     for idx, ch in enumerate(primary_chunks):
         if ch.role_key == "content_link" and idx > 0 and idx + 1 < len(primary_chunks):
             left_start = idx - 1
@@ -869,10 +869,10 @@ def _analyze_sentence_logic(
                     ck = primary_chunks[k]
                     if ck is not inner_pred and ck.role_key in ("object", "place", "target", "adverb"):
                         rel_name = {
-                            "object": "動作受詞（を）",
-                            "place": "場所/手段（で）",
-                            "target": "動作對象（に）",
-                            "adverb": "程度修飾",
+                            "object": "动作宾语（を）",
+                            "place": "场所/手段（で）",
+                            "target": "动作对象（に）",
+                            "adverb": "程度修饰",
                         }[ck.role_key]
                         indexed_relations.append((k, SyntaxRelation(ck.text, rel_name, inner_pred.text)))
             indexed_relations.append(
@@ -880,15 +880,15 @@ def _analyze_sentence_logic(
                     idx,
                     SyntaxRelation(
                         mod_span,
-                        f"內容修飾（{ch.text}）",
+                        f"内容修饰（{ch.text}）",
                         target_chunk.text,
-                        f"具體說明「{target_chunk.text.rstrip('はがをにで')}」的內容",
+                        f"具体说明「{target_chunk.text.rstrip('はがをにで')}」的内容",
                     ),
                 )
             )
             embedded_indices.update(range(left_start, idx + 1))
 
-    # B) 處理 `かのように` / `のように`（比喻修飾：左邊比喻子句 ──比喻方式──▶ 後續述語）
+    # B) 处理 `かのように` / `のように`（比喻修饰：左边比喻子句 ──比喻方式──▶ 后续述语）
     for idx, ch in enumerate(primary_chunks):
         if ch.role_key == "simile" and idx > 0:
             left_start = idx - 1
@@ -908,13 +908,13 @@ def _analyze_sentence_logic(
                         simile_span,
                         f"比喻方式（{ch.text}）",
                         next_pred.text,
-                        "形容後面動作的樣子／狀態",
+                        "形容后面动作的样子／状态",
                     ),
                 )
             )
             embedded_indices.update(range(left_start, idx + 1))
 
-    # C) 處理各個一般修飾語／受詞／地點／前件 -> 指向最近的下一個述語（或核心結論）
+    # C) 处理各个一般修饰语／宾语／地点／前件 -> 指向最近的下一个述语（或核心结论）
     for idx, ch in enumerate(primary_chunks):
         if idx in embedded_indices or idx == main_pred_idx:
             continue
@@ -929,34 +929,34 @@ def _analyze_sentence_logic(
             )
             if nxt_verb is not ch:
                 rel_map = {
-                    "object": "動作受詞（を）",
-                    "place": "場所/手段（で）",
-                    "target": f"對象/方向（{ch.particle or 'に'}）",
-                    "adverb": "程度修飾",
-                    "time_place": "時間/範圍",
+                    "object": "动作宾语（を）",
+                    "place": "场所/手段（で）",
+                    "target": f"对象/方向（{ch.particle or 'に'}）",
+                    "adverb": "程度修饰",
+                    "time_place": "时间/范围",
                 }
                 indexed_relations.append((idx, SyntaxRelation(ch.text, rel_map[ch.role_key], nxt_verb.text)))
         elif ch.role_key in ("concession", "condition", "reason"):
             rel_label_map = {
-                "concession": f"讓步／轉折（〜{ch.particle}）" if ch.particle else "讓步／轉折",
-                "condition": f"條件前件（〜{ch.particle}）" if ch.particle else "條件前件",
+                "concession": f"让步／转折（〜{ch.particle}）" if ch.particle else "让步／转折",
+                "condition": f"条件前件（〜{ch.particle}）" if ch.particle else "条件前件",
                 "reason": f"原因前件（〜{ch.particle}）" if ch.particle else "原因前件",
             }
             cond_exp = (
-                "不滿足此條件就會觸發後面結果"
+                "不满足此条件就会触发后面结果"
                 if ch.particle == "ないと"
-                else "若滿足此條件，就會觸發後面結果"
+                else "若满足此条件，就会触发后面结果"
             )
             exp_map = {
-                "concession": "即使前件成立，後面結論依然如此",
+                "concession": "即使前件成立，后面结论依然如此",
                 "condition": cond_exp,
-                "reason": "前半為原因，導出後半結果",
+                "reason": "前半为原因，导出后半结果",
             }
             indexed_relations.append(
                 (idx, SyntaxRelation(ch.text, rel_label_map[ch.role_key], main_pred.text, exp_map[ch.role_key]))
             )
 
-    # D) 尋找主句頂層「主題 / 主語 / 條件讓步前提」構成「句子主幹」
+    # D) 寻找主句顶层「主题 / 主语 / 条件让步前提」构成「句子主干」
     top_topic = next(
         (c for idx, c in enumerate(primary_chunks) if idx not in embedded_indices and c.role_key == "topic"),
         None,
@@ -973,42 +973,42 @@ def _analyze_sentence_logic(
     if top_topic is not None and top_topic is not main_pred:
         skeleton_topic = f"{top_topic.text}（{top_topic.gloss}）" if top_topic.gloss else top_topic.text
         indexed_relations.append(
-            (len(primary_chunks) + 1, SyntaxRelation(top_topic.text, f"全句主題（{top_topic.particle or '省は'}）", main_pred.text))
+            (len(primary_chunks) + 1, SyntaxRelation(top_topic.text, f"全句主题（{top_topic.particle or '省は'}）", main_pred.text))
         )
     elif top_subject is not None and top_subject is not main_pred:
         skeleton_topic = f"{top_subject.text}（{top_subject.gloss}）" if top_subject.gloss else top_subject.text
         indexed_relations.append(
-            (len(primary_chunks) + 1, SyntaxRelation(top_subject.text, "全句主語（が）", main_pred.text))
+            (len(primary_chunks) + 1, SyntaxRelation(top_subject.text, "全句主语（が）", main_pred.text))
         )
     elif top_premise is not None and top_premise is not main_pred:
         skeleton_topic = f"{top_premise.text}（{top_premise.gloss}）" if top_premise.gloss else top_premise.text
     else:
-        skeleton_topic = "（省略主語）"
+        skeleton_topic = "（省略主语）"
 
     skeleton_predicate = (
         f"{main_pred.text}（{main_pred.gloss}）" if main_pred.gloss else main_pred.text
     )
 
-    # 生成 1 句精準的閱讀語序提示
+    # 生成 1 句精准的阅读语序提示
     if top_premise is not None and top_topic is None:
         if top_premise.role_key == "concession":
-            hint = f"先讀「{top_premise.text}」，再看「{main_pred.text}」。後半說的是事情最後怎樣，往往和前半讓人期待的情況不同。"
+            hint = f"先读「{top_premise.text}」，再看「{main_pred.text}」。后半说的是事情最后怎样，往往和前半让人期待的情况不同。"
         elif top_premise.role_key == "condition":
-            hint = f"條件結構：前半「{top_premise.text}」是條件，句尾「{main_pred.text}」是隨之發生的結果。"
+            hint = f"条件结构：前半「{top_premise.text}」是条件，句尾「{main_pred.text}」是随之发生的结果。"
         else:
-            hint = f"因果結構：前半「{top_premise.text}」交代原因，句尾「{main_pred.text}」是結論。"
+            hint = f"因果结构：前半「{top_premise.text}」交代原因，句尾「{main_pred.text}」是结论。"
     elif top_topic is not None and embedded_indices:
-        hint = f"先連起來讀「{top_topic.text} → {main_pred.text}」，看這句在說誰、說了什麼，再回頭看中間補充的細節。"
-    elif skeleton_topic == "（省略主語）":
-        hint = f"這句沒有明說是誰。先看句尾「{main_pred.text}」說了什麼，再看前後對話，判斷說的是誰。"
+        hint = f"先连起来读「{top_topic.text} → {main_pred.text}」，看这句在说谁、说了什么，再回头看中间补充的细节。"
+    elif skeleton_topic == "（省略主语）":
+        hint = f"这句没有明说是谁。先看句尾「{main_pred.text}」说了什么，再看前后对话，判断说的是谁。"
     elif len(primary_chunks) <= 2:
         t_head = top_topic.text if top_topic else (top_subject.text if top_subject else "")
-        hint = f"這句在說「{t_head}」。讀到句尾「{main_pred.text}」，就知道說話的人想告訴你什麼。"
+        hint = f"这句在说「{t_head}」。读到句尾「{main_pred.text}」，就知道说话的人想告诉你什么。"
     else:
         t_head = top_topic.text if top_topic else (top_subject.text if top_subject else "")
-        hint = f"日語結論在句尾：先抓主幹「{t_head} → {main_pred.text}」，中間都是動作的對象與修飾。"
+        hint = f"日语结论在句尾：先抓主干「{t_head} → {main_pred.text}」，中间都是动作的对象与修饰。"
 
-    # 依語序由左至右排序，主幹結論置於最後，去重並保留最多 5 條
+    # 依语序由左至右排序，主干结论置于最后，去重并保留最多 5 条
     indexed_relations.sort(key=lambda pair: pair[0])
     dedup_rels: list[SyntaxRelation] = []
     seen_rel_keys: set[tuple[str, str, str]] = set()
@@ -1022,7 +1022,7 @@ def _analyze_sentence_logic(
 
 
 class OfflineGrammarEngine:
-    """離線 N5→N1 句型匹配與助詞解說引擎。"""
+    """离线 N5→N1 句型匹配与助词解说引擎。"""
 
     def __init__(self) -> None:
         data_path = Path(__file__).resolve().parent.parent / "data" / "grammar_blueprint.json"
@@ -1063,14 +1063,14 @@ class OfflineGrammarEngine:
         seen_ids: set[str] = set()
 
         token_lessons = [lesson_for_token(tok) for tok in tokenized.tokens]
-        # 「本を読んだ／飲んだ／遊んだ」的「んだ」屬於動詞過去式；「読んだんだ」才在後面加了解釋語氣。
+        # 「本を読んだ／飲んだ／遊んだ」的「んだ」属于动词过去式；「読んだんだ」才在后面加了解释语气。
         past_endings: set[int] = set()
         for tok, lesson in zip(tokenized.tokens, token_lessons):
             if not tok.surface.endswith("んだ"):
                 continue
             if lesson is not None and lesson.form in ("tenda", "tetanda", "terunda"):
                 continue
-            if tok.lookup and any("解釋" in r or "追問" in r or "のだ" in r for r in tok.lookup.reasons):
+            if tok.lookup and any("解释" in r or "追问" in r or "のだ" in r for r in tok.lookup.reasons):
                 continue
             is_ta_past = (
                 (lesson is not None and lesson.form == "ta")
@@ -1096,7 +1096,7 @@ class OfflineGrammarEngine:
             matched_text: str | None = None
 
             if pid == "n4_potential":
-                # 必須由動詞活用分析或可能形詞尾確認，絕不把一般一段動詞（食べる／見せる／忘れる）誤判成可能形
+                # 必须由动词活用分析或可能形词尾确认，绝不把一般一段动词（食べる／見せる／忘れる）误判成可能形
                 for tok, lesson in zip(tokenized.tokens, token_lessons):
                     if lesson is not None and lesson.form == "potential":
                         matched_text = tok.surface
@@ -1115,7 +1115,7 @@ class OfflineGrammarEngine:
                         matched_text = tok.surface
                         break
             elif pid == "n4_ba":
-                # 排除「言葉／やばい／すばらしい／たとえば」等普通詞彙，只匹配真實假定形 〜ば／〜ければ
+                # 排除「言葉／やばい／すばらしい／たとえば」等普通词汇，只匹配真实假定形 〜ば／〜ければ
                 if "ければ" in sentence:
                     m_ba = regex.search(sentence)
                     if m_ba:
@@ -1166,12 +1166,12 @@ class OfflineGrammarEngine:
                     if seg.startswith(("てお", "でお")):
                         matched_text = seg
                     else:
-                        # 縮約形「とく／どく／といて」須與動詞活用吻合，避免誤判「届く／解く／説く」
+                        # 缩约形「とく／どく／といて」须与动词活用吻合，避免误判「届く／解く／説く」
                         for tok, lesson in zip(tokenized.tokens, token_lessons):
                             if lesson is not None and lesson.form in ("toku", "toite", "toita"):
                                 matched_text = tok.surface
                                 break
-                            if tok.lookup and any("ておく" in r or "預先" in r for r in tok.lookup.reasons):
+                            if tok.lookup and any("ておく" in r or "预先" in r for r in tok.lookup.reasons):
                                 matched_text = tok.surface
                                 break
             else:
@@ -1194,13 +1194,13 @@ class OfflineGrammarEngine:
                     )
                 )
 
-        # 依難度由淺到深排列（N5 -> N1 -> 口語），若已命中 n5_teiru 則不重複顯示同片語 col_teru_teta
+        # 依难度由浅到深排列（N5 -> N1 -> 口语），若已命中 n5_teiru 则不重复显示同片语 col_teru_teta
         if "n5_teiru" in seen_ids and "col_teru_teta" in seen_ids:
             hits = [h for h in hits if h.pattern_id != "col_teru_teta"]
-        level_rank = {"N5": 1, "N4": 2, "N3": 3, "N2": 4, "N1": 5, "口語": 6}
+        level_rank = {"N5": 1, "N4": 2, "N3": 3, "N2": 4, "N1": 5, "口语": 6}
         hits.sort(key=lambda h: level_rank.get(h.level, 9))
 
-        # 擷取句中出現的核心助詞（不重複）
+        # 截取句中出现的核心助词（不重复）
         particle_roles: list[ParticleInfo] = []
         seen_p: set[str] = set()
         for tok in tokenized.tokens:
@@ -1209,7 +1209,7 @@ class OfflineGrammarEngine:
                 seen_p.add(p.surface)
                 particle_roles.append(p)
 
-        # 擷取句中有實際活用變形的詞（讓學習者看懂怎麼從原型變過來的）
+        # 截取句中有实际活用变形的词（让学习者看懂怎么从原型变过来的）
         conj_notes: list[str] = []
         seen_c: set[str] = set()
         lessons: list[VerbLesson] = []
@@ -1230,7 +1230,7 @@ class OfflineGrammarEngine:
                 pos_part = f"〔{pos_txt}〕" if pos_txt else ""
                 conj_notes.append(f"「{tok.surface}」← 原形「{tok.lookup.lemma}」{pos_part}（{steps}）")
 
-        # 組裝逐詞日語語序直譯骨架（優先套用語境活用意涵，離線秒開！）
+        # 组装逐词日语语序直译骨架（优先套用语境活用意涵，离线秒开！）
         word_glosses: list[tuple[str, str, str]] = []
         for tok in tokenized.tokens:
             if tok.is_punctuation:
@@ -1241,7 +1241,7 @@ class OfflineGrammarEngine:
             elif tok.lookup is not None:
                 base_m = tok.lookup.best_concise_meaning("bilingual")
                 ctx_m = format_contextual_meaning(tok.surface, tok.lemma, base_m, tok.lookup.reasons)
-                # 語序骨架條保持精短（取括號前的語境核心意）
+                # 语序骨架条保持精短（取括号前的语境核心意）
                 short_m = ctx_m.split("（原形")[0].strip() if "（原形" in ctx_m else ctx_m
                 if len(short_m) > 18:
                     short_m = short_m[:18] + "…"

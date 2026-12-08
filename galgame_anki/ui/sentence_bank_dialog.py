@@ -1,4 +1,4 @@
-"""💎 1T 黃金句礦場（Sentence Bank）視窗 — 從已解包遊戲劇本庫高速篩選 i+1 低垂果實。"""
+"""💎 1T 黄金句矿场（Sentence Bank）窗口 — 从已解包游戏剧本库高速筛选 i+1 低垂果实。"""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from galgame_anki.ui.workers import FunctionWorker
 
 
 class SentenceBankDialog(QDialog):
-    """對已索引遊戲劇本按 Anki 已知詞＋JPDB 詞頻＋防劇透章節篩出 1T 黃金有聲句，一鍵試聽與精煉收錄。"""
+    """对已索引游戏剧本按 Anki 已知词＋JPDB 词频＋防剧透章节筛出 1T 黄金有声句，一键试听与精炼收录。"""
 
     mine_item_requested = Signal(object)       # SentenceBankItem
     mark_known_requested = Signal(str)         # lemma
@@ -48,7 +48,7 @@ class SentenceBankDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("💎 1T 黃金句礦場（從已解包劇本收割低垂果實）")
+        self.setWindowTitle("💎 1T 黄金句矿场（从已解包剧本收割低垂果实）")
         self.resize(840, 650)
         self.config = config
         self.voice_packs = voice_packs
@@ -69,20 +69,20 @@ class SentenceBankDialog(QDialog):
         root.setSpacing(10)
 
         intro = QLabel(
-            "<span style='font-weight:500;'>AJATT / Refold 低垂果實挖礦：</span> 自動扣除您 Anki 裡的已知詞，從遊戲劇本庫篩出"
-            "「<span style='font-weight:500;'>正好只差 1 個高頻生詞、且附帶 0% BGM 聲優純人聲</span>」的黃金句（支援按章節與喜歡的角色篩選，絕不劇透）！"
+            "<span style='font-weight:500;'>AJATT / Refold 低垂果实挖矿：</span> 自动扣除您 Anki 里的已知词，从游戏剧本库筛出"
+            "「<span style='font-weight:500;'>正好只差 1 个高频生词、且附带 0% BGM 声优纯人声</span>」的黄金句（支援按章节与喜欢的角色筛选，绝不剧透）！"
         )
         intro.setWordWrap(True)
         root.addWidget(intro)
 
-        # === 篩選列 ===
+        # === 筛选列 ===
         flt_box = QFrame()
         flt_box.setObjectName("CardPanel")
         fl = QVBoxLayout(flt_box)
         fl.setSpacing(7)
 
         r1 = QHBoxLayout()
-        r1.addWidget(QLabel("遊戲："))
+        r1.addWidget(QLabel("游戏："))
         self.pack_combo = QComboBox()
         self.pack_combo.currentIndexChanged.connect(self._on_pack_changed)
         r1.addWidget(self.pack_combo, 2)
@@ -91,15 +91,15 @@ class SentenceBankDialog(QDialog):
         self.char_combo = QComboBox()
         r1.addWidget(self.char_combo, 1)
 
-        r1.addWidget(QLabel("生詞門檻："))
+        r1.addWidget(QLabel("生词门槛："))
         self.target_mode_combo = QComboBox()
-        self.target_mode_combo.addItem("僅 1T 黃金句（最推薦）", 1)
-        self.target_mode_combo.addItem("放寬至 1T–2T", 2)
+        self.target_mode_combo.addItem("仅 1T 黄金句（最推荐）", 1)
+        self.target_mode_combo.addItem("放宽至 1T–2T", 2)
         r1.addWidget(self.target_mode_combo)
         fl.addLayout(r1)
 
         r2 = QHBoxLayout()
-        r2.addWidget(QLabel("防劇透章節："))
+        r2.addWidget(QLabel("防剧透章节："))
         self.start_scene_combo = QComboBox()
         r2.addWidget(self.start_scene_combo, 1)
         r2.addWidget(QLabel("～"))
@@ -107,41 +107,41 @@ class SentenceBankDialog(QDialog):
         r2.addWidget(self.end_scene_combo, 1)
 
         self.keyword_edit = QLineEdit()
-        self.keyword_edit.setPlaceholderText("可選：搜尋關鍵字或詞彙…")
+        self.keyword_edit.setPlaceholderText("可选：搜索关键字或词汇…")
         self.keyword_edit.returnPressed.connect(self._start_scan)
         r2.addWidget(self.keyword_edit, 1)
         fl.addLayout(r2)
 
         r3 = QHBoxLayout()
-        self.voiced_only_chk = QCheckBox("只看有 0% BGM 純人聲的句子")
+        self.voiced_only_chk = QCheckBox("只看有 0% BGM 纯人声的句子")
         self.voiced_only_chk.setChecked(True)
         r3.addWidget(self.voiced_only_chk)
 
-        self.dedup_chk = QCheckBox("每個生詞只顯示最佳 1 句（防重複）")
+        self.dedup_chk = QCheckBox("每个生词只显示最佳 1 句（防重复）")
         self.dedup_chk.setChecked(True)
         r3.addWidget(self.dedup_chk)
 
         r3.addStretch()
-        self.scan_btn = QPushButton("🔍 掃描 1T 黃金句")
+        self.scan_btn = QPushButton("🔍 扫描 1T 黄金句")
         self.scan_btn.setObjectName("PrimaryBtn")
         self.scan_btn.clicked.connect(self._start_scan)
         r3.addWidget(self.scan_btn)
         fl.addLayout(r3)
         root.addWidget(flt_box)
 
-        # 統計與覆蓋率列
-        self.stats_label = QLabel("選擇遊戲與章節範圍後，點擊「🔍 掃描 1T 黃金句」開始挖礦。")
+        # 统计与覆盖率列
+        self.stats_label = QLabel("选择游戏与章节范围后，点击「🔍 扫描 1T 黄金句」开始挖矿。")
         self.stats_label.setObjectName("MutedLabel")
         self.stats_label.setWordWrap(True)
         root.addWidget(self.stats_label)
 
-        # === 結果清單 ===
+        # === 结果清单 ===
         self.result_list = QListWidget()
         self.result_list.setMinimumHeight(230)
         self.result_list.currentRowChanged.connect(self._on_item_selected)
         root.addWidget(self.result_list, 1)
 
-        # === 預覽與一鍵操作卡 ===
+        # === 预览与一键操作卡 ===
         detail_box = QFrame()
         detail_box.setObjectName("CardPanel")
         dl = QVBoxLayout(detail_box)
@@ -149,7 +149,7 @@ class SentenceBankDialog(QDialog):
         dl.setSpacing(6)
 
         hdr = QHBoxLayout()
-        self.word_lbl = QLabel("點選上方任一句 1T 黃金句預覽詳情")
+        self.word_lbl = QLabel("点击上方任一句 1T 黄金句预览详情")
         self.word_lbl.setStyleSheet("font-size: 18px; font-weight: 500; background: transparent;")
         hdr.addWidget(self.word_lbl)
 
@@ -182,25 +182,25 @@ class SentenceBankDialog(QDialog):
         dl.addWidget(self.trans_lbl)
 
         act_row = QHBoxLayout()
-        self.play_btn = QPushButton("🔊 試聽 0% BGM 純人聲")
+        self.play_btn = QPushButton("🔊 试听 0% BGM 纯人声")
         self.play_btn.setEnabled(False)
         self.play_btn.clicked.connect(self._play_current_voice)
         act_row.addWidget(self.play_btn)
 
-        self.toggle_trans_btn = QPushButton("🌐 顯示劇本譯文")
+        self.toggle_trans_btn = QPushButton("🌐 显示剧本译文")
         self.toggle_trans_btn.setEnabled(False)
         self.toggle_trans_btn.clicked.connect(self._toggle_translation)
         act_row.addWidget(self.toggle_trans_btn)
 
-        self.known_btn = QPushButton("✓ 我已認識此詞")
+        self.known_btn = QPushButton("✓ 我已认识此词")
         self.known_btn.setEnabled(False)
-        self.known_btn.setToolTip("將此詞標記為已知詞，不再算進生詞（提升之後 1T 篩選精準度）")
+        self.known_btn.setToolTip("将此词标记为已知词，不再算进生词（提升之后 1T 筛选精准度）")
         self.known_btn.clicked.connect(self._mark_current_known)
         act_row.addWidget(self.known_btn)
 
         act_row.addStretch()
 
-        self.mine_btn = QPushButton("✨ 精煉收錄至 Anki")
+        self.mine_btn = QPushButton("✨ 精炼收录至 Anki")
         self.mine_btn.setObjectName("MineBtn")
         self.mine_btn.setEnabled(False)
         self.mine_btn.clicked.connect(self._mine_current_item)
@@ -211,7 +211,7 @@ class SentenceBankDialog(QDialog):
 
         bottom = QHBoxLayout()
         bottom.addStretch()
-        close_btn = QPushButton("關閉")
+        close_btn = QPushButton("关闭")
         close_btn.clicked.connect(self.accept)
         bottom.addWidget(close_btn)
         root.addLayout(bottom)
@@ -222,7 +222,7 @@ class SentenceBankDialog(QDialog):
         packs = self.voice_packs.list_packs()
         target_idx = 0
         for i, pk in enumerate(packs):
-            self.pack_combo.addItem(f"{pk.game_name}（{pk.voiced_line_count} 句有聲）", pk.pack_id)
+            self.pack_combo.addItem(f"{pk.game_name}（{pk.voiced_line_count} 句有声）", pk.pack_id)
             if pk.pack_id == self.config.active_voice_pack_id:
                 target_idx = i
         self.pack_combo.blockSignals(False)
@@ -230,7 +230,7 @@ class SentenceBankDialog(QDialog):
             self.pack_combo.setCurrentIndex(target_idx)
             self._on_pack_changed(target_idx)
         else:
-            self.stats_label.setText("⚠ 尚未建立任何遊戲純人聲索引，請先從「📦 解包遊戲提取純人聲」掃描遊戲目錄。")
+            self.stats_label.setText("⚠ 尚未建立任何游戏纯人声索引，请先从「📦 解包游戏提取纯人声」扫描游戏目录。")
             self.scan_btn.setEnabled(False)
 
     def _on_pack_changed(self, idx: int) -> None:
@@ -238,8 +238,8 @@ class SentenceBankDialog(QDialog):
         self.start_scene_combo.clear()
         self.end_scene_combo.clear()
         self.char_combo.clear()
-        self.start_scene_combo.addItem("（從開頭）", "")
-        self.end_scene_combo.addItem("（到結尾）", "")
+        self.start_scene_combo.addItem("（从开头）", "")
+        self.end_scene_combo.addItem("（到结尾）", "")
         self.char_combo.addItem("全部角色", "")
         if not pack_id:
             return
@@ -265,7 +265,7 @@ class SentenceBankDialog(QDialog):
         dict_pref = self.config.effective_dict_preference()
 
         self.scan_btn.setEnabled(False)
-        self.scan_btn.setText("⏳ 掃描中…")
+        self.scan_btn.setText("⏳ 扫描中…")
         self.result_list.clear()
 
         def _work() -> SentenceBankScanResult:
@@ -293,7 +293,7 @@ class SentenceBankDialog(QDialog):
 
     def _on_scan_done(self, res: SentenceBankScanResult) -> None:
         self.scan_btn.setEnabled(True)
-        self.scan_btn.setText("🔍 掃描 1T 黃金句")
+        self.scan_btn.setText("🔍 扫描 1T 黄金句")
         self._last_result = res
         self.result_list.clear()
 
@@ -310,8 +310,8 @@ class SentenceBankDialog(QDialog):
             self.result_list.addItem(li)
 
         self.stats_label.setText(
-            f"✅ 掃描 {res.total_lines_scanned} 句台詞 ｜ 已知詞覆蓋率：{res.coverage_pct:.1f}% "
-            f"｜ 全懂 0T：{res.zero_t_count} 句 ｜ 1T 黃金句總計：{res.one_t_count} 句（依詞頻精選前 {len(res.items)} 筆）"
+            f"✅ 扫描 {res.total_lines_scanned} 句台词 ｜ 已知词覆盖率：{res.coverage_pct:.1f}% "
+            f"｜ 全懂 0T：{res.zero_t_count} 句 ｜ 1T 黄金句总计：{res.one_t_count} 句（依词频精选前 {len(res.items)} 笔）"
         )
         if res.items:
             self.result_list.setCurrentRow(0)
@@ -320,9 +320,9 @@ class SentenceBankDialog(QDialog):
 
     def _on_scan_fail(self, err: str) -> None:
         self.scan_btn.setEnabled(True)
-        self.scan_btn.setText("🔍 掃描 1T 黃金句")
-        self.stats_label.setText(f"❌ 掃描失敗：{err}")
-        QMessageBox.warning(self, "掃描 1T 句庫失敗", err)
+        self.scan_btn.setText("🔍 扫描 1T 黄金句")
+        self.stats_label.setText(f"❌ 扫描失败：{err}")
+        QMessageBox.warning(self, "扫描 1T 句库失败", err)
 
     def _current_item(self) -> SentenceBankItem | None:
         it = self.result_list.currentItem()
@@ -331,7 +331,7 @@ class SentenceBankDialog(QDialog):
         return it.data(Qt.ItemDataRole.UserRole)
 
     def _clear_preview(self) -> None:
-        self.word_lbl.setText("找不到符合條件的 1T 候選句（可放寬至 1T–2T 或擴大章節範圍）")
+        self.word_lbl.setText("找不到符合条件的 1T 候选句（可放宽至 1T–2T 或扩大章节范围）")
         self.reading_lbl.setText("")
         self.pitch_widget.hide()
         self.sentence_lbl.setText("")
@@ -348,7 +348,7 @@ class SentenceBankDialog(QDialog):
             self._clear_preview()
             return
 
-        freq_txt = f" · 詞頻 #{item.target_frequency}" if item.target_frequency else ""
+        freq_txt = f" · 词频 #{item.target_frequency}" if item.target_frequency else ""
         spk_txt = f" · [{item.speaker}]" if item.speaker else ""
         self.word_lbl.setText(item.target_lemma)
         self.reading_lbl.setText(f"「{item.target_reading}」{freq_txt}{spk_txt} · {item.scene_file}")
@@ -358,12 +358,12 @@ class SentenceBankDialog(QDialog):
             dark_mode=(self.config.ui_theme == "starlight"),
         )
         self.sentence_lbl.setText(item.highlighted_text)
-        self.meaning_lbl.setText(f"🎯 精煉釋義：{item.target_meaning or '（點擊「精煉收錄」檢視完整詞典）'}")
+        self.meaning_lbl.setText(f"🎯 精炼释义：{item.target_meaning or '（点击「精炼收录」查看完整词典）'}")
 
-        self.trans_lbl.setText(f"🌐 劇本參考譯文：{item.translation}" if item.translation else "")
+        self.trans_lbl.setText(f"🌐 剧本参考译文：{item.translation}" if item.translation else "")
         self.trans_lbl.hide()
         self.toggle_trans_btn.setEnabled(bool(item.translation))
-        self.toggle_trans_btn.setText("🌐 顯示劇本譯文")
+        self.toggle_trans_btn.setText("🌐 显示剧本译文")
 
         self.play_btn.setEnabled(bool(item.voice_ids))
         self.known_btn.setEnabled(True)
@@ -372,7 +372,7 @@ class SentenceBankDialog(QDialog):
     def _toggle_translation(self) -> None:
         vis = not self.trans_lbl.isVisible()
         self.trans_lbl.setVisible(vis)
-        self.toggle_trans_btn.setText("🌐 隱藏劇本譯文" if vis else "🌐 顯示劇本譯文")
+        self.toggle_trans_btn.setText("🌐 隐藏剧本译文" if vis else "🌐 显示剧本译文")
 
     def _play_current_voice(self) -> None:
         item = self._current_item()

@@ -1,4 +1,4 @@
-"""輕量查詞詳情面板（自適應長方形格子自動排版、外來語原詞、結構化語法邏輯與精簡關聯詞）與懸停浮動查詞卡。"""
+"""轻量查词详情面板（自适应长方形格子自动排版、外来语原词、结构化语法逻辑与精简关联词）与悬停浮动查词卡。"""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _frequency_hint(freq: int | None) -> str:
     if freq is None:
         return ""
     if freq <= 5000:
-        return f"#{freq} 高頻"
+        return f"#{freq} 高频"
     if freq <= 15000:
         return f"#{freq} 常用"
     return f"#{freq}"
@@ -78,8 +78,8 @@ def _format_particle_card_html(particle: ParticleInfo, theme_name: str) -> str:
         f'<div style="margin-bottom:8px; padding:8px 11px; background:{p.pill_ok_bg}; '
         f'border-left:3px solid {p.accent_pink}; border-radius:8px; color:{p.text_primary};">'
         f'<div style="font-size:12px; font-weight:500; color:{p.accent_pink}; margin-bottom:2px;">'
-        f"助詞 [{html.escape(particle.level)}] · {html.escape(particle.role)}</div>"
-        f'<div style="font-size:12px; color:{p.text_muted}; margin-bottom:3px;">接續：{html.escape(particle.formula)}</div>'
+        f"助词 [{html.escape(particle.level)}] · {html.escape(particle.role)}</div>"
+        f'<div style="font-size:12px; color:{p.text_muted}; margin-bottom:3px;">接续：{html.escape(particle.formula)}</div>'
         f'<div style="font-size:14px; line-height:1.55;">{html.escape(particle.meaning)}</div>'
         f"</div>"
     )
@@ -93,7 +93,7 @@ def _format_entries_html(
     context_meaning: str = "",
     term: str = "",
 ) -> str:
-    """產生去重後的精簡釋義 HTML（保留給純 HTML 消費者與外來語原詞輸出）。"""
+    """产生去重后的精简释义 HTML（保留给纯 HTML 消费者与外来语原词输出）。"""
     p = get_palette(theme_name)
     blocks: list[str] = []
     if particle is not None:
@@ -133,7 +133,7 @@ def _format_entries_html(
 
     if primary:
         eyebrow = (
-            f'<div style="font-size:11px; font-weight:500; color:{p.accent_pink}; margin-bottom:2px;">本句義</div>'
+            f'<div style="font-size:11px; font-weight:500; color:{p.accent_pink}; margin-bottom:2px;">本句义</div>'
             if is_contextual_override
             else ""
         )
@@ -162,7 +162,7 @@ def _format_entries_html(
 
 
 class _AdaptiveFlowLayout(FlowLayout):
-    """自適應長方形格子流式排版：短格子依字長並排換行，長格子自動貼合容器寬度折行不溢出。"""
+    """自适应长方形格子流式排版：短格子依字长并排换行，长格子自动贴合容器宽度折行不溢出。"""
 
     def __init__(self, parent: QWidget | None = None, margin: int = 0, h_spacing: int = 7, v_spacing: int = 7) -> None:
         super().__init__(parent, margin=margin, h_spacing=h_spacing, v_spacing=v_spacing)
@@ -198,7 +198,7 @@ class _AdaptiveFlowLayout(FlowLayout):
 
 
 class _FlowRowWidget(QWidget):
-    """承載自適應長方形格子的流式列元件，精準回報 heightForWidth 讓捲動區高度完全貼合。"""
+    """承载自适应长方形格子的流式列元件，精准回报 heightForWidth 让卷动区高度完全贴合。"""
 
     def __init__(self, h_spacing: int = 7, v_spacing: int = 7, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -225,7 +225,7 @@ class _FlowRowWidget(QWidget):
 
 
 class _TileScrollView(QScrollArea):
-    """清爽垂直捲動長方形格子容器，用於雙語、單語、句型拆解與關聯詞四個分頁。"""
+    """清爽垂直卷动长方形格子容器，用于双语、单语、句型拆解与关联词四个分页。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -312,9 +312,9 @@ class _TileScrollView(QScrollArea):
 
 
 def _make_origin_tile(origin: str, p: ThemePalette) -> QFrame:
-    """片假名外來語的英文／原語長方形格子。"""
+    """片假名外来语的英文／原语长方形格子。"""
     is_other_lang = "(" in origin and origin.endswith(")")
-    badge_txt = "原語" if is_other_lang else "EN"
+    badge_txt = "原语" if is_other_lang else "EN"
     box = QFrame()
     box.setStyleSheet(
         f"QFrame {{ background: {p.pill_info_bg}; border: 1px solid {p.accent_lilac}; border-radius: 7px; }}"
@@ -341,7 +341,7 @@ def _make_origin_tile(origin: str, p: ThemePalette) -> QFrame:
 
 
 def _make_primary_sense_tile(text: str, p: ThemePalette, eyebrow: str = "") -> QFrame:
-    """核心首選釋義長方形主卡（左亮條強調，自動依字數撐開或換行）。"""
+    """核心首选释义长方形主卡（左亮条强调，自动依字数撑开或换行）。"""
     box = QFrame()
     box.setStyleSheet(
         f"QFrame {{ background: {p.pill_ok_bg}; border: 1px solid {p.border}; "
@@ -371,7 +371,7 @@ def _make_primary_sense_tile(text: str, p: ThemePalette, eyebrow: str = "") -> Q
 
 
 def _make_sense_tile(text: str, p: ThemePalette) -> QFrame:
-    """自適應文字長度的長方形釋義格子。"""
+    """自适应文字长度的长方形释义格子。"""
     box = QFrame()
     box.setStyleSheet(
         f"QFrame {{ background: {p.bg_input}; border: 1px solid {p.border}; border-radius: 7px; }}"
@@ -400,13 +400,13 @@ def _make_particle_card(particle: ParticleInfo, p: ThemePalette) -> QFrame:
     vl.setContentsMargins(11, 7, 11, 7)
     vl.setSpacing(3)
 
-    head = QLabel(f"助詞 [{particle.level}] · {particle.role}")
+    head = QLabel(f"助词 [{particle.level}] · {particle.role}")
     head.setStyleSheet(
         f"font-size: 12px; font-weight: 500; color: {p.accent_pink}; background: transparent; border: none;"
     )
     vl.addWidget(head)
 
-    formula = QLabel(f"接續：{particle.formula}")
+    formula = QLabel(f"接续：{particle.formula}")
     formula.setWordWrap(True)
     formula.setStyleSheet(
         f"font-size: 11.5px; color: {p.text_muted}; background: transparent; border: none;"
@@ -424,7 +424,7 @@ def _make_particle_card(particle: ParticleInfo, p: ThemePalette) -> QFrame:
 
 
 def _make_assoc_tile(node: RelatedWordNode, p: ThemePalette) -> QFrame:
-    """精簡聚焦的關聯詞長方形卡片：只留詞＋核心重點＋熟詞錨點（零 #詞頻／零重複標籤）。"""
+    """精简聚焦的关联词长方形卡片：只留词＋核心重点＋熟词锚点（零 #词频／零重复标签）。"""
     border_col = p.accent_mint if node.is_known else p.border
     box = QFrame()
     box.setStyleSheet(
@@ -489,7 +489,7 @@ def _make_assoc_tile(node: RelatedWordNode, p: ThemePalette) -> QFrame:
 
 
 def _role_accent(role_key: str, p: ThemePalette) -> tuple[str, str]:
-    """為不同語法角色分配直覺區隔的框線／標籤色（不刺眼、雙主題和諧）。"""
+    """为不同语法角色分配直觉区隔的框线／标签色（不刺眼、双主题和谐）。"""
     if role_key == "predicate":
         return p.accent_pink, p.pill_info_bg
     if role_key in ("topic", "subject"):
@@ -506,7 +506,7 @@ def _role_accent(role_key: str, p: ThemePalette) -> tuple[str, str]:
 
 
 def _make_chunk_tile(chunk: ClauseChunk, p: ThemePalette) -> QFrame:
-    """日語文節長方形結構方塊：頂部角色標籤 ＋ 中間日語塊 ＋ 底部中文核心意。"""
+    """日语文节长方形结构方块：顶部角色标签 ＋ 中间日语块 ＋ 底部中文核心意。"""
     accent, bg = _role_accent(chunk.role_key, p)
     border_w = "1.5px" if chunk.role_key in ("predicate", "topic", "concession", "condition") else "1px"
     box = QFrame()
@@ -541,7 +541,7 @@ def _make_chunk_tile(chunk: ClauseChunk, p: ThemePalette) -> QFrame:
 
 
 def _make_relation_card(rel: SyntaxRelation, p: ThemePalette) -> QFrame:
-    """修飾與邏輯關係箭頭列：清楚呈現「誰修飾誰／前件如何導向結論」。"""
+    """修饰与逻辑关系箭头列：清楚呈现「谁修饰谁／前件如何导向结论」。"""
     box = QFrame()
     box.setStyleSheet(
         f"QFrame {{ background: {p.bg_input}; border: 1px solid {p.border}; border-radius: 7px; }}"
@@ -575,7 +575,7 @@ def _make_pattern_card(
     p: ThemePalette,
     on_click: Callable[[str], None],
 ) -> QFrame:
-    """可點擊的命中句型卡片：點擊直接跳轉至語法技能樹對應條目。"""
+    """可点击的命中句型卡片：点击直接跳转至语法技能树对应条目。"""
     box = QFrame()
     box.setStyleSheet(
         f"QFrame {{ background: {p.bg_input}; border: 1px solid {p.border}; "
@@ -600,7 +600,7 @@ def _make_pattern_card(
     top.addWidget(meta)
     top.addStretch()
 
-    jump_btn = QPushButton("技能樹")
+    jump_btn = QPushButton("技能树")
     jump_btn.setFixedHeight(22)
     jump_btn.setCursor(Qt.CursorShape.PointingHandCursor)
     jump_btn.setStyleSheet(
@@ -612,7 +612,7 @@ def _make_pattern_card(
     top.addWidget(jump_btn)
     vl.addLayout(top)
 
-    formula = QLabel(f"接續：{hit.formula}")
+    formula = QLabel(f"接续：{hit.formula}")
     formula.setWordWrap(True)
     formula.setStyleSheet(f"font-size: 11.5px; color: {p.text_muted}; background: transparent; border: none;")
     vl.addWidget(formula)
@@ -626,12 +626,12 @@ def _make_pattern_card(
 
 
 def _lesson_label(lesson: VerbLesson, link_color: str, preview: bool = False) -> str:
-    heading = "試換一個詞尾" if preview else FORMS[lesson.form][0]
+    heading = "试换一个词尾" if preview else FORMS[lesson.form][0]
     if lesson.expanded:
         heading = FORMS[lesson.form][2]
     return soften_rich_html(
-        f"<b>{heading}</b>" + lesson.diagram("示範接法" if preview else "台詞裡") + html.escape(lesson.rule) +
-        f'　<a href="compare" style="color:{link_color}">比較其他變法</a>'
+        f"<b>{heading}</b>" + lesson.diagram("示范接法" if preview else "台词里") + html.escape(lesson.rule) +
+        f'　<a href="compare" style="color:{link_color}">比较其他变法</a>'
     )
 
 
@@ -664,7 +664,7 @@ class StudyLink(QLabel):
 
 
 class LookupDetailPanel(QFrame):
-    """嵌入主視窗下方的即時查詞面板（自適應格子釋義、外來語原詞、繁中/日日/日英分流、結構化語法邏輯與按需網頁查證）。"""
+    """嵌入主窗口下方的即时查词面板（自适应格子释义、外来语原词、简中/日日/日英分流、结构化语法逻辑与按需网页查证）。"""
 
     lesson_requested = Signal(object)
     mine_requested = Signal(object)             # Token (or phrase Token)
@@ -691,11 +691,11 @@ class LookupDetailPanel(QFrame):
         layout.setContentsMargins(14, 12, 14, 12)
         layout.setSpacing(6)
 
-        # 單行標題＋動作列
+        # 单行标题＋动作列
         top = QHBoxLayout()
         top.setSpacing(8)
 
-        self.word_label = QLabel("點擊上方台詞中的單詞或助詞")
+        self.word_label = QLabel("点击上方台词中的单词或助词")
         self.word_label.setStyleSheet("font-size: 20px; font-weight: 500; background: transparent;")
         top.addWidget(self.word_label)
 
@@ -708,28 +708,28 @@ class LookupDetailPanel(QFrame):
         top.addWidget(self.meta_label)
         top.addStretch()
 
-        self.audio_btn = QPushButton("試聽")
-        self.audio_btn.setToolTip("試聽這句台詞的原聲語音 (Ctrl+P)")
+        self.audio_btn = QPushButton("试听")
+        self.audio_btn.setToolTip("试听这句台词的原声语音 (Ctrl+P)")
         self.audio_btn.clicked.connect(self.audio_preview_requested.emit)
         top.addWidget(self.audio_btn)
 
         self.more_btn = QPushButton("⋯")
         self.more_btn.setObjectName("GhostBtn")
-        self.more_btn.setToolTip("網頁辭典與複製提問")
+        self.more_btn.setToolTip("网页词典与复制提问")
         self.more_btn.setEnabled(False)
         self.more_menu = QMenu(self.more_btn)
-        web_menu = self.more_menu.addMenu("在 GalAnki 查網頁辭典")
+        web_menu = self.more_menu.addMenu("在 GalAnki 查网页词典")
         for site_id, site_label, _tpl in WEB_LOOKUP_SITES:
             act = web_menu.addAction(site_label)
             act.triggered.connect(lambda _checked=False, sid=site_id: self.open_web_lookup(sid))
-        self.more_menu.addAction("複製 AI 提問", self._emit_copy_prompt)
+        self.more_menu.addAction("复制 AI 提问", self._emit_copy_prompt)
         self.more_btn.setMenu(self.more_menu)
         top.addWidget(self.more_btn)
 
-        self.mine_btn = QPushButton("一鍵收錄")
+        self.mine_btn = QPushButton("一键收录")
         self.mine_btn.setObjectName("MineBtn")
         self.mine_btn.setToolTip(
-            "左鍵直接寫入 Anki（右下角可撤銷）；按住 Shift 點擊可先編輯 (Ctrl+Enter)"
+            "左键直接写入 Anki（右下角可撤销）；按住 Shift 点击可先编辑 (Ctrl+Enter)"
         )
         self.mine_btn.setEnabled(False)
         self.mine_btn.clicked.connect(self._emit_mine)
@@ -745,7 +745,7 @@ class LookupDetailPanel(QFrame):
         self.trace_line.addWidget(self.trace_label, 1)
         self.study_link = StudyLink()
         self.trace_line.addWidget(self.study_link)
-        self.pitch_button = QPushButton("音調")
+        self.pitch_button = QPushButton("音调")
         self.pitch_button.setObjectName("GhostBtn")
         self.pitch_button.setCheckable(True)
         self.pitch_button.hide()
@@ -757,7 +757,7 @@ class LookupDetailPanel(QFrame):
         self.pitch_button.toggled.connect(self.pitch_widget.setVisible)
         layout.addWidget(self.pitch_widget)
 
-        # 語塊／獨立詞切換與多候選原形列
+        # 语块／独立词切换与多候选原形列
         self.alt_bar = QWidget()
         self.alt_bar.setStyleSheet("background: transparent;")
         self.alt_layout = _AdaptiveFlowLayout(self.alt_bar, margin=0, h_spacing=5, v_spacing=4)
@@ -769,7 +769,7 @@ class LookupDetailPanel(QFrame):
         self.tabs = QTabWidget()
 
         self.bi_view = _TileScrollView()
-        self.tabs.addTab(self.bi_view, "本句義")
+        self.tabs.addTab(self.bi_view, "本句义")
 
         self.mono_view = _TileScrollView()
         self.tabs.addTab(self.mono_view, "日日")
@@ -781,15 +781,15 @@ class LookupDetailPanel(QFrame):
         self.tabs.addTab(self.grammar_view, "句型拆解")
 
         self.assoc_view = _TileScrollView()
-        self.tabs.addTab(self.assoc_view, "關聯詞")
+        self.tabs.addTab(self.assoc_view, "关联词")
 
         self.usage_view = QTextBrowser()
-        self.tabs.addTab(self.usage_view, "變化與用法")
+        self.tabs.addTab(self.usage_view, "变化与用法")
         layout.addWidget(self.tabs, 1)
         self._apply_palette_styles()
 
     def open_web_lookup(self, site_id: str = "kotobank") -> str:
-        """僅於使用者手動點擊時在程式內開啟原形或語塊的網頁辭典（不自動觸發、不傳整句）。"""
+        """仅在使用者手动点击时在程式内打开原形或语块的网页词典（不自动触发、不传整句）。"""
         tok = self._current_token
         if tok is None:
             return ""
@@ -913,10 +913,10 @@ class LookupDetailPanel(QFrame):
         if particle is not None:
             view.add_block(
                 _make_particle_card(particle, p),
-                f"助詞 [{particle.level}] {particle.role} {particle.meaning}",
+                f"助词 [{particle.level}] {particle.role} {particle.meaning}",
             )
 
-        # 1) 片假名外來語：優先以清晰長方形格子顯示英文／外文原詞
+        # 1) 片假名外来语：优先以清晰长方形格子显示英文／外文原词
         origins = extract_loanword_origins(entries, term, max_items=3) if (term and entries) else []
         if origins:
             origin_widgets = [_make_origin_tile(o, p) for o in origins]
@@ -950,9 +950,9 @@ class LookupDetailPanel(QFrame):
             if fallback_label:
                 eyebrow = fallback_label
             elif references:
-                eyebrow = "本句義"
+                eyebrow = "本句义"
             elif is_contextual_override:
-                eyebrow = "本句義"
+                eyebrow = "本句义"
             else:
                 eyebrow = ""
             view.add_block(
@@ -974,7 +974,7 @@ class LookupDetailPanel(QFrame):
                     view.add_section_header(label, p)
                 view.add_muted_hint(text, p)
 
-        # 來源與其他義項：雙語詳情頁預設收折，展開才看次義、來源詞典與繁簡原文
+        # 来源与其他义项：双语详情页默认收折，展开才看次义、来源词典与繁简原文
         source_rows: list[str] = []
         seen_src: set[str] = set()
         for s_item in (senses_items or []):
@@ -988,9 +988,9 @@ class LookupDetailPanel(QFrame):
         if collapsible_more and (other_senses or source_rows):
             extra_count = len(other_senses)
             btn_text = (
-                f"展開其他義項與來源（+{extra_count}）"
+                f"展开其他义项与来源（+{extra_count}）"
                 if extra_count
-                else "展開詞典來源"
+                else "展开词典来源"
             )
             toggle_btn = QPushButton(btn_text)
             toggle_btn.setObjectName("GhostBtn")
@@ -1010,7 +1010,7 @@ class LookupDetailPanel(QFrame):
                     flow.add_tile(_make_sense_tile(label_txt, p))
                 dl.addWidget(flow)
             if source_rows:
-                src_lbl = QLabel("來源：" + " ／ ".join(source_rows[:3]))
+                src_lbl = QLabel("来源：" + " ／ ".join(source_rows[:3]))
                 src_lbl.setWordWrap(True)
                 src_lbl.setStyleSheet(f"font-size: 11.5px; color: {p.text_muted}; background: transparent;")
                 dl.addWidget(src_lbl)
@@ -1018,21 +1018,21 @@ class LookupDetailPanel(QFrame):
 
             def _toggle_drawer(checked: bool, b: QPushButton = toggle_btn, d: QWidget = drawer, base_txt: str = btn_text) -> None:
                 d.setVisible(checked)
-                b.setText("收合其他義項與來源" if checked else base_txt)
+                b.setText("收合其他义项与来源" if checked else base_txt)
 
             toggle_btn.toggled.connect(_toggle_drawer)
             view.add_block(toggle_btn)
             view.add_block(drawer)
         elif other_senses:
             if primary:
-                view.add_section_header("其他釋義", p)
+                view.add_section_header("其他释义", p)
             tiles = [_make_sense_tile(s, p) for s in other_senses[:5]]
             view.add_flow_tiles(tiles, other_senses[:5])
             if source_rows:
-                view.add_muted_hint("來源：" + " ／ ".join(source_rows[:2]), p)
+                view.add_muted_hint("来源：" + " ／ ".join(source_rows[:2]), p)
 
     def set_sentence_analysis(self, analysis: SentenceGrammarAnalysis | None) -> None:
-        """更新「句型拆解」分頁：主幹 → 結構分塊格子 → 修飾邏輯鏈 → 命中句型 → 活用拆解。"""
+        """更新「句型拆解」分页：主干 → 结构分块格子 → 修饰逻辑链 → 命中句型 → 活用拆解。"""
         self._current_analysis = analysis
         self.grammar_view.clear()
         p = get_palette(self._theme_name)
@@ -1041,14 +1041,14 @@ class LookupDetailPanel(QFrame):
         if analysis is None:
             if g_idx >= 0:
                 self.tabs.setTabText(g_idx, "句型拆解")
-            self.grammar_view.add_muted_hint("收到日語台詞後會自動拆解句子主幹、修飾邏輯與 N5→N1 句型。", p)
+            self.grammar_view.add_muted_hint("收到日语台词后会自动拆解句子主干、修饰逻辑与 N5→N1 句型。", p)
             return
 
         hit_cnt = len(analysis.grammar_hits)
         if g_idx >= 0:
             self.tabs.setTabText(g_idx, f"句型拆解 ({hit_cnt})" if hit_cnt else "句型拆解")
 
-        # 1) 句子主幹（1 秒看懂主語／前件 → 核心結論）
+        # 1) 句子主干（1 秒看懂主语／前件 → 核心结论）
         if analysis.skeleton_predicate:
             spine = QFrame()
             spine.setStyleSheet(
@@ -1059,13 +1059,13 @@ class LookupDetailPanel(QFrame):
             sv.setContentsMargins(11, 8, 11, 8)
             sv.setSpacing(3)
 
-            head = QLabel("句子主幹")
+            head = QLabel("句子主干")
             head.setStyleSheet(
                 f"font-size: 11px; font-weight: 500; color: {p.accent_pink}; background: transparent; border: none;"
             )
             sv.addWidget(head)
 
-            topic_s = html.escape(analysis.skeleton_topic or "（省略主語）")
+            topic_s = html.escape(analysis.skeleton_topic or "（省略主语）")
             pred_s = html.escape(analysis.skeleton_predicate)
             main_lbl = QLabel(
                 soften_rich_html(
@@ -1088,28 +1088,28 @@ class LookupDetailPanel(QFrame):
 
             self.grammar_view.add_block(
                 spine,
-                f"主幹: {analysis.skeleton_topic} -> {analysis.skeleton_predicate}\n{analysis.reading_order_hint}",
+                f"主干: {analysis.skeleton_topic} -> {analysis.skeleton_predicate}\n{analysis.reading_order_hint}",
             )
 
-        # 2) 結構分塊（自適應長方形文節格子）
+        # 2) 结构分块（自适应长方形文节格子）
         if analysis.chunks:
-            self.grammar_view.add_section_header("分段讀這句話", p, subtitle="從左往右看，每一段在說什麼")
+            self.grammar_view.add_section_header("分段读这句话", p, subtitle="从左往右看，每一段在说什么")
             chunk_tiles = [_make_chunk_tile(ch, p) for ch in analysis.chunks]
             chunk_plain = [f"[{ch.role_label}] {ch.text} {ch.gloss}".strip() for ch in analysis.chunks]
             self.grammar_view.add_flow_tiles(chunk_tiles, chunk_plain, h_spacing=6, v_spacing=6)
 
-        # 3) 修飾與邏輯鏈（明確指出誰修飾誰）
+        # 3) 修饰与逻辑链（明确指出谁修饰谁）
         if analysis.logic_relations:
-            self.grammar_view.add_section_header("修飾與邏輯鏈", p, subtitle="誰修飾誰")
+            self.grammar_view.add_section_header("修饰与逻辑链", p, subtitle="谁修饰谁")
             for rel in analysis.logic_relations:
                 self.grammar_view.add_block(
                     _make_relation_card(rel, p),
                     f"{rel.source} --{rel.relation}--> {rel.target} {rel.explanation}".strip(),
                 )
 
-        # 4) 命中句型（點擊可跳轉至語法技能樹）
+        # 4) 命中句型（点击可跳转至语法技能树）
         if analysis.grammar_hits:
-            self.grammar_view.add_section_header("這句用到的說法", p)
+            self.grammar_view.add_section_header("这句用到的说法", p)
             for hit in analysis.grammar_hits:
                 self.grammar_view.add_block(
                     _make_pattern_card(hit, p, self.blueprint_requested.emit),
@@ -1122,19 +1122,19 @@ class LookupDetailPanel(QFrame):
             card.linkActivated.connect(lambda _url, target=lesson: self.lesson_requested.emit(target))
             self.grammar_view.add_block(card, f"{lesson.lemma} → {lesson.surface}　{lesson.rule}")
 
-        # 5) 活用拆解（長方形膠囊）
+        # 5) 活用拆解（长方形胶囊）
         if analysis.conjugation_notes:
             self.grammar_view.add_section_header("活用拆解", p)
             conj_tiles = [_make_sense_tile(note, p) for note in analysis.conjugation_notes]
             self.grammar_view.add_flow_tiles(conj_tiles, analysis.conjugation_notes)
 
-        # 底部快速開啟完整語法技能樹按鈕
+        # 底部快速打开完整语法技能树按钮
         footer = QWidget()
         footer.setStyleSheet("background: transparent;")
         fl = QHBoxLayout(footer)
         fl.setContentsMargins(0, 2, 0, 0)
         fl.addStretch()
-        tree_btn = QPushButton("開啟語法技能樹（173 條 N5→N1）")
+        tree_btn = QPushButton("打开语法技能树（173 条 N5→N1）")
         tree_btn.setObjectName("GhostBtn")
         tree_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         tree_btn.clicked.connect(lambda _c=False: self.blueprint_requested.emit(""))
@@ -1142,7 +1142,7 @@ class LookupDetailPanel(QFrame):
         self.grammar_view.add_block(footer)
 
     def set_word_associations(self, tree: WordAssociationTree | None) -> None:
-        """更新「關聯詞」分頁：自適應長方形格子，只保留核心重點與熟詞錨點。"""
+        """更新「关联词」分页：自适应长方形格子，只保留核心重点与熟词锚点。"""
         self._current_assoc = tree
         self.assoc_view.clear()
         p = get_palette(self._theme_name)
@@ -1150,13 +1150,13 @@ class LookupDetailPanel(QFrame):
 
         if tree is None or tree.is_empty():
             if a_idx >= 0:
-                self.tabs.setTabText(a_idx, "關聯詞")
-            self.assoc_view.add_muted_hint("點選單詞後顯示易混辨析、常用複合詞與同字熟詞。", p)
+                self.tabs.setTabText(a_idx, "关联词")
+            self.assoc_view.add_muted_hint("点击单词后显示易混辨析、常用复合词与同字熟词。", p)
             return
 
         cnt = tree.total_nodes()
         if a_idx >= 0:
-            self.tabs.setTabText(a_idx, f"關聯詞 ({cnt})" if cnt else "關聯詞")
+            self.tabs.setTabText(a_idx, f"关联词 ({cnt})" if cnt else "关联词")
 
         def _add_group(title: str, nodes: list[RelatedWordNode], subtitle: str = "") -> None:
             if not nodes:
@@ -1166,13 +1166,13 @@ class LookupDetailPanel(QFrame):
             plain = [f"{'✓ ' if n.is_known else ''}{n.term} {n.tag} {n.meaning}".strip() for n in nodes]
             self.assoc_view.add_flow_tiles(tiles, plain)
 
-        _add_group("易混辨析", tree.confusables, subtitle="自他動詞／同音異字")
-        _add_group("常用複合", tree.compounds)
+        _add_group("易混辨析", tree.confusables, subtitle="自他动词／同音异字")
+        _add_group("常用复合", tree.compounds)
         fam_sub = " / ".join(tree.kanji_roots[:2]) if tree.kanji_roots else ""
-        _add_group("同字詞族", tree.kanji_family, subtitle=fam_sub)
+        _add_group("同字词族", tree.kanji_family, subtitle=fam_sub)
 
         if tree.game_recurrences:
-            self.assoc_view.add_section_header("劇本例句", p)
+            self.assoc_view.add_section_header("剧本例句", p)
             for gr in tree.game_recurrences:
                 card = QFrame()
                 card.setStyleSheet(
@@ -1199,14 +1199,14 @@ class LookupDetailPanel(QFrame):
                 self.assoc_view.add_block(card, f"{spk}{gr.text} {gr.translation}".strip())
 
     def clear_token(self) -> None:
-        """清空目前選取單詞狀態，避免新台詞無自動選詞時誤收錄上一句的殘留詞彙。"""
+        """清空目前选取单词状态，避免新台词无自动选词时误收录上一句的残留词汇。"""
         self._current_token = None
         self._single_token = None
         self._phrase_token = None
         self._showing_phrase = False
         self._last_args = None
         self._sentence_tokens = ()
-        self.word_label.setText("點擊上方台詞中的單詞或助詞")
+        self.word_label.setText("点击上方台词中的单词或助词")
         self.reading_label.setText("")
         self.meta_label.setText("")
         self.trace_label.setText("")
@@ -1217,7 +1217,7 @@ class LookupDetailPanel(QFrame):
         self.pitch_button.hide()
         self.pitch_widget.hide()
         self._clear_alt_bar()
-        self.mine_btn.setText("一鍵收錄")
+        self.mine_btn.setText("一键收录")
         self.mine_btn.setEnabled(False)
         self.more_btn.setEnabled(False)
         self.usage_view.clear()
@@ -1276,7 +1276,7 @@ class LookupDetailPanel(QFrame):
 
         meta_parts: list[str] = []
         if self._showing_phrase:
-            meta_parts.append("語塊")
+            meta_parts.append("语块")
         if match and match.pitches:
             meta_parts.append("[" + "/".join(match.pitches[:3]) + "]")
         if match and match.frequency is not None:
@@ -1298,7 +1298,7 @@ class LookupDetailPanel(QFrame):
         lesson = lesson_for_token(token) if not particle_info else None
         trace_parts: list[str] = []
         if particle_info:
-            trace_parts.append("助詞")
+            trace_parts.append("助词")
         elif match and match.all_entries:
             pos_friendly = explain_pos_friendly(match.all_entries[0].pos)
             if pos_friendly:
@@ -1318,11 +1318,11 @@ class LookupDetailPanel(QFrame):
         has_alt_widgets = False
         if self._phrase_token is not None and self._single_token is not None:
             if self._showing_phrase:
-                sw = QPushButton(f"改看獨立詞：{self._single_token.surface}")
+                sw = QPushButton(f"改看独立词：{self._single_token.surface}")
                 sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(False))
             else:
-                sw = QPushButton(f"看完整語塊：{self._phrase_token.surface}")
+                sw = QPushButton(f"看完整语块：{self._phrase_token.surface}")
                 sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(True))
             self.alt_layout.addWidget(sw)
@@ -1341,7 +1341,7 @@ class LookupDetailPanel(QFrame):
         if has_alt_widgets:
             self.alt_bar.show()
 
-        self.mine_btn.setText("追加例句" if already_known else "一鍵收錄")
+        self.mine_btn.setText("追加例句" if already_known else "一键收录")
 
         ctx_meaning, ctx_basis, ctx_usage, ctx_contrast = analyze_lookup_context(
             token, sentence, translation, tokens=self._sentence_tokens
@@ -1356,7 +1356,7 @@ class LookupDetailPanel(QFrame):
             )
         )
         if match:
-            by_lang = match.senses_by_language(max_per_lang=6, convert_tw=True)
+            by_lang = match.senses_by_language(max_per_lang=6)
             zh_items = by_lang["zh"]
             ja_items = by_lang["ja"]
             en_items = by_lang["en"]
@@ -1365,26 +1365,26 @@ class LookupDetailPanel(QFrame):
             if not zh_items and not context_gloss_is_chinese(ctx_meaning):
                 if en_items:
                     bi_display_items = en_items
-                    fallback_label = "日英備援"
+                    fallback_label = "日英备援"
                 elif ja_items:
                     bi_display_items = ja_items
-                    fallback_label = "日日備援"
+                    fallback_label = "日日备援"
                     if not ctx_meaning:
                         ctx_meaning = ja_items[0].text
 
             usage_line = ctx_usage.split("\n")[-1] if (lesson and ctx_usage) else ctx_usage
             ref_rows: list[tuple[str, str]] = []
             if ctx_basis:
-                ref_rows.append(("語境依據", ctx_basis))
+                ref_rows.append(("语境依据", ctx_basis))
             if usage_line:
                 ref_rows.append(("本句用法", usage_line))
             if ctx_contrast:
-                ref_rows.append(("語境對照", ctx_contrast))
+                ref_rows.append(("语境对照", ctx_contrast))
             references = tuple(ref_rows)
             self._populate_entries_view(
                 self.bi_view,
                 match.bilingual_entries,
-                "雙語詞典未收錄此詞，可在「工具 → 詞典管理」檢查。",
+                "双语词典未收录此词，可在「工具 → 词典管理」检查。",
                 particle=particle_info,
                 context_meaning=ctx_meaning,
                 term=lemma,
@@ -1398,7 +1398,7 @@ class LookupDetailPanel(QFrame):
             self._populate_entries_view(
                 self.mono_view,
                 match.monolingual_entries,
-                "單語詞典未收錄此詞（可在「工具 → 詞典管理」啟用日日詞典）。",
+                "单语词典未收录此词（可在「工具 → 词典管理」启用日日词典）。",
                 particle=particle_info,
                 term="",
                 senses_items=ja_items,
@@ -1406,7 +1406,7 @@ class LookupDetailPanel(QFrame):
             self._populate_entries_view(
                 self.en_view,
                 match.bilingual_entries,
-                "日英詞典未收錄此詞（可在「工具 → 詞典管理」設定 JMdict／Jitendex 備援）。",
+                "日英词典未收录此词（可在「工具 → 词典管理」设置 JMdict／Jitendex 备援）。",
                 particle=None,
                 term="",
                 senses_items=en_items,
@@ -1417,21 +1417,21 @@ class LookupDetailPanel(QFrame):
                                         references=(("", p_note),))
             self._populate_entries_view(self.mono_view, [], "", particle=particle_info)
             self.en_view.clear()
-            self.en_view.add_muted_hint("助詞請參考「本句義」分頁的功能與接續說明。", p)
+            self.en_view.add_muted_hint("助词请参考「本句义」分页的功能与接续说明。", p)
         else:
             ref_rows_nf = [
                 (lbl, txt)
-                for lbl, txt in (("語境依據", ctx_basis), ("本句用法", ctx_usage), ("語境對照", ctx_contrast))
+                for lbl, txt in (("语境依据", ctx_basis), ("本句用法", ctx_usage), ("语境对照", ctx_contrast))
                 if txt
             ]
-            hint = "" if (ctx_meaning or ref_rows_nf) else f"詞典無「{token.surface}」詞條，可從「⋯」開啟網頁辭典。"
+            hint = "" if (ctx_meaning or ref_rows_nf) else f"词典无「{token.surface}」词条，可从「⋯」打开网页词典。"
             self._populate_entries_view(self.bi_view, [], hint, lesson=lesson,
                                         preview=token.surface == token.lemma, context_meaning=ctx_meaning,
                                         references=tuple(ref_rows_nf))
             self.mono_view.clear()
-            self.mono_view.add_muted_hint(f"詞典無「{token.surface}」詞條。", p)
+            self.mono_view.add_muted_hint(f"词典无「{token.surface}」词条。", p)
             self.en_view.clear()
-            self.en_view.add_muted_hint(f"日英詞典無「{token.surface}」詞條。", p)
+            self.en_view.add_muted_hint(f"日英词典无「{token.surface}」词条。", p)
 
         self._append_amber_intuition_card(token, sentence)
 
@@ -1441,7 +1441,7 @@ class LookupDetailPanel(QFrame):
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.bi_view))
 
     def _append_amber_intuition_card(self, token: Token, sentence: str) -> None:
-        """在「本句義」下方附上 3 格精簡 Amber 語感卡片（消除空白並引導進入系統微課）。"""
+        """在「本句义」下方附上 3 格精简 Amber 语感卡片（消除空白并引导进入系统微课）。"""
         p = get_palette(self._theme_name)
         items = build_amber_token_intuition(token, sentence, self._current_analysis, self.study_link.focus)
         self._last_intuition_items = items
@@ -1459,16 +1459,16 @@ class LookupDetailPanel(QFrame):
 
         head = QHBoxLayout()
         head.setSpacing(6)
-        title_lbl = QLabel("💡 Amber 語感一句話 · 為什麼這句這樣說？")
+        title_lbl = QLabel("💡 Amber 语感一句话 · 为什么这句这样说？")
         title_lbl.setStyleSheet(
             f"font-size:12px; font-weight:500; color:{p.accent_lilac}; background:transparent; border:none;"
         )
         head.addWidget(title_lbl)
         head.addStretch()
         if self.study_link.focus is not None:
-            concept_title = CONCEPTS[self.study_link.focus.key].title if self.study_link.focus.key in CONCEPTS else "系統微課"
+            concept_title = CONCEPTS[self.study_link.focus.key].title if self.study_link.focus.key in CONCEPTS else "系统微课"
             short_ct = concept_title[:12] + ("…" if len(concept_title) > 12 else "")
-            link_btn = QPushButton(f"打開「{short_ct}」微課 →")
+            link_btn = QPushButton(f"打开「{short_ct}」微课 →")
             link_btn.setObjectName("GhostBtn")
             link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
             link_btn.setStyleSheet("padding:2px 8px; font-size:11.5px;")
@@ -1499,13 +1499,13 @@ class LookupDetailPanel(QFrame):
             cl.addWidget(vlbl)
             grid.addWidget(cell, 0, col)
         vl.addLayout(grid)
-        # plain_text 留空以維持 bi_view.toPlainText() 純淨為詞典與語境釋義
+        # plain_text 留空以维持 bi_view.toPlainText() 纯净为词典与语境释义
         self.bi_view.add_block(box, "")
 
 
 @lru_cache(maxsize=1)
 def _kwin_blur_function():
-    # Fedora 的 KF6 提供 C++ 介面；找不到相容符號時保留半透明底色。
+    # Fedora 的 KF6 提供 C++ 介面；找不到相容符号时保留半透明底色。
     try:
         library = ctypes.CDLL("libKF6WindowSystem.so.6")
         blur = getattr(library, "_ZN14KWindowEffects16enableBlurBehindEP7QWindowbRK7QRegion")
@@ -1517,7 +1517,7 @@ def _kwin_blur_function():
 
 
 class OverlayLookupPopup(QFrame):
-    """附屬在透明覆蓋層上方的極簡懸停查詞卡（1 行活用摘要＋4 顆不搶焦點按鈕，置頂於全螢幕 mpv 之上）。"""
+    """附属在透明复盖层上方的极简悬停查词卡（1 行活用摘要＋4 颗不抢焦点按钮，置顶于全屏幕 mpv 之上）。"""
 
     lesson_requested = Signal(object)
     mine_requested = Signal(object)
@@ -1575,20 +1575,20 @@ class OverlayLookupPopup(QFrame):
         )
         layout.addWidget(self.pitch_widget)
 
-        # 精簡單行活用／詞性摘要（不放多餘跳轉連結，保持沉浸）
+        # 精简单行活用／词性摘要（不放多余跳转链接，保持沉浸）
         self.conj_label = QLabel("")
         self.conj_label.setWordWrap(True)
         self.conj_label.hide()
         layout.addWidget(self.conj_label)
 
-        # 片假名外來語英文／原語小膠囊
+        # 片假名外来语英文／原语小胶囊
         self.origin_label = QLabel("")
         self.origin_label.setWordWrap(True)
         self.origin_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.origin_label.hide()
         layout.addWidget(self.origin_label)
 
-        # 多候選 1 點切換列
+        # 多候选 1 点切换列
         self.alt_bar = QWidget()
         self.alt_bar.setStyleSheet("background: transparent;")
         self.alt_layout = _AdaptiveFlowLayout(self.alt_bar, margin=0, h_spacing=5, v_spacing=4)
@@ -1613,19 +1613,19 @@ class OverlayLookupPopup(QFrame):
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
 
-        self.mine_btn = QPushButton("一鍵收錄")
+        self.mine_btn = QPushButton("一键收录")
         self.mine_btn.setObjectName("MineBtn")
         self.mine_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.mine_btn.setToolTip(
-            "左鍵直接寫入 Anki（原聲＋截圖，右下角可撤銷）；Shift+點擊可先編輯"
+            "左键直接写入 Anki（原声＋截图，右下角可撤销）；Shift+点击可先编辑"
         )
         self.mine_btn.clicked.connect(self._on_mine)
         btn_row.addWidget(self.mine_btn, 1)
 
-        self.audio_btn = QPushButton("試聽")
+        self.audio_btn = QPushButton("试听")
         self.audio_btn.setFixedWidth(50)
         self.audio_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.audio_btn.setToolTip("試聽本句聲優原聲")
+        self.audio_btn.setToolTip("试听本句声优原声")
         self.audio_btn.clicked.connect(self.audio_preview_requested.emit)
         btn_row.addWidget(self.audio_btn)
 
@@ -1633,15 +1633,15 @@ class OverlayLookupPopup(QFrame):
         self.workbench_btn.setFixedWidth(50)
         self.workbench_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.workbench_btn.setToolTip(
-            "左鍵開啟邏輯拆解工作台；Shift+點擊加入「待拆解」隊列，稍後復盤不中斷遊玩"
+            "左键打开逻辑拆解工作台；Shift+点击加入「待拆解」队列，稍后复盘不中断游玩"
         )
         self.workbench_btn.clicked.connect(self._on_workbench)
         btn_row.addWidget(self.workbench_btn)
 
-        self.prompt_btn = QPushButton("提問")
+        self.prompt_btn = QPushButton("提问")
         self.prompt_btn.setFixedWidth(50)
         self.prompt_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.prompt_btn.setToolTip("複製提問詞給 Gemini / ChatGPT")
+        self.prompt_btn.setToolTip("复制提问词给 Gemini / ChatGPT")
         self.prompt_btn.clicked.connect(self._on_copy_prompt)
         btn_row.addWidget(self.prompt_btn)
 
@@ -1713,7 +1713,7 @@ class OverlayLookupPopup(QFrame):
         self._theme_name = theme_name
         p = get_palette(theme_name)
         dark = theme_name == "starlight"
-        # 自包含浮動卡樣式：無論主視窗為淺色或深色主題，查詞卡內所有按鈕（「其他」候選、試聽／拆解／提問、一鍵收錄）皆維持護眼高可讀對比！
+        # 自包含浮动卡样式：无论主窗口为浅色或深色主题，查词卡内所有按钮（「其他」候选、试听／拆解／提问、一键收录）皆维持护眼高可读对比！
         btn_bg = "#2b313d" if dark else "#eae4d8"
         btn_hover = "#363e4d" if dark else "#dfd7c7"
         btn_border = "#454e61" if dark else "#cfc6b5"
@@ -1956,7 +1956,7 @@ class OverlayLookupPopup(QFrame):
         self.title_label.setText(lemma)
         pitch_txt = f" [{'/'.join(match.pitches[:2])}]" if (match and match.pitches) else ""
         freq_txt = f" {_frequency_hint(match.frequency)}" if (match and match.frequency) else ""
-        phrase_tag = "語塊 · " if self._showing_phrase else ""
+        phrase_tag = "语块 · " if self._showing_phrase else ""
         self.reading_label.setText(f"{phrase_tag}{reading}{pitch_txt}{freq_txt}")
         self.pitch_widget.set_pitch(
             reading=reading or lemma,
@@ -1964,15 +1964,15 @@ class OverlayLookupPopup(QFrame):
             dark_mode=(self._theme_name == "starlight"),
         )
 
-        # 1 行精簡活用／詞性摘要（無多餘跳轉連結）
+        # 1 行精简活用／词性摘要（无多余跳转链接）
         self._lesson = lesson_for_token(token, preview=False) if not particle_info else None
         conj_parts: list[str] = []
         if particle_info is not None:
-            conj_parts.append(f"助詞 [{particle_info.level}] {particle_info.role}（{particle_info.formula}）")
+            conj_parts.append(f"助词 [{particle_info.level}] {particle_info.role}（{particle_info.formula}）")
         elif self._lesson is not None:
             form_title = FORMS[self._lesson.form][2] if self._lesson.expanded else FORMS[self._lesson.form][0]
             if self._lesson.expanded:
-                conj_parts.append(f"口語縮約：{self._lesson.expanded} → {self._lesson.surface}（{form_title}）")
+                conj_parts.append(f"口语缩约：{self._lesson.expanded} → {self._lesson.surface}（{form_title}）")
             else:
                 conj_parts.append(f"{form_title}：{self._lesson.lemma} → {self._lesson.surface}")
             if self._lesson.rule:
@@ -1991,7 +1991,7 @@ class OverlayLookupPopup(QFrame):
         else:
             self.conj_label.hide()
 
-        # 片假名外來語英文原詞標記
+        # 片假名外来语英文原词标记
         origins = (
             extract_loanword_origins(match.bilingual_entries, lemma, max_items=2)
             if (match and particle_info is None and is_katakana_loanword(lemma))
@@ -2007,12 +2007,12 @@ class OverlayLookupPopup(QFrame):
         has_alt_widgets = False
         if self._phrase_token is not None and self._single_token is not None:
             if self._showing_phrase:
-                sw = QPushButton(f"獨立詞：{self._single_token.surface}")
+                sw = QPushButton(f"独立词：{self._single_token.surface}")
                 sw.setObjectName("AltChipBtn")
                 sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(False))
             else:
-                sw = QPushButton(f"語塊：{self._phrase_token.surface}")
+                sw = QPushButton(f"语块：{self._phrase_token.surface}")
                 sw.setObjectName("AltChipBtn")
                 sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(True))
@@ -2042,7 +2042,7 @@ class OverlayLookupPopup(QFrame):
             parts.append(ctx_usage or particle_info.meaning)
         elif match:
             kind = dict_preference
-            by_lang = match.senses_by_language(max_per_lang=3, convert_tw=True)
+            by_lang = match.senses_by_language(max_per_lang=3)
             base = match.best_concise_meaning(kind, strict=True)
             if kind == "monolingual":
                 if by_lang["ja"]:
@@ -2052,7 +2052,7 @@ class OverlayLookupPopup(QFrame):
                 else:
                     fb = ctx_meaning or (by_lang["zh"][0].text if by_lang["zh"] else (by_lang["en"][0].text if by_lang["en"] else ""))
                     if fb:
-                        parts.append("雙語備援")
+                        parts.append("双语备援")
                         parts.append(fb)
             else:
                 if ctx_basis:
@@ -2061,10 +2061,10 @@ class OverlayLookupPopup(QFrame):
                 if has_zh_meaning:
                     parts.append(ctx_meaning or by_lang["zh"][0].text)
                 elif by_lang["en"]:
-                    parts.append("日英備援")
+                    parts.append("日英备援")
                     parts.append(ctx_meaning or by_lang["en"][0].text)
                 elif by_lang["ja"]:
-                    parts.append("日日備援")
+                    parts.append("日日备援")
                     parts.append(by_lang["ja"][0].text)
                 elif base:
                     parts.append(base)
@@ -2077,13 +2077,13 @@ class OverlayLookupPopup(QFrame):
                 parts.append(f"【{ctx_basis}】")
             parts.extend(text for text in (ctx_meaning, ctx_usage, ctx_contrast) if text)
         if not any(parts):
-            parts.append("詞典暫無此詞條，可直接收錄原句或複製提問。")
+            parts.append("词典暂无此词条，可直接收录原句或复制提问。")
 
         self.def_label.setText("\n".join(parts))
         self.def_label.adjustSize()
         want_scroll_h = min(150, max(54, self.def_label.sizeHint().height() + 10))
         self._definition_scroll.setMinimumHeight(want_scroll_h)
-        self.mine_btn.setText("追加例句" if already_known else "一鍵收錄")
+        self.mine_btn.setText("追加例句" if already_known else "一键收录")
         self.adjustSize()
         if show:
             self.show()

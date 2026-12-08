@@ -1,4 +1,4 @@
-"""Amber.L（@amberjapanese）零摩擦「開始學習」首頁：六階路線進度條、今日 3 分鐘微課、3 秒語感熱身與一鍵實戰沉浸。"""
+"""Amber.L（@amberjapanese）零摩擦「开始学习」首页：六阶路线进度条、今日 3 分钟微课、3 秒语感热身与一键实战沉浸。"""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ from galgame_anki.ui.theme import get_palette
 
 
 class _ClickableStageCard(QFrame):
-    """可點擊的單一階段卡片（Stage 0 → Stage 5）。"""
+    """可点击的单一阶段卡片（Stage 0 → Stage 5）。"""
 
     clicked = Signal(str)  # first_pending concept_key
 
@@ -59,7 +59,7 @@ class _ClickableStageCard(QFrame):
     ) -> None:
         self._target_key = target_key
         p = get_palette(theme_name)
-        self.setToolTip(f"Stage {order} · {short_title}\n{mindset}\n點擊立即進入此階段微課")
+        self.setToolTip(f"Stage {order} · {short_title}\n{mindset}\n点击立即进入此阶段微课")
 
         if state == "current":
             self.setStyleSheet(
@@ -107,11 +107,11 @@ class _ClickableStageCard(QFrame):
 
 
 class _ActionRowCard(QFrame):
-    """一鍵實戰沉浸啟動列（看動畫 mpv / 玩 Galgame / 讀小說與貼句拆解）。"""
+    """一键实战沉浸启动列（看动画 mpv / 玩 Galgame / 读小说与贴句拆解）。"""
 
     clicked = Signal()
 
-    def __init__(self, title: str, desc: str, action_text: str = "啟動 →", parent: QWidget | None = None) -> None:
+    def __init__(self, title: str, desc: str, action_text: str = "启动 →", parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
@@ -153,9 +153,10 @@ class _ActionRowCard(QFrame):
 
 
 class AmberStartHomeWidget(QWidget):
-    """Amber.L 零摩擦「開始學習」主頁：3 秒熱身、今日 3 分鐘微課、6 階路線與一鍵實戰沉浸。"""
+    """Amber.L 零摩擦「开始学习」主页：3 秒热身、今日 3 分钟微课、6 阶路线与一键实战沉浸。"""
 
     start_lesson_requested = Signal(str)     # concept_key
+    open_mindmap_requested = Signal()
     open_official_requested = Signal()
     open_kana_requested = Signal()
     skip_stage0_requested = Signal()
@@ -204,7 +205,7 @@ class AmberStartHomeWidget(QWidget):
         bl.setContentsMargins(14, 10, 14, 12)
         bl.setSpacing(10)
 
-        # === 1. Amber.L 六階系統自學路線條 ===
+        # === 1. Amber.L 六阶系统自学路线条 ===
         self.roadmap_card = QFrame()
         self.roadmap_card.setObjectName("CardPanel")
         rl = QVBoxLayout(self.roadmap_card)
@@ -212,11 +213,16 @@ class AmberStartHomeWidget(QWidget):
         rl.setSpacing(8)
 
         r_top = QHBoxLayout()
-        self.roadmap_title = QLabel("Amber.L 日語系統自學路線（零基礎 → 母語語感）")
+        self.roadmap_title = QLabel("Amber.L 日语系统自学路线（零基础 → 母语语感）")
         r_top.addWidget(self.roadmap_title)
         r_top.addStretch()
         self.roadmap_progress_label = QLabel("")
         r_top.addWidget(self.roadmap_progress_label)
+        self.open_mindmap_btn = QPushButton("全景逻辑思维导图 →")
+        self.open_mindmap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_mindmap_btn.setToolTip("打开交互式思维导图，一眼看穿 6 阶 26 关、173 条句型与前后逻辑关联")
+        self.open_mindmap_btn.clicked.connect(self.open_mindmap_requested.emit)
+        r_top.addWidget(self.open_mindmap_btn)
         rl.addLayout(r_top)
 
         stages_row = QHBoxLayout()
@@ -230,7 +236,7 @@ class AmberStartHomeWidget(QWidget):
         rl.addLayout(stages_row)
         bl.addWidget(self.roadmap_card)
 
-        # === 2. Hero Card：今日 3 分鐘下一步 ===
+        # === 2. Hero Card：今日 3 分钟下一步 ===
         self.hero_card = QFrame()
         self.hero_card.setObjectName("SentencePanel")
         hl = QHBoxLayout(self.hero_card)
@@ -241,7 +247,7 @@ class AmberStartHomeWidget(QWidget):
         hero_left.setSpacing(5)
         badge_row = QHBoxLayout()
         badge_row.setSpacing(6)
-        self.hero_next_badge = QLabel("今日下一步 · 約 3 分鐘")
+        self.hero_next_badge = QLabel("今日下一步 · 约 3 分钟")
         self.hero_stage_badge = QLabel("")
         badge_row.addWidget(self.hero_next_badge)
         badge_row.addWidget(self.hero_stage_badge)
@@ -260,7 +266,7 @@ class AmberStartHomeWidget(QWidget):
         hero_right = QVBoxLayout()
         hero_right.setSpacing(6)
         hero_right.setAlignment(Qt.AlignmentFlag.AlignVCenter)
-        self.start_micro_btn = QPushButton("▶  開始這堂微課（3 分鐘）")
+        self.start_micro_btn = QPushButton("▶  开始这堂微课（3 分钟）")
         self.start_micro_btn.setObjectName("PrimaryBtn")
         self.start_micro_btn.setMinimumHeight(38)
         self.start_micro_btn.setMinimumWidth(200)
@@ -270,10 +276,10 @@ class AmberStartHomeWidget(QWidget):
 
         sub_row = QHBoxLayout()
         sub_row.setSpacing(6)
-        self.stage0_shortcut_btn = QPushButton("跳過五十音，直進句子骨架")
+        self.stage0_shortcut_btn = QPushButton("跳过五十音，直进句子骨架")
         self.stage0_shortcut_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.stage0_shortcut_btn.clicked.connect(self._on_stage0_shortcut_clicked)
-        self.official_course_btn = QPushButton("官方 96 課")
+        self.official_course_btn = QPushButton("官方 96 课")
         self.official_course_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.official_course_btn.clicked.connect(self.open_official_requested.emit)
         sub_row.addWidget(self.stage0_shortcut_btn)
@@ -282,11 +288,11 @@ class AmberStartHomeWidget(QWidget):
         hl.addLayout(hero_right)
         bl.addWidget(self.hero_card)
 
-        # === 3. 下方左右雙欄：3 秒語感熱身 ＋ 10 分鐘實戰沉浸 ===
+        # === 3. 下方左右双栏：3 秒语感热身 ＋ 10 分钟实战沉浸 ===
         cols = QHBoxLayout()
         cols.setSpacing(10)
 
-        # 左欄：3 秒語感熱身卡
+        # 左栏：3 秒语感热身卡
         self.quiz_card = QFrame()
         self.quiz_card.setObjectName("CardPanel")
         ql = QVBoxLayout(self.quiz_card)
@@ -294,7 +300,7 @@ class AmberStartHomeWidget(QWidget):
         ql.setSpacing(8)
 
         qh = QHBoxLayout()
-        self.quiz_header = QLabel("⚡ 3 秒語感熱身（點選項立即開始）")
+        self.quiz_header = QLabel("⚡ 3 秒语感热身（点击项立即开始）")
         self.quiz_tag = QLabel("")
         qh.addWidget(self.quiz_header)
         qh.addStretch()
@@ -328,10 +334,10 @@ class AmberStartHomeWidget(QWidget):
         ql.addWidget(self.warmup_feedback_box)
 
         q_foot = QHBoxLayout()
-        self.warmup_next_btn = QPushButton("換一題熱身 ↻")
+        self.warmup_next_btn = QPushButton("换一题热身 ↻")
         self.warmup_next_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.warmup_next_btn.clicked.connect(self.next_warmup_question)
-        self.warmup_deep_btn = QPushButton("深入這堂微課 →")
+        self.warmup_deep_btn = QPushButton("深入这堂微课 →")
         self.warmup_deep_btn.setObjectName("GhostBtn")
         self.warmup_deep_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.warmup_deep_btn.clicked.connect(self._open_current_warmup_lesson)
@@ -342,43 +348,43 @@ class AmberStartHomeWidget(QWidget):
         ql.addStretch()
         cols.addWidget(self.quiz_card, 11)
 
-        # 右欄：10 分鐘實戰沉浸
+        # 右栏：10 分钟实战沉浸
         self.immersion_card = QFrame()
         self.immersion_card.setObjectName("CardPanel")
         il = QVBoxLayout(self.immersion_card)
         il.setContentsMargins(14, 12, 14, 12)
         il.setSpacing(7)
 
-        self.immersion_header = QLabel("🎬 10 分鐘實戰沉浸（把學到的立刻聽懂）")
+        self.immersion_header = QLabel("🎬 10 分钟实战沉浸（把学到的立刻听懂）")
         il.addWidget(self.immersion_header)
 
         self.mpv_row = _ActionRowCard(
-            "▶  看動畫 / 日劇（mpv）",
-            "自動 GPU 硬解省電 · 透明電影字幕懸停查詞＋一鍵收錄原聲",
-            "啟動 →",
+            "▶  看动画 / 日剧（mpv）",
+            "自动 GPU 硬解省电 · 透明电影字幕悬停查词＋一键收录原声",
+            "启动 →",
         )
         self.mpv_row.clicked.connect(self.start_mpv_requested.emit)
         il.addWidget(self.mpv_row)
 
         self.gal_row = _ActionRowCard(
-            "🎮  玩 Galgame 伴讀",
-            "一鍵掛載進行中遊戲或續玩最近作品 · 零干擾浮窗",
-            "啟動 →",
+            "🎮  玩 Galgame 伴读",
+            "一键挂载进行中游戏或续玩最近作品 · 零干扰浮窗",
+            "启动 →",
         )
         self.gal_row.clicked.connect(self.start_galgame_requested.emit)
         il.addWidget(self.gal_row)
 
         self.novel_row = _ActionRowCard(
-            "📖  讀小說 / 貼一句拆解",
-            "開啟剪貼簿伴讀，或直接貼上一句日文馬上畫出句子骨架",
-            "開始 →",
+            "📖  读小说 / 贴一句拆解",
+            "打开剪贴板伴读，或直接贴上一句日文马上画出句子骨架",
+            "开始 →",
         )
         self.novel_row.clicked.connect(self.start_novel_paste_requested.emit)
         il.addWidget(self.novel_row)
 
         self.queue_banner = _ActionRowCard(
-            "📌  待拆解難句隊列",
-            "看片或遊玩時存下的難句會集中在這裡，隨時點開系統拆解",
+            "📌  待拆解难句队列",
+            "看片或游玩时存下的难句会集中在这里，随时点开系统拆解",
             "查看 →",
         )
         self.queue_banner.clicked.connect(self.open_queue_requested.emit)
@@ -419,10 +425,15 @@ class AmberStartHomeWidget(QWidget):
             f"font-size:13.5px; font-weight:500; color:{p.text_primary}; background:transparent;"
         )
         self.roadmap_progress_label.setText(
-            f"已完成 {summary['done_total']} / {summary['total']} 關 · 目前：Stage {next_stage.order} {next_stage.short_title}"
+            f"已完成 {summary['done_total']} / {summary['total']} 关 · 目前：Stage {next_stage.order} {next_stage.short_title}"
         )
         self.roadmap_progress_label.setStyleSheet(
             f"font-size:12px; color:{p.accent_pink}; font-weight:500; background:transparent;"
+        )
+        self.open_mindmap_btn.setStyleSheet(
+            f"QPushButton {{ background:{p.pill_info_bg}; color:{p.accent_pink}; border:1px solid {p.border_accent}; "
+            "border-radius:8px; padding:3px 10px; font-size:11.5px; font-weight:500; }"
+            f"QPushButton:hover {{ background:{p.accent_pink}; color:#FDFBF7; }}"
         )
         for card, row in zip(self.stage_cards, summary["stages"]):
             st = row["stage"]
@@ -443,7 +454,7 @@ class AmberStartHomeWidget(QWidget):
             "border-radius:9px; padding:3px 9px; font-size:11.5px; font-weight:500;"
         )
         self.hero_stage_badge.setText(
-            f"Stage {next_stage.order} · 第 {summary['step_in_stage']} / {summary['stage_total']} 關"
+            f"Stage {next_stage.order} · 第 {summary['step_in_stage']} / {summary['stage_total']} 关"
         )
         self.hero_stage_badge.setStyleSheet(
             f"background:{p.bg_input}; color:{p.text_secondary}; border:1px solid {p.border}; "
@@ -458,11 +469,11 @@ class AmberStartHomeWidget(QWidget):
             f"font-size:12.5px; color:{p.text_secondary}; background:transparent;"
         )
         if self._stage0_done:
-            self.stage0_shortcut_btn.setText("重溫五十音")
-            self.stage0_shortcut_btn.setToolTip("打開 Stage 0 五十音與音調表")
+            self.stage0_shortcut_btn.setText("重温五十音")
+            self.stage0_shortcut_btn.setToolTip("打开 Stage 0 五十音与音调表")
         else:
-            self.stage0_shortcut_btn.setText("已會五十音，直接進 Stage 1")
-            self.stage0_shortcut_btn.setToolTip("標記 Stage 0 完成，從 Stage 1 句子骨架開始")
+            self.stage0_shortcut_btn.setText("已会五十音，直接进 Stage 1")
+            self.stage0_shortcut_btn.setToolTip("标记 Stage 0 完成，从 Stage 1 句子骨架开始")
         for b in (self.stage0_shortcut_btn, self.official_course_btn):
             b.setStyleSheet("padding:5px 10px; font-size:11.5px;")
 
@@ -517,7 +528,7 @@ class AmberStartHomeWidget(QWidget):
 
         if chosen is not None:
             is_ok = chosen == q.correct_index
-            prefix = "✓ 答對了！" if is_ok else "💡 正解解析："
+            prefix = "✓ 答对了！" if is_ok else "💡 正解解析："
             self.warmup_feedback_box.setStyleSheet(
                 f"QFrame {{ background:{p.bg_input}; border-left:3px solid {p.pill_ok_fg if is_ok else p.accent_pink}; "
                 "border-radius:7px; }}"
@@ -531,7 +542,7 @@ class AmberStartHomeWidget(QWidget):
             self.warmup_feedback_box.hide()
 
         concept = CONCEPTS.get(q.concept_key)
-        short_c = concept.title[:10] + ("…" if concept and len(concept.title) > 10 else "") if concept else "微課"
+        short_c = concept.title[:10] + ("…" if concept and len(concept.title) > 10 else "") if concept else "微课"
         self.warmup_deep_btn.setText(f"深入「{short_c}」→")
 
     def _answer_warmup(self, option_idx: int) -> None:
@@ -554,28 +565,28 @@ class AmberStartHomeWidget(QWidget):
             f"font-size:13.5px; font-weight:500; color:{p.text_primary}; background:transparent;"
         )
         if self._mpv_connected:
-            self.mpv_row.title_label.setText("●  mpv 已連線 · 立即開啟字幕覆蓋層")
-            self.mpv_row.desc_label.setText("偵測到影片播放中，點一下直接開啟透明電影字幕懸停查詞")
-            self.mpv_row.go_label.setText("開啟覆蓋層 →")
+            self.mpv_row.title_label.setText("●  mpv 已连线 · 立即打开字幕覆盖层")
+            self.mpv_row.desc_label.setText("检测到视频播放中，点一下直接打开透明电影字幕悬停查词")
+            self.mpv_row.go_label.setText("打开覆盖层 →")
             self.mpv_row.apply_style(self._theme_name, highlight=True)
         else:
-            self.mpv_row.title_label.setText("▶  看動畫 / 日劇（mpv）")
-            self.mpv_row.desc_label.setText("自動 GPU 硬解省電 · 透明電影字幕懸停查詞＋一鍵收錄原聲")
-            self.mpv_row.go_label.setText("啟動 →")
+            self.mpv_row.title_label.setText("▶  看动画 / 日剧（mpv）")
+            self.mpv_row.desc_label.setText("自动 GPU 硬解省电 · 透明电影字幕悬停查词＋一键收录原声")
+            self.mpv_row.go_label.setText("启动 →")
             self.mpv_row.apply_style(self._theme_name, highlight=True)
 
         if self._recent_game_name:
-            self.gal_row.title_label.setText(f"🎮  玩 Galgame 伴讀（最近：{self._recent_game_name[:14]}）")
+            self.gal_row.title_label.setText(f"🎮  玩 Galgame 伴读（最近：{self._recent_game_name[:14]}）")
         else:
-            self.gal_row.title_label.setText("🎮  玩 Galgame 伴讀")
+            self.gal_row.title_label.setText("🎮  玩 Galgame 伴读")
         self.gal_row.apply_style(self._theme_name, highlight=False)
         self.novel_row.apply_style(self._theme_name, highlight=False)
 
         pending = self.progress_store.list_study_queue(include_done=False, limit=40)
         cnt = len(pending)
         if cnt > 0:
-            self.queue_banner.title_label.setText(f"📌  待拆解難句隊列：你有 {cnt} 句看片時存下的句子")
-            self.queue_banner.desc_label.setText("點一下直接帶入微課工作台拆出骨架與語法")
+            self.queue_banner.title_label.setText(f"📌  待拆解难句队列：你有 {cnt} 句看片时存下的句子")
+            self.queue_banner.desc_label.setText("点一下直接带入微课工作台拆出骨架与语法")
             self.queue_banner.go_label.setText("立即拆解 →")
             self.queue_banner.apply_style(self._theme_name, highlight=False)
             self.queue_banner.show()

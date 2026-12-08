@@ -1,4 +1,4 @@
-"""原生級「覆蓋替換」沉浸式對話框覆蓋層（直接蓋住遊戲原對話文字不看兩份字幕、固定字幕區、右下角快捷切換與自訂視窗大小、Yomitan 懸停查詞）。"""
+"""原生级「覆盖替换」沉浸式对话框覆盖层（直接盖住游戏原对话文字不看两份字幕、固定字幕区、右下角快捷切换与自订窗口大小、Yomitan 悬停查词）。"""
 
 from __future__ import annotations
 
@@ -47,13 +47,13 @@ OVERLAY_DEFAULT_WIDTH = 820
 OVERLAY_DEFAULT_HEIGHT = 128
 
 OVERLAY_SIZE_PRESETS: tuple[tuple[str, int, int], ...] = (
-    ("精簡單行", 520, 88),
-    ("標準", 820, 128),
-    ("寬幅字幕", 1080, 136),
-    ("雙行精讀", 920, 184),
+    ("精简单行", 520, 88),
+    ("标准", 820, 128),
+    ("宽幅字幕", 1080, 136),
+    ("双行精读", 920, 184),
 )
 
-# 三套精調視覺小說／動畫底色預設（100% 遮蓋原對話文字，不產生雙字重影）
+# 三套精调视觉小说／动画底色默认（100% 遮盖原对话文字，不产生双字重影）
 BACKDROP_PRESETS: dict[str, dict[str, str]] = {
     "transparent": {
         "label": "透明字幕",
@@ -72,7 +72,7 @@ BACKDROP_PRESETS: dict[str, dict[str, str]] = {
         "token_theme": "starlight",
     },
     "vn_paper": {
-        "label": "暖紙",
+        "label": "暖纸",
         "opaque_bg": "rgba(243, 239, 230, 0.985)",
         "translucent_bg": "rgba(243, 239, 230, 0.78)",
         "idle_border": "rgba(184, 132, 142, 0.22)",
@@ -80,7 +80,7 @@ BACKDROP_PRESETS: dict[str, dict[str, str]] = {
         "token_theme": "sakura",
     },
     "cinema_black": {
-        "label": "純黑",
+        "label": "纯黑",
         "opaque_bg": "rgba(0, 0, 0, 0.98)",
         "translucent_bg": "rgba(0, 0, 0, 0.62)",
         "idle_border": "rgba(255, 255, 255, 0.08)",
@@ -92,7 +92,7 @@ BACKDROP_ORDER = ("transparent", "vn_dark", "vn_paper", "cinema_black")
 
 
 def _lookup_popup_geometry(area: QRect, subtitles: QRect, size: QSize, anchor_x: int) -> QRect:
-    """優先用字幕上方，再試下方與左右。每種位置都從可用區扣掉字幕。"""
+    """优先用字幕上方，再试下方与左右。每种位置都从可用区扣掉字幕。"""
     area = area.adjusted(8, 8, -8, -8)
     if area.isEmpty():
         return QRect()
@@ -127,7 +127,7 @@ def _wayland_lookup_anchor(subtitles: QSize, cursor_x: int) -> QRect:
 
 
 class _CornerMark(QWidget):
-    """右下角縮放圓弧提示（平時極細低調，滑鼠移至右下角縮放區時亮起）。"""
+    """右下角缩放圆弧提示（平时极细低调，鼠标移至右下角缩放区时亮起）。"""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -160,7 +160,7 @@ class _CornerMark(QWidget):
 
 
 class OverlaySizeDialog(QDialog):
-    """自訂覆蓋層視窗大小對話框（即時預覽、預設尺寸、寬高滑桿與數值微調）。"""
+    """自订覆盖层窗口大小对话框（即时预览、默认尺寸、宽高滑杆与数值微调）。"""
 
     size_changed = Signal(int, int)
 
@@ -178,7 +178,7 @@ class OverlaySizeDialog(QDialog):
             parent,
             Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint,
         )
-        self.setWindowTitle("自訂覆蓋層視窗大小")
+        self.setWindowTitle("自订覆盖层窗口大小")
         self.setMinimumWidth(420)
         self._theme_name = theme_name
         self._max_width = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(max_width)))
@@ -195,12 +195,12 @@ class OverlaySizeDialog(QDialog):
         root.setContentsMargins(16, 14, 16, 14)
         root.setSpacing(12)
 
-        hint = QLabel("調整時會即時預覽覆蓋層邊框；未鎖定時也可直接拖曳覆蓋層四邊或右下角縮放。")
+        hint = QLabel("调整时会即时预览覆盖层边框；未锁定时也可直接拖拽覆盖层四边或右下角缩放。")
         hint.setObjectName("MutedLabel")
         hint.setWordWrap(True)
         root.addWidget(hint)
 
-        # 常用預設尺寸
+        # 常用默认尺寸
         p = get_palette(self._theme_name)
         preset_style = (
             f"QPushButton {{ background-color: {p.bg_card}; color: {p.text_primary}; "
@@ -224,7 +224,7 @@ class OverlaySizeDialog(QDialog):
             self.preset_buttons.append(btn)
         root.addLayout(preset_wrap)
 
-        # 精準寬高滑桿 + 數值輸入
+        # 精准宽高滑杆 + 数值输入
         form = QFormLayout()
         form.setSpacing(10)
 
@@ -243,7 +243,7 @@ class OverlaySizeDialog(QDialog):
         self.width_spin.valueChanged.connect(self._on_width_spin)
         w_row.addWidget(self.width_slider, 1)
         w_row.addWidget(self.width_spin)
-        form.addRow("寬度：", w_row)
+        form.addRow("宽度：", w_row)
 
         h_row = QHBoxLayout()
         h_row.setSpacing(8)
@@ -267,7 +267,7 @@ class OverlaySizeDialog(QDialog):
         # 底部操作列
         footer = QHBoxLayout()
         footer.setSpacing(8)
-        self.reset_btn = QPushButton("恢復預設")
+        self.reset_btn = QPushButton("恢复默认")
         self.reset_btn.setObjectName("GhostBtn")
         self.reset_btn.clicked.connect(
             lambda: self._set_values(
@@ -334,7 +334,7 @@ class OverlaySizeDialog(QDialog):
 
 
 class OverlayWindow(QWidget):
-    """直接覆蓋替換遊戲對話框／mpv 字幕的沉浸式覆蓋層：右下角支援上／下一句快捷切換、可拖曳或自訂視窗大小、懸停查詞不搶焦點。"""
+    """直接覆盖替换游戏对话框／mpv 字幕的沉浸式覆盖层：右下角支援上／下一句快捷切换、可拖拽或自订窗口大小、悬停查词不抢焦点。"""
 
     mine_requested = Signal(object, object)          # (SentenceRecord, Token)
     copy_prompt_requested = Signal(object, object)   # (SentenceRecord, Token | None)
@@ -471,7 +471,7 @@ class OverlayWindow(QWidget):
         box.setSpacing(4)
         self._container_layout = box
 
-        # === 主台詞區佔滿整個對話框（像原生遊戲文字框一樣自然，底部保留給右下角精簡控制列） ===
+        # === 主台词区占满整个对话框（像原生游戏文字框一样自然，底部保留给右下角精简控制列） ===
         self.scroll_area = QScrollArea()
         self.scroll_area.setObjectName("OverlayScroll")
         self.scroll_area.setWidgetResizable(True)
@@ -493,14 +493,14 @@ class OverlayWindow(QWidget):
         self.sentence_widget.token_hovered.connect(self._on_token_hovered)
         self.sentence_widget.token_hover_left.connect(self._on_token_hover_left)
         content = QWidget()
-        # 讓捲動範圍依目前寬度計算換行高度，避免用最窄單詞的寬度估算整句。
+        # 让卷动范围依目前宽度计算换行高度，避免用最窄单词的宽度估算整句。
         content.setMinimumHeight(1)
         self.sentence_widget.setMinimumHeight(1)
         subtitles = QVBoxLayout(content)
         subtitles.setContentsMargins(0, 0, 0, 0)
         subtitles.setSpacing(4)
         subtitles.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.blind_hint_label = QLabel("盲聽中 · 移入滑鼠或按 ↺ 核對字幕")
+        self.blind_hint_label = QLabel("盲听中 · 移入鼠标或按 ↺ 核对字幕")
         self.blind_hint_label.setWordWrap(True)
         self.blind_hint_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.blind_hint_label.hide()
@@ -508,24 +508,24 @@ class OverlayWindow(QWidget):
         subtitles.addWidget(self.sentence_widget)
         box.addWidget(self.scroll_area, 1)
 
-        # === 按需行內語境譯文列（開關後出現，平時隱藏不劇透） ===
+        # === 按需行内语境译文列（开关后出现，平时隐藏不剧透） ===
         self.inline_trans_label = QLabel("")
         self.inline_trans_label.setWordWrap(True)
         self.inline_trans_label.hide()
         subtitles.addWidget(self.inline_trans_label)
         self.scroll_area.setWidget(content)
 
-        # === 迷你無阻膠囊列（僅在無阻收合模式顯示） ===
+        # === 迷你无阻胶囊列（仅在无阻收合模式显示） ===
         self.capsule_bar = QWidget()
         self.capsule_bar.setObjectName("OverlayToolbar")
         self.capsule_bar.setStyleSheet("background: transparent; border: none;")
         cl = QHBoxLayout(self.capsule_bar)
         cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(6)
-        self.capsule_label = QLabel("無阻模式")
+        self.capsule_label = QLabel("无阻模式")
         cl.addWidget(self.capsule_label)
         cl.addStretch()
-        expand_btn = QPushButton("展開字幕")
+        expand_btn = QPushButton("展开字幕")
         expand_btn.setFixedHeight(22)
         expand_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         expand_btn.clicked.connect(self.toggle_freeflow_mode)
@@ -540,7 +540,7 @@ class OverlayWindow(QWidget):
 
         root.addWidget(self.container)
 
-        # === 右下角快捷控制列（上一句 / 重播或原聲 / 下一句 / 設定） ===
+        # === 右下角快捷控制列（上一句 / 重播或原声 / 下一句 / 设置） ===
         self.corner_controls = QFrame(self.container)
         self.corner_controls.setObjectName("OverlayCornerDock")
         self.corner_controls.setFocusPolicy(Qt.FocusPolicy.NoFocus)
@@ -563,7 +563,7 @@ class OverlayWindow(QWidget):
         self.prev_button.clicked.connect(self._on_prev_clicked)
         dock_layout.addWidget(self.prev_button)
 
-        self.replay_button = _make_dock_btn("↺", "重播本句", "試聽本句聲優原聲", "OverlayReplayBtn")
+        self.replay_button = _make_dock_btn("↺", "重播本句", "试听本句声优原声", "OverlayReplayBtn")
         self.replay_button.clicked.connect(self._on_replay_clicked)
         dock_layout.addWidget(self.replay_button)
 
@@ -576,7 +576,7 @@ class OverlayWindow(QWidget):
         self._dock_divider.setFixedSize(1, 14)
         dock_layout.addWidget(self._dock_divider)
 
-        self.settings_button = _make_dock_btn("⚙", "覆蓋層設定", "覆蓋層設定與視窗大小（可右鍵開啟）", "OverlaySettingsBtn")
+        self.settings_button = _make_dock_btn("⚙", "覆盖层设置", "覆盖层设置与窗口大小（可右键打开）", "OverlaySettingsBtn")
         self.settings_button.clicked.connect(self._open_settings)
         dock_layout.addWidget(self.settings_button)
 
@@ -605,39 +605,39 @@ class OverlayWindow(QWidget):
 
         menu.addSeparator()
 
-        self.act_pin = QAction("永遠置頂", self)
+        self.act_pin = QAction("永远置顶", self)
         self.act_pin.setCheckable(True)
         self.act_pin.setChecked(True)
         self.act_pin.triggered.connect(self._toggle_always_on_top)
         menu.addAction(self.act_pin)
 
-        self.act_replace = QAction("實色遮蓋原字", self)
+        self.act_replace = QAction("实色遮盖原字", self)
         self.act_replace.setCheckable(True)
         self.act_replace.setChecked(True)
         self.act_replace.triggered.connect(self._toggle_replace_mode)
         menu.addAction(self.act_replace)
 
-        self.act_backdrop = QAction(f"切換底色（{BACKDROP_PRESETS[self._backdrop]['label']}）", self)
+        self.act_backdrop = QAction(f"切换底色（{BACKDROP_PRESETS[self._backdrop]['label']}）", self)
         self.act_backdrop.triggered.connect(self._cycle_backdrop)
         menu.addAction(self.act_backdrop)
 
-        self.act_center_text = QAction("文字居中對齊", self)
+        self.act_center_text = QAction("文字居中对齐", self)
         self.act_center_text.setCheckable(True)
         self.act_center_text.setChecked(self._text_align == "center")
         self.act_center_text.triggered.connect(self._toggle_center_text)
         menu.addAction(self.act_center_text)
 
-        act_font_up = QAction("放大字體", self)
+        act_font_up = QAction("放大字体", self)
         act_font_up.triggered.connect(lambda: self._adjust_font_size(+2))
         menu.addAction(act_font_up)
 
-        act_font_down = QAction("縮小字體", self)
+        act_font_down = QAction("缩小字体", self)
         act_font_down.triggered.connect(lambda: self._adjust_font_size(-2))
         menu.addAction(act_font_down)
 
-        # 字體、護眼柔白配色與黑色描邊／陰影子選單
-        style_menu = menu.addMenu("字體與配色")
-        font_menu = style_menu.addMenu("字幕字體")
+        # 字体、护眼柔白配色与黑色描边／阴影子菜单
+        style_menu = menu.addMenu("字体与配色")
+        font_menu = style_menu.addMenu("字幕字体")
         self._font_action_group = QActionGroup(self)
         self._font_action_group.setExclusive(True)
         self._font_actions: dict[str, QAction] = {}
@@ -654,7 +654,7 @@ class OverlayWindow(QWidget):
         self._weight_group = QActionGroup(self)
         self._weight_group.setExclusive(True)
         self._weight_actions: dict[int, QAction] = {}
-        for wval, wlbl in ((400, "細緻（Regular 400）"), (500, "適中（Medium 500）")):
+        for wval, wlbl in ((400, "细致（Regular 400）"), (500, "适中（Medium 500）")):
             act = QAction(wlbl, self)
             act.setCheckable(True)
             act.setChecked(wval == self._font_weight)
@@ -665,7 +665,7 @@ class OverlayWindow(QWidget):
 
         style_menu.addSeparator()
 
-        color_menu = style_menu.addMenu("護眼字幕色")
+        color_menu = style_menu.addMenu("护眼字幕色")
         self._color_group = QActionGroup(self)
         self._color_group.setExclusive(True)
         self._color_actions: dict[str, QAction] = {}
@@ -678,23 +678,23 @@ class OverlayWindow(QWidget):
             color_menu.addAction(act)
             self._color_actions[chex.upper()] = act
         color_menu.addSeparator()
-        act_custom_color = QAction("自訂顏色…", self)
+        act_custom_color = QAction("自订颜色…", self)
         act_custom_color.triggered.connect(self._pick_custom_subtitle_color)
         color_menu.addAction(act_custom_color)
 
         style_menu.addSeparator()
 
-        self.act_stroke = QAction("黑色描邊", self)
+        self.act_stroke = QAction("黑色描边", self)
         self.act_stroke.setCheckable(True)
         self.act_stroke.setChecked(self._stroke_enabled)
         self.act_stroke.triggered.connect(lambda c: self.set_subtitle_stroke(c, save=True, toast=True))
         style_menu.addAction(self.act_stroke)
 
-        stroke_w_menu = style_menu.addMenu("描邊粗細")
+        stroke_w_menu = style_menu.addMenu("描边粗细")
         self._stroke_w_group = QActionGroup(self)
         self._stroke_w_group.setExclusive(True)
         self._stroke_w_actions: dict[float, QAction] = {}
-        for sw, slbl in ((1.6, "細（1.6px）"), (2.2, "標準（2.2px）"), (3.0, "粗（3.0px）")):
+        for sw, slbl in ((1.6, "细（1.6px）"), (2.2, "标准（2.2px）"), (3.0, "粗（3.0px）")):
             act = QAction(slbl, self)
             act.setCheckable(True)
             act.setChecked(abs(self._stroke_width - sw) < 0.25)
@@ -703,23 +703,23 @@ class OverlayWindow(QWidget):
             stroke_w_menu.addAction(act)
             self._stroke_w_actions[sw] = act
 
-        self.act_shadow = QAction("柔和陰影", self)
+        self.act_shadow = QAction("柔和阴影", self)
         self.act_shadow.setCheckable(True)
         self.act_shadow.setChecked(self._shadow_enabled)
         self.act_shadow.triggered.connect(lambda c: self.set_subtitle_shadow(c, save=True, toast=True))
         style_menu.addAction(self.act_shadow)
 
-        self.act_resize = QAction(f"自訂視窗大小（{self.width()} × {self.height()}）…", self)
+        self.act_resize = QAction(f"自订窗口大小（{self.width()} × {self.height()}）…", self)
         self.act_resize.triggered.connect(self.open_size_dialog)
         menu.addAction(self.act_resize)
 
-        self.act_mpv_auto_fit = QAction("mpv 自動適應字幕大小", self)
+        self.act_mpv_auto_fit = QAction("mpv 自动适应字幕大小", self)
         self.act_mpv_auto_fit.setCheckable(True)
         self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
         self.act_mpv_auto_fit.triggered.connect(self._toggle_mpv_auto_fit)
         menu.addAction(self.act_mpv_auto_fit)
 
-        self.act_auto_hide_source = QAction("遊戲/mpv 關閉時自動隱藏", self)
+        self.act_auto_hide_source = QAction("游戏/mpv 关闭时自动隐藏", self)
         self.act_auto_hide_source.setCheckable(True)
         self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
         self.act_auto_hide_source.triggered.connect(
@@ -727,13 +727,13 @@ class OverlayWindow(QWidget):
         )
         menu.addAction(self.act_auto_hide_source)
 
-        self.act_hover = QAction("懸停自動查詞", self)
+        self.act_hover = QAction("悬停自动查词", self)
         self.act_hover.setCheckable(True)
         self.act_hover.setChecked(True)
         self.act_hover.triggered.connect(self._toggle_hover_lookup)
         menu.addAction(self.act_hover)
 
-        self.act_blind_listen = QAction("先聽後看（盲聽模式）", self)
+        self.act_blind_listen = QAction("先听后看（盲听模式）", self)
         self.act_blind_listen.setCheckable(True)
         self.act_blind_listen.setChecked(False)
         self.act_blind_listen.triggered.connect(self._toggle_blind_listen)
@@ -741,30 +741,30 @@ class OverlayWindow(QWidget):
 
         menu.addSeparator()
 
-        playback = menu.addMenu("播放與字幕")
-        playback.addAction("試聽聲優原聲", self.audio_preview_requested.emit)
+        playback = menu.addMenu("播放与字幕")
+        playback.addAction("试听声优原声", self.audio_preview_requested.emit)
         playback.addAction("上一句", self.prev_requested.emit)
         playback.addAction("下一句", self.next_requested.emit)
         self.replay_action = playback.addAction("重播本句", self.replay_requested.emit)
         self.replay_action.setVisible(False)
-        self.translation_action = playback.addAction("顯示中文譯文")
+        self.translation_action = playback.addAction("显示中文译文")
         self.translation_action.setCheckable(True)
         self.translation_action.triggered.connect(self._toggle_inline_trans)
-        self.lock_action = menu.addAction("鎖定覆蓋層位置與大小")
+        self.lock_action = menu.addAction("锁定覆盖层位置与大小")
         self.lock_action.setCheckable(True)
         self.lock_action.triggered.connect(self._toggle_lock)
-        menu.addAction("隱藏覆蓋層", self.hide)
+        menu.addAction("隐藏覆盖层", self.hide)
 
-        self.loop_action = menu.addAction("循環播放本句")
+        self.loop_action = menu.addAction("循环播放本句")
         self.loop_action.setCheckable(True)
         self.loop_action.setVisible(False)
         self.loop_action.triggered.connect(self.loop_requested.emit)
 
-        act_merge = QAction("合併上一句", self)
+        act_merge = QAction("合并上一句", self)
         act_merge.triggered.connect(self.merge_prev_requested.emit)
         menu.addAction(act_merge)
 
-        act_freeflow = QAction("縮成無阻膠囊", self)
+        act_freeflow = QAction("缩成无阻胶囊", self)
         act_freeflow.triggered.connect(self.toggle_freeflow_mode)
         menu.addAction(act_freeflow)
 
@@ -822,7 +822,7 @@ class OverlayWindow(QWidget):
         save: bool = True,
         toast: bool = False,
     ) -> None:
-        """設定覆蓋層字幕與行內譯文的水平對齊方式（left / center）。"""
+        """设置覆盖层字幕与行内译文的水平对齐方式（left / center）。"""
         normalized = "center" if align == "center" else "left"
         self._text_align = normalized
         if hasattr(self, "act_center_text"):
@@ -837,7 +837,7 @@ class OverlayWindow(QWidget):
         self.blind_hint_label.setAlignment(align_flags)
         self._update_layout_margins()
         if toast:
-            self.show_toast("文字對齊：居中" if normalized == "center" else "文字對齊：左對齊", 1600)
+            self.show_toast("文字对齐：居中" if normalized == "center" else "文字对齐：左对齐", 1600)
         if save:
             self._emit_state()
 
@@ -847,7 +847,7 @@ class OverlayWindow(QWidget):
     def _update_size_action_label(self) -> None:
         w, h = self._saved_normal_size if self._freeflow_mode else (self.width(), self.height())
         if hasattr(self, "act_resize"):
-            self.act_resize.setText(f"自訂視窗大小（{w} × {h}）…")
+            self.act_resize.setText(f"自订窗口大小（{w} × {h}）…")
 
     def set_overlay_size(
         self,
@@ -857,7 +857,7 @@ class OverlayWindow(QWidget):
         save: bool = True,
         toast: bool = False,
     ) -> None:
-        """以像素精準設定覆蓋層視窗尺寸，並同步更新持久化設定。"""
+        """以像素精准设置覆盖层窗口尺寸，并同步更新持久化设置。"""
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height)))
         self._saved_normal_size = (w, h)
@@ -873,7 +873,7 @@ class OverlayWindow(QWidget):
             self._auto_fit_anchor_rect = self.geometry()
         self._update_size_action_label()
         if toast:
-            self.show_toast(f"視窗大小：{w} × {h}", 1800)
+            self.show_toast(f"窗口大小：{w} × {h}", 1800)
         if save:
             self._emit_state()
 
@@ -908,7 +908,7 @@ class OverlayWindow(QWidget):
         save: bool = True,
         toast: bool = False,
     ) -> None:
-        """切換 mpv 播放時是否自動依每句字幕長度調整覆蓋層寬高。"""
+        """切换 mpv 播放时是否自动依每句字幕长度调整覆盖层宽高。"""
         self._mpv_auto_fit = bool(enabled)
         if hasattr(self, "act_mpv_auto_fit"):
             self.act_mpv_auto_fit.blockSignals(True)
@@ -925,7 +925,7 @@ class OverlayWindow(QWidget):
                 self._auto_fit_anchor_rect = None
         if toast:
             self.show_toast(
-                "mpv 字幕自動適應大小：已開啟" if self._mpv_auto_fit else "mpv 字幕自動適應大小：已關閉",
+                "mpv 字幕自动适应大小：已打开" if self._mpv_auto_fit else "mpv 字幕自动适应大小：已关闭",
                 1800,
             )
         if save:
@@ -935,7 +935,7 @@ class OverlayWindow(QWidget):
         self.set_mpv_auto_fit(checked, save=True, toast=True)
 
     def _compute_auto_fit_size(self) -> tuple[int, int]:
-        """計算目前字幕（含振假名與按需中文譯文）的最佳覆蓋層寬高，避免長句裁切與短句空大。"""
+        """计算目前字幕（含振假名与按需中文译文）的最佳覆盖层宽高，避免长句裁切与短句空大。"""
         screen = self.screen() or QGuiApplication.primaryScreen()
         avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
 
@@ -950,7 +950,7 @@ class OverlayWindow(QWidget):
             comfort_w = min(1080, int(avail.width() * 0.82))
             max_w = max(min_w, min(screen_max_w, max(user_w, comfort_w)))
 
-        # 水平邊距對應 _update_layout_margins（h >= 82 時左右皆為 16px，加上根佈局左右 4px）
+        # 水平边距对应 _update_layout_margins（h >= 82 时左右皆为 16px，加上根布局左右 4px）
         horiz_chrome = 36
         blind_hidden = self._blind_listen and not self._blind_revealed and self._current_record is not None
 
@@ -981,7 +981,7 @@ class OverlayWindow(QWidget):
                     th = self.inline_trans_label.sizeHint().height()
                 content_h += 4 + th
 
-        # 與 _update_layout_margins 保持一致：h >= 92 用 (top=10, bottom=36)；82 <= h < 92 用 (top=6, bottom=32)
+        # 与 _update_layout_margins 保持一致：h >= 92 用 (top=10, bottom=36)；82 <= h < 92 用 (top=6, bottom=32)
         compact_h = content_h + 6 + 32 + 4 + 4
         raw_h = (content_h + 10 + 36 + 4 + 4) if compact_h >= 92 else max(84, compact_h)
         max_h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(avail.height() * 0.48)))
@@ -989,7 +989,7 @@ class OverlayWindow(QWidget):
         return target_w, target_h
 
     def _auto_fit_to_content(self) -> None:
-        """在 mpv 模式下依目前字幕內容自動調整覆蓋層尺寸並維持錨點不亂跳，絕不覆寫使用者自訂尺寸。"""
+        """在 mpv 模式下依目前字幕内容自动调整覆盖层尺寸并维持锚点不乱跳，绝不覆写使用者自订尺寸。"""
         if not self._should_auto_fit() or self._current_record is None:
             return
         target_w, target_h = self._compute_auto_fit_size()
@@ -1029,7 +1029,7 @@ class OverlayWindow(QWidget):
         self.scroll_area.verticalScrollBar().setValue(0)
 
     def open_size_dialog(self) -> None:
-        """開啟自訂覆蓋層視窗大小對話框（即時預覽，取消可還原）。"""
+        """打开自订覆盖层窗口大小对话框（即时预览，取消可还原）。"""
         self._popup_hide_timer.stop()
         self.popup.hide()
         if self._freeflow_mode:
@@ -1053,7 +1053,7 @@ class OverlayWindow(QWidget):
             lambda w, h: self.set_overlay_size(w, h, save=False, toast=False)
         )
 
-        # 將調整視窗放在覆蓋層上方（空間不足則放下方），避免擋住即時預覽
+        # 将调整窗口放在覆盖层上方（空间不足则放下方），避免挡住即时预览
         dlg.adjustSize()
         ov_rect = QRect(self.mapToGlobal(QPoint()), self.size())
         dx = max(avail.left() + 12, min(ov_rect.center().x() - dlg.width() // 2, avail.right() - dlg.width() - 12))
@@ -1099,9 +1099,9 @@ class OverlayWindow(QWidget):
         self.replay_action.setVisible(enabled)
         self.loop_action.setVisible(enabled)
         if hasattr(self, "replay_button"):
-            self.replay_button.setToolTip("重播本句" if enabled else "試聽本句聲優原聲")
-            self.prev_button.setToolTip("上一條字幕" if enabled else "上一句台詞")
-            self.next_button.setToolTip("下一條字幕" if enabled else "下一句台詞")
+            self.replay_button.setToolTip("重播本句" if enabled else "试听本句声优原声")
+            self.prev_button.setToolTip("上一条字幕" if enabled else "上一句台词")
+            self.next_button.setToolTip("下一条字幕" if enabled else "下一句台词")
 
     def _update_layout_margins(self) -> None:
         if not hasattr(self, "_container_layout"):
@@ -1238,7 +1238,7 @@ class OverlayWindow(QWidget):
         self.apply_theme(self._theme_name)
         self._auto_fit_to_content()
         if toast:
-            self.show_toast(f"字體：{self._font_family} ({self._font_weight})", 1800)
+            self.show_toast(f"字体：{self._font_family} ({self._font_weight})", 1800)
         if save:
             self._emit_state()
 
@@ -1266,7 +1266,7 @@ class OverlayWindow(QWidget):
             self._emit_state()
 
     def _pick_custom_subtitle_color(self) -> None:
-        chosen = QColorDialog.getColor(QColor(self._text_color), None, "選擇覆蓋層字幕顏色")
+        chosen = QColorDialog.getColor(QColor(self._text_color), None, "选择覆盖层字幕颜色")
         if chosen.isValid():
             self.set_subtitle_color(chosen.name().upper(), save=True, toast=True)
 
@@ -1294,7 +1294,7 @@ class OverlayWindow(QWidget):
         self._auto_fit_to_content()
         if toast:
             self.show_toast(
-                f"黑色描邊：{self._stroke_width:.1f}px" if self._stroke_enabled else "黑色描邊：已關閉",
+                f"黑色描边：{self._stroke_width:.1f}px" if self._stroke_enabled else "黑色描边：已关闭",
                 1800,
             )
         if save:
@@ -1315,7 +1315,7 @@ class OverlayWindow(QWidget):
         self.apply_theme(self._theme_name)
         self._auto_fit_to_content()
         if toast:
-            self.show_toast("柔和陰影：已開啟" if self._shadow_enabled else "柔和陰影：已關閉", 1800)
+            self.show_toast("柔和阴影：已打开" if self._shadow_enabled else "柔和阴影：已关闭", 1800)
         if save:
             self._emit_state()
 
@@ -1333,7 +1333,7 @@ class OverlayWindow(QWidget):
             self.act_auto_hide_source.blockSignals(False)
         if toast:
             self.show_toast(
-                "軟體關閉時自動隱藏：已開啟" if self._auto_hide_on_source_close else "軟體關閉時自動隱藏：已關閉",
+                "软件关闭时自动隐藏：已打开" if self._auto_hide_on_source_close else "软件关闭时自动隐藏：已关闭",
                 1800,
             )
         if save:
@@ -1390,7 +1390,7 @@ class OverlayWindow(QWidget):
             bg = "transparent"
             radius = 10
         elif self._replace_mode and not self._freeflow_mode:
-            # 遮蓋替換模式：100% 實色遮住遊戲原字，絕不雙字幕重影！
+            # 遮盖替换模式：100% 实色遮住游戏原字，绝不双字幕重影！
             self.setWindowOpacity(1.0)
             bg = preset["opaque_bg"]
             radius = 10
@@ -1514,7 +1514,7 @@ class OverlayWindow(QWidget):
         self.act_replace.blockSignals(False)
 
         self._backdrop = backdrop if backdrop in BACKDROP_PRESETS else "vn_dark"
-        self.act_backdrop.setText(f"切換底色（{BACKDROP_PRESETS[self._backdrop]['label']}）")
+        self.act_backdrop.setText(f"切换底色（{BACKDROP_PRESETS[self._backdrop]['label']}）")
 
         self.set_text_align(text_align, save=False, toast=False)
 
@@ -1619,7 +1619,7 @@ class OverlayWindow(QWidget):
         self._auto_fit_to_content()
 
     def show_record(self, record: SentenceRecord) -> None:
-        """在目前的視窗範圍內更新字幕（mpv 模式下自動適應每句長度與換行高度）。"""
+        """在目前的窗口范围内更新字幕（mpv 模式下自动适应每句长度与换行高度）。"""
         self._current_record = record
         self._blind_revealed = False
         self._update_transport_visibility()
@@ -1657,7 +1657,7 @@ class OverlayWindow(QWidget):
         self.act_blind_listen.setChecked(self._blind_listen)
         self.act_blind_listen.blockSignals(False)
         self._apply_blind_visibility()
-        self.show_toast("盲聽模式：移入滑鼠核對字幕" if checked else "已關閉盲聽模式")
+        self.show_toast("盲听模式：移入鼠标核对字幕" if checked else "已关闭盲听模式")
         self._emit_state()
 
     def set_inline_translation(self, record: SentenceRecord, text: str) -> None:
@@ -1680,17 +1680,17 @@ class OverlayWindow(QWidget):
         self.act_pin.setChecked(self._always_on_top)
         self.act_pin.blockSignals(False)
         if self._pinner.is_supported:
-            # KDE Plasma Wayland：直接透過 KWin DBus 即時切換 keepAbove（零閃爍、不重建視窗！）
+            # KDE Plasma Wayland：直接通过 KWin DBus 即时切换 keepAbove（零闪烁、不重建窗口！）
             self._pinner.apply_pin(checked, force_reload=True)
         else:
-            # X11 / Windows / macOS：透過 Qt 原生 WindowStaysOnTopHint 切換
+            # X11 / Windows / macOS：通过 Qt 原生 WindowStaysOnTopHint 切换
             self._apply_qt_stay_on_top_flag(checked, reshow=True)
-        self.show_toast("已置頂" if checked else "已取消置頂")
+        self.show_toast("已置顶" if checked else "已取消置顶")
         self.always_on_top_changed.emit(checked)
         self._emit_state()
 
     def shutdown_window_pin(self) -> None:
-        """退出主程式時卸載 KWin 置頂腳本。"""
+        """退出主程式时卸载 KWin 置顶脚本。"""
         self._pinner.shutdown()
 
     def _toggle_replace_mode(self, checked: bool) -> None:
@@ -1699,7 +1699,7 @@ class OverlayWindow(QWidget):
         self.act_replace.setChecked(self._replace_mode)
         self.act_replace.blockSignals(False)
         self._update_container_style()
-        self.show_toast("遮蓋模式" if checked else "輕透模式")
+        self.show_toast("遮盖模式" if checked else "轻透模式")
         self.replace_mode_changed.emit(checked)
         self._emit_state()
 
@@ -1707,7 +1707,7 @@ class OverlayWindow(QWidget):
         if backdrop not in BACKDROP_PRESETS:
             return
         self._backdrop = backdrop
-        self.act_backdrop.setText(f"切換底色（{BACKDROP_PRESETS[self._backdrop]['label']}）")
+        self.act_backdrop.setText(f"切换底色（{BACKDROP_PRESETS[self._backdrop]['label']}）")
         self.apply_theme(self._theme_name)
         if save:
             self._emit_state()
@@ -1725,7 +1725,7 @@ class OverlayWindow(QWidget):
             theme_name=self._effective_token_theme(),
         )
         self._auto_fit_to_content()
-        self.show_toast(f"字體 {self._font_size}px")
+        self.show_toast(f"字体 {self._font_size}px")
         self._emit_state()
 
     def _toggle_lock(self, checked: bool) -> None:
@@ -1739,7 +1739,7 @@ class OverlayWindow(QWidget):
             self._update_container_style()
         if checked and not self._guide_dismissed:
             self._guide_dismissed = True
-        self.show_toast("已鎖定位置與大小" if checked else "已解鎖，可拖曳移動或縮放")
+        self.show_toast("已锁定位置与大小" if checked else "已解锁，可拖拽移动或缩放")
         self._emit_state()
 
     def _toggle_hover_lookup(self, checked: bool) -> None:
@@ -1748,7 +1748,7 @@ class OverlayWindow(QWidget):
         self.act_hover.setChecked(self._hover_lookup)
         self.act_hover.blockSignals(False)
         self.sentence_widget.set_hover_lookup_enabled(self._hover_lookup)
-        self.show_toast("懸停查詞" if checked else "點擊查詞")
+        self.show_toast("悬停查词" if checked else "点击查词")
         self._emit_state()
 
     def _toggle_inline_trans(self, checked: bool) -> None:
@@ -1765,13 +1765,13 @@ class OverlayWindow(QWidget):
             self.inline_trans_label.show()
             self._auto_fit_to_content()
         else:
-            self.inline_trans_label.setText("取得譯文中…")
+            self.inline_trans_label.setText("取得译文中…")
             self.inline_trans_label.show()
             self._auto_fit_to_content()
             self.translate_requested.emit(self._current_record)
 
     def toggle_freeflow_mode(self) -> None:
-        """無阻沉浸：縮成迷你角落膠囊；展開：恢復原字幕框大小。"""
+        """无阻沉浸：缩成迷你角落胶囊；展开：恢复原字幕框大小。"""
         prev_suppress = self._suppress_resize_save
         self._suppress_resize_save = True
         try:
@@ -1877,7 +1877,7 @@ class OverlayWindow(QWidget):
         self.popup.show()
 
     def _show_wayland_lookup(self, anchor_top: QPoint) -> None:
-        # Wayland 頂層視窗的全域座標可能是合成值。用 xdg_popup 錨定父視窗的整塊字幕。
+        # Wayland 顶层窗口的全域座标可能是合成值。用 xdg_popup 锚定父窗口的整块字幕。
         screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
             return
@@ -1891,7 +1891,7 @@ class OverlayWindow(QWidget):
         relative_x = self.mapFromGlobal(anchor_top).x()
         window = self.popup.windowHandle()
         if window is None:
-            # winId() 會連帶替字幕容器建立原生子視窗；浮窗只需要自己的 QWindow。
+            # winId() 会连带替字幕容器建立原生子窗口；浮窗只需要自己的 QWindow。
             self.popup.create()
             window = self.popup.windowHandle()
         if window is None:
@@ -1899,7 +1899,7 @@ class OverlayWindow(QWidget):
         window.setTransientParent(self.windowHandle())
         window.setProperty("_q_waylandPopupAnchorRect", _wayland_lookup_anchor(self.size(), relative_x))
         window.setProperty("_q_waylandPopupGravity", (Qt.Edge.TopEdge | Qt.Edge.RightEdge).value)
-        # xdg_positioner slide_x + flip_y：允許左右平移，垂直方向只准整塊翻到字幕下方。
+        # xdg_positioner slide_x + flip_y：允许左右平移，垂直方向只准整块翻到字幕下方。
         window.setProperty("_q_waylandPopupConstraintAdjustment", 1 | 8)
         self.popup.show()
 
@@ -1956,7 +1956,7 @@ class OverlayWindow(QWidget):
             self._refresh_dock_style()
 
     def _resize_edges_at(self, pos: QPoint) -> Qt.Edge:
-        """偵測游標是否位於覆蓋層可拖曳縮放的四邊或右下角縮放熱區。"""
+        """检测光标是否位于覆盖层可拖拽缩放的四边或右下角缩放热区。"""
         if self._locked or self._freeflow_mode:
             return Qt.Edge(0)
         if self.corner_controls.isVisible():
@@ -2003,7 +2003,7 @@ class OverlayWindow(QWidget):
         return None
 
     def _apply_cursor_shape(self, shape: Qt.CursorShape | None) -> None:
-        """僅在游標樣式確實變更時呼叫 setCursor/unsetCursor，避免 Wayland 每移動 1px 就提交表面重繪。"""
+        """仅在光标样式确实变更时呼叫 setCursor/unsetCursor，避免 Wayland 每移动 1px 就提交表面重绘。"""
         if shape == self._cursor_shape:
             return
         self._cursor_shape = shape
@@ -2071,7 +2071,7 @@ class OverlayWindow(QWidget):
             if self._mpv_connected and self._mpv_auto_fit:
                 self._mpv_max_width_override = self.width()
                 if was_resizing:
-                    self.show_toast(f"mpv 自動適應最大寬度：{self.width()} px", 1800)
+                    self.show_toast(f"mpv 自动适应最大宽度：{self.width()} px", 1800)
             else:
                 self._saved_normal_size = (self.width(), self.height())
             self._update_size_action_label()
@@ -2111,14 +2111,14 @@ class OverlayWindow(QWidget):
         super().leaveEvent(event)
 
     def paintEvent(self, event) -> None:
-        # 透明像素需要覆寫上一幀；子元件稍後才繪製本幀的字幕與圓角。
+        # 透明像素需要覆写上一帧；子元件稍后才绘制本帧的字幕与圆角。
         painter = QPainter(self)
         painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Source)
         painter.fillRect(event.rect(), Qt.GlobalColor.transparent)
         painter.end()
 
     def moveEvent(self, event) -> None:  # noqa: N802
-        # 拖曳時舊錨點已失效。下一次懸停依新位置重新計算。
+        # 拖拽时旧锚点已失效。下一次悬停依新位置重新计算。
         if hasattr(self, "popup"):
             self.popup.hide()
             self._mouse_inside_popup = False

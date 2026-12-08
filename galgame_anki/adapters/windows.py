@@ -1,4 +1,4 @@
-"""Windows 平台適配器預留實作（支援 Locale Emulator / 未來擴充 LunaHook DLL、WASAPI 與 WGC）。"""
+"""Windows 平台适配器预留实作（支援 Locale Emulator / 未来扩充 LunaHook DLL、WASAPI 与 WGC）。"""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from galgame_anki.core.anki_client import is_ankiconnect_installed_locally
 
 
 class WindowsPlatformAdapter(PlatformAdapter):
-    """Windows 原生適配器介面（核心邏輯與 Linux 共用，系統底層由此擴充）。"""
+    """Windows 原生适配器介面（核心逻辑与 Linux 共用，系统底层由此扩充）。"""
 
     @property
     def platform_name(self) -> str:
@@ -30,8 +30,8 @@ class WindowsPlatformAdapter(PlatformAdapter):
             "ffmpeg": shutil.which("ffmpeg") is not None,
         }
         notes = [
-            "✓ Windows 原生介面已就緒：可透過 WebSocket (ws://127.0.0.1:6677) 或剪貼簿直接接收 LunaHook / Textractor / Agent 文本。",
-            "ℹ 後續可在此適配器中直接掛載 LunaHook DLL、WASAPI Process Loopback 與 Windows Graphics Capture。",
+            "✓ Windows 原生介面已就绪：可通过 WebSocket (ws://127.0.0.1:6677) 或剪贴板直接接收 LunaHook / Textractor / Agent 文本。",
+            "ℹ 后续可在此适配器中直接挂载 LunaHook DLL、WASAPI Process Loopback 与 Windows Graphics Capture。",
         ]
         return EnvironmentDiagnostics(
             platform_name=self.platform_name,
@@ -50,7 +50,7 @@ class WindowsPlatformAdapter(PlatformAdapter):
         locale: str = "ja_JP.UTF-8",
     ) -> int:
         if not exe_path.exists():
-            raise FileNotFoundError(f"找不到遊戲執行檔：{exe_path}")
+            raise FileNotFoundError(f"找不到游戏执行档：{exe_path}")
         if launcher_cmd.strip():
             try:
                 parts = shlex.split(launcher_cmd.strip(), posix=False) or [launcher_cmd.strip()]
@@ -64,5 +64,5 @@ class WindowsPlatformAdapter(PlatformAdapter):
         return proc.pid
 
     def capture_screenshot_webp(self) -> tuple[bytes, str] | None:
-        # 預留給 Windows Graphics Capture / Pillow ImageGrab 實作
+        # 预留给 Windows Graphics Capture / Pillow ImageGrab 实作
         return None

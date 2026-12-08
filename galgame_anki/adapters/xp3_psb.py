@@ -1,11 +1,11 @@
-"""純 Python Kirikiri XP3（含 CxDec 解密）＋ M2 PSB (.scn) 劇本與純淨人聲讀取引擎。
+"""纯 Python Kirikiri XP3（含 CxDec 解密）＋ M2 PSB (.scn) 剧本与纯净人声读取引擎。
 
-設計重點：
-1. **免外掛 / 免拆滿硬碟**：不依賴 Windows 版 GARbro / FreeMote / KrkrExtract，直接在 Linux / Windows
-   從遊戲的 `.xp3` 封包讀取 `.scn`（PSB）劇本與對應 `.opus` / `.ogg` / `.wav` 聲優原聲索引，
-   製卡或試聽時僅針對該句台詞即時抽出純人聲（0% BGM、0% 音效），節省數 GB 硬碟空間。
-2. **零著作權金鑰隨碼公開**：不於原始碼硬編碼遊戲加密表；需要解密 `CxEncryption` 封包時，
-   由使用者在介面一鍵下載／匯入公開社群資料庫 `Formats.dat` 至本機 XDG 資料夾快取使用。
+设计重点：
+1. **免插件 / 免拆满硬碟**：不依赖 Windows 版 GARbro / FreeMote / KrkrExtract，直接在 Linux / Windows
+   从游戏的 `.xp3` 封包读取 `.scn`（PSB）剧本与对应 `.opus` / `.ogg` / `.wav` 声优原声索引，
+   制卡或试听时仅针对该句台词即时抽出纯人声（0% BGM、0% 音效），节省数 GB 硬碟空间。
+2. **零著作权金钥随码公开**：不于原始码硬编码游戏加密表；需要解密 `CxEncryption` 封包时，
+   由使用者在介面一键下载／导入公开社群资料库 `Formats.dat` 至本机 XDG 文件夹快取使用。
 """
 
 from __future__ import annotations
@@ -27,14 +27,14 @@ _MAX_ZLIB_BYTES = 128 * 1024 * 1024
 
 
 def _safe_zlib_decompress(data: bytes, max_bytes: int = _MAX_ZLIB_BYTES) -> bytes:
-    """帶解壓大小上限的 zlib 解壓，防止惡意或損毀封包觸發記憶體炸彈。"""
+    """带解压大小上限的 zlib 解压，防止恶意或损毁封包触发内存炸弹。"""
     decomp = zlib.decompressobj()
     out = decomp.decompress(data, max_bytes + 1)
     if len(out) > max_bytes or decomp.unconsumed_tail:
-        raise ValueError(f"壓縮資料解壓後超過安全上限（{max_bytes // (1024 * 1024)} MB）。")
+        raise ValueError(f"压缩资料解压后超过安全上限（{max_bytes // (1024 * 1024)} MB）。")
     tail = decomp.flush()
     if len(out) + len(tail) > max_bytes:
-        raise ValueError(f"壓縮資料解壓後超過安全上限（{max_bytes // (1024 * 1024)} MB）。")
+        raise ValueError(f"压缩资料解压后超过安全上限（{max_bytes // (1024 * 1024)} MB）。")
     return out + tail
 
 DEFAULT_FORMATS_DAT_URLS = (
@@ -42,14 +42,14 @@ DEFAULT_FORMATS_DAT_URLS = (
     "https://raw.githubusercontent.com/esperz2019/GARbro/ad53926dd1bc59a8adaa941116ffcd2982cd513d/ArcFormats/Resources/Formats.dat",
 )
 
-# 清除 PSB 劇本中僅供排版/注音的標記（如 [だんたん,1]断端 -> 断端、%i1Atri%id -> Atri）
+# 清除 PSB 剧本中仅供排版/注音的标记（如 [だんたん,1]断端 -> 断端、%i1Atri%id -> Atri）
 _PSB_RUBY_RE = re.compile(r"\[([^,\]]+),\s*\d+\]")
 _PSB_ESC_RE = re.compile(r"%[a-zA-Z]\d*|\\n")
 
 
 @dataclass
 class CxSchemeParams:
-    """Kirikiri CxEncryption 解密參數。"""
+    """Kirikiri CxEncryption 解密参数。"""
 
     title: str
     mask: int
@@ -62,7 +62,7 @@ class CxSchemeParams:
 
 @dataclass
 class Xp3EntryMeta:
-    """XP3 封包內單一檔案的索引指標（不載入內容即可快速建表或單檔讀取）。"""
+    """XP3 封包内单一文件的索引指标（不加载内容即可快速建表或单档读取）。"""
 
     archive_path: str
     internal_name: str
@@ -74,7 +74,7 @@ class Xp3EntryMeta:
 
 @dataclass
 class PsbDialogueEntry:
-    """從 .scn (PSB) 劇本提取的單句台詞與純人聲對應。"""
+    """从 .scn (PSB) 剧本提取的单句台词与纯人声对应。"""
 
     seq_index: int
     scene_file: str
@@ -101,7 +101,7 @@ def ensure_formats_dat(
     target_path: Path | None = None,
     progress_cb: Callable[[str], None] | None = None,
 ) -> Path:
-    """若本機尚未快取 Formats.dat，從開源 GARbro 倉庫下載並儲存至本機 XDG 資料夾。"""
+    """若本机尚未快取 Formats.dat，从开源 GARbro 仓库下载并保存至本机 XDG 文件夹。"""
     dest = target_path or cached_formats_dat_path()
     if dest.exists() and dest.stat().st_size > 100_000:
         return dest
@@ -111,7 +111,7 @@ def ensure_formats_dat(
     for url in DEFAULT_FORMATS_DAT_URLS:
         try:
             if progress_cb:
-                progress_cb("正在下載公開解密設定資料庫 (Formats.dat)...")
+                progress_cb("正在下载公开解密设置资料库 (Formats.dat)...")
             req = urllib.request.Request(url, headers={"User-Agent": "GalAnki/1.0"})
             with urllib.request.urlopen(req, timeout=25) as resp:
                 data = resp.read()
@@ -124,11 +124,11 @@ def ensure_formats_dat(
                 return dest
         except Exception as exc:
             last_err = exc
-    raise RuntimeError(f"無法下載 Formats.dat：{last_err}")
+    raise RuntimeError(f"无法下载 Formats.dat：{last_err}")
 
 
 def clean_psb_dialogue_text(raw: str) -> str:
-    """將 PSB 劇本內的控制碼、換行符與ルビ標記還原成與遊戲畫面／Hook 一致的純淨日文。"""
+    """将 PSB 剧本内的控制码、换行符与ルビ标记还原成与游戏画面／Hook 一致的纯净日文。"""
     if not raw:
         return ""
     s = _PSB_RUBY_RE.sub("", raw)
@@ -137,7 +137,7 @@ def clean_psb_dialogue_text(raw: str) -> str:
     return s.strip()
 
 
-# === .NET NRBF (BinaryFormatter) 解析器：讀取 GARbro Formats.dat ===
+# === .NET NRBF (BinaryFormatter) 解析器：读取 GARbro Formats.dat ===
 class _NrbfRef:
     __slots__ = ("oid",)
 
@@ -327,8 +327,8 @@ def find_cx_scheme_for_game(
     game_dir: Path,
     formats_dat_path: Path | None = None,
 ) -> CxSchemeParams | None:
-    """從 Formats.dat 依遊戲執行檔名／資料夾名稱自動尋找對應的 Kirikiri CxEncryption 參數。"""
-    # 1. 若已提取單一遊戲 JSON 快取，優先秒讀（含路徑雜湊避免不同遊戲同名資料夾互撞）
+    """从 Formats.dat 依游戏执行档名／文件夹名称自动寻找对应的 Kirikiri CxEncryption 参数。"""
+    # 1. 若已提取单一游戏 JSON 快取，优先秒读（含路径杂凑避免不同游戏同名文件夹互撞）
     resolved_dir = str(game_dir.resolve())
     dir_hash = hashlib.sha1(resolved_dir.encode("utf-8")).hexdigest()[:8]
     safe_dir_key = re.sub(r"[^\w.-]+", "_", game_dir.name).strip("_") or "game"
@@ -353,7 +353,7 @@ def find_cx_scheme_for_game(
         return None
     blob = dat_path.read_bytes()
     if not blob.startswith(b"GARbroDB") or len(blob) < 16:
-        raise ValueError("無效的 Formats.dat 檔案格式。")
+        raise ValueError("无效的 Formats.dat 文件格式。")
     raw = _safe_zlib_decompress(blob[12:], max_bytes=64 * 1024 * 1024)
     objs = _parse_formats_dat_nrbf(raw)
 
@@ -406,7 +406,7 @@ def find_cx_scheme_for_game(
         chosen_title = matched_title
         chosen_crypt = known_schemes[matched_title]
     else:
-        # 備援：以資料夾名稱或 exe 主檔名進行正規化模糊比對
+        # 备援：以文件夹名称或 exe 主档名进行正规化模糊比对
         dir_norm = re.sub(r"[\W_]+", "", game_dir.name.lower())
         exe_norms = [re.sub(r"[\W_]+", "", Path(e).stem.lower()) for e in exe_names]
         for t, crypt in known_schemes.items():
@@ -456,7 +456,7 @@ def find_cx_scheme_for_game(
 
 
 class CxDecryptor:
-    """KiriKiri CxEncryption 32-bit x86 字節碼解密器（移植自 MIT 授權 GARbro KiriKiriCx.cs）。"""
+    """KiriKiri CxEncryption 32-bit x86 字节码解密器（移植自 MIT 授权 GARbro KiriKiriCx.cs）。"""
 
     def __init__(self, params: CxSchemeParams) -> None:
         self.mask = params.mask & 0xFFFFFFFF
@@ -464,7 +464,7 @@ class CxDecryptor:
         self.prolog = params.prolog_order
         self.odd = params.odd_branch_order
         self.even = params.even_branch_order
-        # ControlBlock 於 CxEncryption.Init() 以按位取反存入，執行 MOV_EAX_INDIRECT 時再取反
+        # ControlBlock 于 CxEncryption.Init() 以按位取反存入，执行 MOV_EAX_INDIRECT 时再取反
         self.cb_inv = [(~int(x)) & 0xFFFFFFFF for x in params.control_block]
         self._prog_cache: dict[int, list[tuple[str, int]]] = {}
 
@@ -717,17 +717,17 @@ class CxDecryptor:
 
 
 def list_xp3_entries(xp3_path: Path) -> list[Xp3EntryMeta]:
-    """解析單一 `.xp3` 封包索引，回傳所有內含檔案指標（相容標準 File 與 hnfn 明文名表）。"""
+    """解析单一 `.xp3` 封包索引，返回所有内含文件指标（相容标准 File 与 hnfn 明文名表）。"""
     with xp3_path.open("rb") as f:
         magic = f.read(11)
         if magic != b"XP3\r\n \n\x1a\x8bg\x01":
-            raise ValueError(f"非標準 XP3 封包標頭：{xp3_path.name}")
+            raise ValueError(f"非标准 XP3 封包标头：{xp3_path.name}")
         idx_off = struct.unpack("<Q", f.read(8))[0]
         f.seek(idx_off)
         seen_idx_offs: set[int] = set()
         while True:
             if idx_off in seen_idx_offs or len(seen_idx_offs) >= 32:
-                raise ValueError(f"XP3 索引跳轉異常（偵測到循環或過深）：{xp3_path.name}")
+                raise ValueError(f"XP3 索引跳转异常（检测到循环或过深）：{xp3_path.name}")
             seen_idx_offs.add(idx_off)
             fl_b = f.read(1)
             if not fl_b:
@@ -743,7 +743,7 @@ def list_xp3_entries(xp3_path: Path) -> list[Xp3EntryMeta]:
             else:
                 rsz = struct.unpack("<Q", f.read(8))[0]
                 if rsz > _MAX_ZLIB_BYTES:
-                    raise ValueError(f"XP3 索引表大小異常：{xp3_path.name}")
+                    raise ValueError(f"XP3 索引表大小异常：{xp3_path.name}")
                 raw = f.read(rsz)
             break
 
@@ -822,7 +822,7 @@ def read_xp3_entry_bytes(
     meta: Xp3EntryMeta,
     decryptor: CxDecryptor | None = None,
 ) -> bytes:
-    """從 `.xp3` 讀取單一檔案並於記憶體即時解密還原。"""
+    """从 `.xp3` 读取单一文件并于内存即时解密还原。"""
     buf = bytearray()
     with Path(meta.archive_path).open("rb") as f:
         for cflags, offset, _osz, asz in meta.segments:
@@ -837,12 +837,12 @@ def read_xp3_entry_bytes(
     return raw
 
 
-# === M2 PSB (.scn) 二進位劇本解析器 ===
+# === M2 PSB (.scn) 二进位剧本解析器 ===
 def _read_psb_int_arr(data: bytes, offset: int) -> tuple[list[int], int]:
     tp = data[offset]
     size_bytes = tp - 0x0C
     if not (1 <= size_bytes <= 8):
-        raise ValueError(f"無效 PSB 整數陣列標記 {tp:#x} @ {offset:#x}")
+        raise ValueError(f"无效 PSB 整数阵列标记 {tp:#x} @ {offset:#x}")
     count = int.from_bytes(data[offset + 1 : offset + 1 + size_bytes], "little")
     elem_tp = data[offset + 1 + size_bytes]
     elem_sz = elem_tp - 0x0C
@@ -850,7 +850,7 @@ def _read_psb_int_arr(data: bytes, offset: int) -> tuple[list[int], int]:
     if count == 0:
         return [], start
     if not (1 <= elem_sz <= 8) or start + count * elem_sz > len(data):
-        raise ValueError(f"PSB 整數陣列長度越界 @ {offset:#x}")
+        raise ValueError(f"PSB 整数阵列长度越界 @ {offset:#x}")
     vals = [
         int.from_bytes(data[start + i * elem_sz : start + (i + 1) * elem_sz], "little")
         for i in range(count)
@@ -859,17 +859,17 @@ def _read_psb_int_arr(data: bytes, offset: int) -> tuple[list[int], int]:
 
 
 def parse_psb_tree(data: bytes) -> dict[str, Any] | list[Any] | None:
-    """解析 M2 PSB v2/v3（含 MDF 壓縮封裝）為 Python 字典／陣列樹。"""
+    """解析 M2 PSB v2/v3（含 MDF 压缩封装）为 Python 字典／阵列树。"""
     if data[:4] == b"mdf\x00" and len(data) > 8:
         data = _safe_zlib_decompress(data[8:])
     if data[:4] != b"PSB\x00":
-        raise ValueError("非標準 PSB 劇本檔案")
+        raise ValueError("非标准 PSB 剧本文件")
 
     _magic, _ver, enc, _hdr_len, off_names, off_str, off_str_data, _ch_off, _ch_len, _ch_dat, off_entries = struct.unpack(
         "<4sHHIIIIIIII", data[:40]
     )
     if enc != 0:
-        raise ValueError("PSB 標頭已加密，請改用 FreeMote 解密後匯入")
+        raise ValueError("PSB 标头已加密，请改用 FreeMote 解密后导入")
 
     charset, p = _read_psb_int_arr(data, off_names)
     names_data, p = _read_psb_int_arr(data, p)
@@ -879,17 +879,17 @@ def parse_psb_tree(data: bytes) -> dict[str, Any] | list[Any] | None:
     max_trie_steps = max(16, len(names_data))
     for index in name_indexes:
         if not (0 <= index < len(names_data)):
-            raise ValueError("PSB 名稱索引越界")
+            raise ValueError("PSB 名称索引越界")
         bs = bytearray()
         c = names_data[index]
         steps = 0
         while c != 0:
             steps += 1
             if steps > max_trie_steps or not (0 <= c < len(names_data)):
-                raise ValueError("PSB 名稱 trie 結構異常或存在循環")
+                raise ValueError("PSB 名称 trie 结构异常或存在循环")
             code = names_data[c]
             if not (0 <= code < len(charset)):
-                raise ValueError("PSB 名稱字元集索引越界")
+                raise ValueError("PSB 名称字元集索引越界")
             bs.append((c - charset[code]) & 0xFF)
             c = code
         bs.reverse()
@@ -906,7 +906,7 @@ def parse_psb_tree(data: bytes) -> dict[str, Any] | list[Any] | None:
 
     def read_obj(o: int, depth: int = 0) -> Any:
         if depth > 64:
-            raise ValueError("PSB 物件嵌套深度超過安全上限")
+            raise ValueError("PSB 物件嵌套深度超过安全上限")
         t = data[o]
         if t == 0x01:
             return None
@@ -944,7 +944,7 @@ def extract_dialogues_from_psb_obj(
     scene_file: str,
     start_seq: int = 0,
 ) -> list[PsbDialogueEntry]:
-    """從 PSB / FreeMote JSON 樹結構抽取依序排列的日文台詞與聲優語音檔名。"""
+    """从 PSB / FreeMote JSON 树结构抽取依序排列的日文台词与声优语音档名。"""
     results: list[PsbDialogueEntry] = []
     if not isinstance(root, dict):
         return results
@@ -973,7 +973,7 @@ def extract_dialogues_from_psb_obj(
                     raw_jp = first_lang[1]
                 elif isinstance(first_lang, str):
                     raw_jp = first_lang
-                # 優先擷取繁體／簡體中文字幕作參考譯文（僅在按下「🌐 核對句意」或製卡確認窗時按需取用）
+                # 优先截取繁体／简体中文字幕作参考译文（仅在按下「🌐 核对句意」或制卡确认窗时按需取用）
                 for idx in (3, 2):
                     if (
                         len(langs) > idx

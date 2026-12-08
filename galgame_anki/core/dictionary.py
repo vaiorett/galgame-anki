@@ -1,10 +1,10 @@
-"""本地離線詞典引擎（SQLite + 完整相容 Yomitan .zip 詞典格式）。
+"""本地离线词典引擎（SQLite + 完整相容 Yomitan .zip 词典格式）。
 
 特性：
-1. 內建開箱即用的精選雙語+單語+音調詞庫（含原攻略實戰例句詞彙）。
-2. 直接匯入任何社群 Yomitan `.zip` 詞典（term_bank_*.json + term_meta_bank_*.json）。
-3. 支援一鍵從 GitHub Releases 下載免費開源 Yomitan 詞典（日中、日日、JMdict）。
-4. 支援雙語與單語詞典分組回傳，無縫實現原攻略「登樓撤梯」三階段學習。
+1. 内建开箱即用的精选双语+单语+音调词库（含原攻略实战例句词汇）。
+2. 直接导入任何社群 Yomitan `.zip` 词典（term_bank_*.json + term_meta_bank_*.json）。
+3. 支援一键从 GitHub Releases 下载免费开源 Yomitan 词典（日中、日日、JMdict）。
+4. 支援双语与单语词典分组返回，无缝实现原攻略「登楼撤梯」三阶段学习。
 """
 
 from __future__ import annotations
@@ -25,69 +25,70 @@ import httpx
 
 from galgame_anki.config import get_data_dir
 from galgame_anki.core.deinflector import RULE_NONE, deinflect, pos_matches_rule
+from galgame_anki.core.zh_convert import to_simplified_zh_preserving_jp
 
 ProgressCallback = Callable[[str, int], None]
 
-# 100% 實測可用的最佳免費開源 Yomitan 詞典直連清單（免受 GitHub API 403 限流）
+# 100% 实测可用的最佳免费开源 Yomitan 词典直连清单（免受 GitHub API 403 限流）
 FREE_DICTIONARY_CATALOG: list[dict[str, Any]] = [
     {
         "id": "wty-ja-zh",
-        "name": "⭐ Wiktionary 日中雙語詞典（Lv.1–2 中文主力・約 6.6 MB）",
+        "name": "⭐ Wiktionary 日中双语词典（Lv.1–2 中文主力・约 6.6 MB）",
         "kind": "bilingual",
         "priority": 5,
         "match_keywords": ["wty-ja-zh"],
         "direct_url": "https://huggingface.co/datasets/daxida/wty-release/resolve/main/latest/dict/ja/zh/wty-ja-zh.zip",
-        "description": "免費開源日中雙語釋義，查詞與收錄 Anki 時會優先顯示中文解釋。",
+        "description": "免费开源日中双语释义，查词与收录 Anki 时会优先显示中文解释。",
         "recommended_bundle": True,
     },
     {
         "id": "wty-ja-ja",
-        "name": "⭐ Wiktionary 日日單語詞典（Lv.3 登樓撤梯・約 13.3 MB）",
+        "name": "⭐ Wiktionary 日日单语词典（Lv.3 登楼撤梯・约 13.3 MB）",
         "kind": "monolingual",
         "priority": 15,
         "match_keywords": ["wty-ja-ja"],
         "direct_url": "https://huggingface.co/datasets/daxida/wty-release/resolve/main/latest/dict/ja/ja/wty-ja-ja.zip",
-        "description": "免費開源日日單語釋義，切至 Lv.3 時自動切換為日語解釋。",
+        "description": "免费开源日日单语释义，切至 Lv.3 时自动切换为日语解释。",
         "recommended_bundle": True,
     },
     {
         "id": "jitendex",
-        "name": "⭐ Jitendex 頂級日英詞典（20 萬+詞條超強斷詞・約 37 MB）",
+        "name": "⭐ Jitendex 顶级日英词典（20 万+词条超强断词・约 37 MB）",
         "kind": "bilingual",
         "priority": 25,
         "match_keywords": ["jitendex"],
         "direct_url": "https://github.com/stephenmk/stephenmk.github.io/releases/latest/download/jitendex-yomitan.zip",
-        "description": "覆蓋率極高的開源詞典（英文釋義）；若不習慣英文可在上方勾選關閉，只保留中文詞典。",
+        "description": "覆盖率极高的开源词典（英文释义）；若不习惯英文可在上方勾选关闭，只保留中文词典。",
         "recommended_bundle": True,
     },
     {
         "id": "kanjium-pitch",
-        "name": "⭐ Kanjium 日語聲調詞典（高低音調核・約 3 MB）",
+        "name": "⭐ Kanjium 日语声调词典（高低音调核・约 3 MB）",
         "kind": "meta",
         "priority": 40,
         "match_keywords": ["kanjium"],
         "direct_url": "https://github.com/toasted-nutbread/yomichan-pitch-accent-dictionary/releases/download/1.0.0/kanjium_pitch_accents.zip",
-        "description": "自動標註每個詞的標準日語高低音調 [0]/[1]/[2] 並寫入 Anki 卡片。",
+        "description": "自动标注每个词的标准日语高低音调 [0]/[1]/[2] 并写入 Anki 卡片。",
         "recommended_bundle": True,
     },
     {
         "id": "jpdb-freq",
-        "name": "⭐ JPDB v2.2 詞頻表（ACG / Galgame 常用度・約 4 MB）",
+        "name": "⭐ JPDB v2.2 词频表（ACG / Galgame 常用度・约 4 MB）",
         "kind": "meta",
         "priority": 45,
         "match_keywords": ["jpdb"],
         "direct_url": "https://github.com/Kuuuube/yomitan-dictionaries/releases/download/yomitan-permalink/JPDB_v2.2_Frequency_Kana.zip",
-        "description": "標示單詞在動漫・小說・Galgame 中的出現頻率 #排名，幫你優先挑高頻詞收錄。",
+        "description": "标示单词在动漫・小说・Galgame 中的出现频率 #排名，帮你优先挑高频词收录。",
         "recommended_bundle": True,
     },
     {
         "id": "jmdict-en",
-        "name": "JMdict 日英輕量標準版（約 14.6 MB・可選）",
+        "name": "JMdict 日英轻量标准版（约 14.6 MB・可选）",
         "kind": "bilingual",
         "priority": 30,
         "match_keywords": ["jmdict"],
         "direct_url": "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english_without_proper_names.zip",
-        "description": "經典輕量版開源日英詞典；已裝日中詞典時可視個人習慣於上方開啟或停用。",
+        "description": "经典轻量版开源日英词典；已装日中词典时可视个人习惯于上方打开或停用。",
         "recommended_bundle": False,
     },
 ]
@@ -95,7 +96,7 @@ FREE_DICTIONARY_CATALOG: list[dict[str, Any]] = [
 
 @dataclass(frozen=True)
 class SenseItem:
-    """保留義項層級的語言、來源、詞性、語體與順序（原文與繁中顯示並存）。"""
+    """保留义项层级的语言、来源、词性、语体与顺序（原文与简中显示并存）。"""
 
     text: str
     raw_text: str
@@ -141,18 +142,34 @@ class LookupMatch:
         self,
         lang: str | None = None,
         max_senses: int = 6,
-        convert_tw: bool = True,
+        convert_tw: bool = False,
+        convert_sc: bool = True,
     ) -> list[SenseItem]:
-        """提取含語言、來源、詞性、語體標記的結構化義項清單。"""
-        items = extract_structured_senses(self.all_entries, max_per_lang=max_senses, convert_tw=convert_tw)
+        """提取含语言、来源、词性、语体标记的结构化义项清单。"""
+        items = extract_structured_senses(
+            self.all_entries,
+            max_per_lang=max_senses,
+            convert_tw=convert_tw,
+            convert_sc=convert_sc,
+        )
         if lang is None:
             return items
         return [s for s in items if s.lang == lang][:max_senses]
 
-    def senses_by_language(self, max_per_lang: int = 6, convert_tw: bool = True) -> dict[str, list[SenseItem]]:
-        """依明確語言標記將義項分流為繁中（zh）、日日（ja）、日英（en）。"""
+    def senses_by_language(
+        self,
+        max_per_lang: int = 6,
+        convert_tw: bool = False,
+        convert_sc: bool = True,
+    ) -> dict[str, list[SenseItem]]:
+        """依明确语言标记将义项分流为简中（zh）、日日（ja）、日英（en）。"""
         grouped: dict[str, list[SenseItem]] = {"zh": [], "ja": [], "en": []}
-        for item in extract_structured_senses(self.all_entries, max_per_lang=max_per_lang, convert_tw=convert_tw):
+        for item in extract_structured_senses(
+            self.all_entries,
+            max_per_lang=max_per_lang,
+            convert_tw=convert_tw,
+            convert_sc=convert_sc,
+        ):
             if item.lang in grouped and len(grouped[item.lang]) < max_per_lang:
                 grouped[item.lang].append(item)
         return grouped
@@ -161,25 +178,26 @@ class LookupMatch:
         self,
         preference: str = "bilingual",
         strict: bool = False,
-        convert_tw: bool = True,
+        convert_tw: bool = False,
+        convert_sc: bool = True,
     ) -> tuple[str, str, str]:
-        """依偏好回傳 (主釋義, 實際語言, 備援標籤)；無可信中文時明確標記「日英備援」或「日日備援」。"""
-        by_lang = self.senses_by_language(max_per_lang=4, convert_tw=convert_tw)
+        """依偏好返回 (主释义, 实际语言, 备援标签)；无可信中文时明确标记「日英备援」或「日日备援」。"""
+        by_lang = self.senses_by_language(max_per_lang=4, convert_tw=convert_tw, convert_sc=convert_sc)
         if preference == "monolingual":
             if by_lang["ja"]:
                 return by_lang["ja"][0].text, "ja", ""
             if not strict:
                 if by_lang["zh"]:
-                    return by_lang["zh"][0].text, "zh", "繁中備援"
+                    return by_lang["zh"][0].text, "zh", "简中备援"
                 if by_lang["en"]:
-                    return by_lang["en"][0].text, "en", "日英備援"
+                    return by_lang["en"][0].text, "en", "日英备援"
             return "", "", ""
         if by_lang["zh"]:
             return by_lang["zh"][0].text, "zh", ""
         if by_lang["en"]:
-            return by_lang["en"][0].text, "en", "日英備援"
+            return by_lang["en"][0].text, "en", "日英备援"
         if not strict and by_lang["ja"]:
-            return by_lang["ja"][0].text, "ja", "日日備援"
+            return by_lang["ja"][0].text, "ja", "日日备援"
         return "", "", ""
 
     def concise_senses(
@@ -188,7 +206,7 @@ class LookupMatch:
         max_senses: int = 6,
         strict: bool = False,
     ) -> list[str]:
-        """提煉乾淨的獨立單行核心義項（遵循 SuperMemo 最小資訊原則，絕不把整本詞典硬搬進卡片）。"""
+        """提炼干净的独立单行核心义项（遵循 SuperMemo 最小信息原则，绝不把整本词典硬搬进卡片）。"""
         target = self.monolingual_entries if preference == "monolingual" else self.bilingual_entries
         if not target and not strict:
             target = self.bilingual_entries or self.monolingual_entries
@@ -197,7 +215,7 @@ class LookupMatch:
         return extract_concise_senses(target, max_senses=max_senses)
 
     def best_concise_meaning(self, preference: str = "bilingual", strict: bool = False) -> str:
-        """回傳最適合放進 Anki 卡片的 1 行重點核心釋義（嚴格去重，絕不把多本詞典重複義項拼接在一起）。"""
+        """返回最适合放进 Anki 卡片的 1 行重点核心释义（严格去重，绝不把多本词典重复义项拼接在一起）。"""
         senses = self.concise_senses(preference, max_senses=4, strict=strict)
         if senses:
             if preference == "bilingual":
@@ -205,7 +223,7 @@ class LookupMatch:
                 if zh_senses:
                     senses = zh_senses
             first = senses[0]
-            # 僅當首義項極短（<= 3 字且不含多義分隔）且第二義項非地名/衍生長詞且完全不重疊時才補充 1 條近義
+            # 仅当首义项极短（<= 3 字且不含多义分隔）且第二义项非地名/衍生长词且完全不重叠时才补充 1 条近义
             if (
                 len(first) <= 3
                 and not re.search(r"[、，,；;。！？]", first)
@@ -221,7 +239,7 @@ class LookupMatch:
         return self.primary_definition(preference)
 
     def primary_definition(self, preference: str = "bilingual") -> str:
-        """依目前階段偏好組裝乾淨簡潔的釋義文字（自動去雜訊與重定向存根）。"""
+        """依目前阶段偏好组装干净简洁的释义文字（自动去杂讯与重定向存根）。"""
         senses = self.concise_senses(preference, max_senses=4)
         if senses:
             return "\n".join(senses)
@@ -264,7 +282,7 @@ _SKIP_SENSE_LINE_RE = re.compile(
 )
 _PURE_KANA_LINE_RE = re.compile(r"^[ぁ-んァ-ンー\s・]+$")
 
-# Jitendex 舊版匯入時黏連在英文義項前的標籤（刻意排除單獨 exp 誤傷 expect/explain，exp 須後接其他標籤或 "to "）
+# Jitendex 旧版导入时黏连在英文义项前的标签（刻意排除单独 exp 误伤 expect/explain，exp 须后接其他标签或 "to "）
 _JITENDEX_TAG_TOKEN = (
     r"(?:expression|noun|verb|adverb|adjective|pronoun|particle|conjunction|interjection|"
     r"counter|auxiliary|prefix|suffix|abbr\.|colloquial|slang|childish|archaic|dated|obsolete|"
@@ -289,7 +307,7 @@ _LANG_ZH_MAP = {
     "french": "法",
     "dutch": "荷",
     "portuguese": "葡",
-    "italian": "義",
+    "italian": "义",
     "spanish": "西",
     "russian": "俄",
     "latin": "拉",
@@ -299,12 +317,12 @@ _REGISTER_TOKENS = ("arch", "obs", "hist", "derog", "vulg", "col", "sl", "fam", 
 
 
 def is_katakana_loanword(term: str) -> bool:
-    """判斷詞頭是否為純片假名外來語（至少 2 字元，如 ロボット、システム、エネルギー）。"""
+    """判断词头是否为纯片假名外来语（至少 2 字元，如 ロボット、システム、エネルギー）。"""
     return bool(_KATAKANA_LOANWORD_RE.match((term or "").strip()))
 
 
 def _strip_jitendex_pos_prefix(text: str) -> str:
-    """清理 Jitendex 結構化詞條黏連在英文義項前的詞性前綴（相容已匯入舊庫）。"""
+    """清理 Jitendex 结构化词条黏连在英文义项前的词性前缀（相容已导入旧库）。"""
     m = _JITENDEX_GLUED_POS_RE.match(text)
     if not m:
         return text
@@ -347,36 +365,43 @@ def _get_opencc_s2twp() -> Any:
 
 
 _S2TW_PHRASES: tuple[tuple[str, str], ...] = (
-    ("国家统治者", "國家統治者"),
-    ("君主国", "君主國"),
-    ("称谓后缀", "稱謂後綴"),
-    ("后接于", "後接於"),
-    ("总之", "總之"),
-    ("暂且", "暫且"),
-    ("机会", "機會"),
-    ("或许", "或許"),
-    ("确实", "確實"),
-    ("认真", "認真"),
-    ("实打实", "實打實"),
-    ("办不到", "辦不到"),
-    ("车站", "車站"),
-    ("领主", "領主"),
-    ("贵族", "貴族"),
-    ("应招", "應招"),
-    ("应征", "應徵"),
-    ("意图", "意圖"),
-    ("分别", "分別"),
-    ("分离", "分離"),
-    ("系统", "系統"),
-    ("体系", "體系"),
-    ("变得", "變得"),
-    ("严重", "嚴重"),
-    ("厉害", "厲害"),
-    ("合并", "合併"),
-    ("合计", "合計"),
-    ("没有", "沒有"),
-    ("无", "無"),
+    ("国家统治者", "国家统治者"),
+    ("君主国", "君主国"),
+    ("称谓后缀", "称谓后缀"),
+    ("后接于", "后接于"),
+    ("总之", "总之"),
+    ("暂且", "暂且"),
+    ("机会", "机会"),
+    ("或许", "或许"),
+    ("确实", "确实"),
+    ("认真", "认真"),
+    ("实打实", "实打实"),
+    ("办不到", "办不到"),
+    ("车站", "车站"),
+    ("领主", "领主"),
+    ("贵族", "贵族"),
+    ("应招", "应招"),
+    ("应征", "应征"),
+    ("意图", "意图"),
+    ("分别", "分别"),
+    ("分离", "分离"),
+    ("系统", "系统"),
+    ("体系", "体系"),
+    ("变得", "变得"),
+    ("严重", "严重"),
+    ("厉害", "厉害"),
+    ("合并", "合并"),
+    ("合计", "合计"),
+    ("没有", "没有"),
+    ("无", "无"),
 )
+
+
+def normalize_zh_cn(text: str) -> str:
+    """将已确认为中文的释义规范化为简体中文显示（优先本机 libopencc t2s，并保护日语引文）。"""
+    if not text or not _is_chinese_gloss(text):
+        return text
+    return to_simplified_zh_preserving_jp(text)
 
 
 def normalize_zh_tw(text: str) -> str:
@@ -401,7 +426,7 @@ def extract_loanword_origins(
     term: str,
     max_items: int = 3,
 ) -> list[str]:
-    """針對片假名外來語，從雙語詞典（JMdict／Jitendex）精準提取對應英文／外文原詞。"""
+    """针对片假名外来语，从双语词典（JMdict／Jitendex）精准提取对应英文／外文原词。"""
     if not is_katakana_loanword(term) or not entries:
         return []
     origins: list[str] = []
@@ -464,8 +489,8 @@ _S2T_SRC = (
     "统称谓缀暂认确办站领贵习图无总虽举几类叙毕"
 )
 _S2T_DST = (
-    "學語詞義覺聽說見現關開門間時書車東飛機氣電話讀寫買賣進過還這個們實際邊點頭臉聲響樂歡愛戀夢變動運經驗結構組織認識記憶決定選擇應該幫助給讓離別對錯難簡單複雜強弱輕長遠廣滿靜溫熱涼乾濕髒淨壞傷驚擔憂煩惱願望興夠準備計劃練習試戰勝負護救殺醒飛游擊碎斷燒掃畫唱彈照錄播傳送借換賠賺費貴賤窮約規則律權責任務業職館院廠場港橋路鎮城國陸島灣霧雷風雲陽陰樹葉種麥鳥雞鴨鵝豬貓馬龍龜蟲獸嚴厲徵應體燙發內眾"
-    "統稱謂綴暫認確辦站領貴習圖無總雖舉幾類敘畢"
+    "学语词义觉听说见现关开门间时书车东飞机气电话读写买卖进过还这个们实际边点头脸声响乐欢爱恋梦变动运经验结构组织认识记忆决定选择应该帮助给让离别对错难简单复杂强弱轻长远广满静温热凉干湿脏净坏伤惊担忧烦恼愿望兴够准备计划练习试战胜负护救杀醒飞游击碎断烧扫画唱弹照录播传送借换赔赚费贵贱穷约规则律权责任务业职馆院厂场港桥路镇城国陆岛湾雾雷风云阳阴树叶种麦鸟鸡鸭鹅猪猫马龙龟虫兽严厉征应体烫发内众"
+    "统称谓缀暂认确办站领贵习图无总虽举几类叙毕"
 )
 _S2T_NORM = str.maketrans(_S2T_SRC, _S2T_DST)
 _ATOM_SPLIT_RE = re.compile(r"[、，,；;／/\s。！？!?·・]+")
@@ -473,7 +498,7 @@ _PAREN_STRIP_RE = re.compile(r"[（\(][^）\)]*[）\)]")
 
 
 def _is_chinese_gloss(text: str) -> bool:
-    """判斷釋義是否為真正的中文釋義（排除英文用法如 'as 下から, 下より, etc.' 與純日文短句）。"""
+    """判断释义是否为真正的中文释义（排除英文用法如 'as 下から, 下より, etc.' 与纯日文短句）。"""
     if not text:
         return False
     hanzi = len(re.findall(r"[\u4e00-\u9fff]", text))
@@ -489,7 +514,7 @@ def _is_chinese_gloss(text: str) -> bool:
 
 
 def _sense_atoms(text: str) -> set[str]:
-    """將一條釋義拆成標準化語意原子集合（簡繁歸一、去括號補充），供跨詞典去重使用。"""
+    """将一条释义拆成标准化语意原子集合（简繁归一、去括号补充），供跨词典去重使用。"""
     no_paren = _PAREN_STRIP_RE.sub("", text).translate(_S2T_NORM).lower()
     atoms: set[str] = set()
     for part in _ATOM_SPLIT_RE.split(no_paren):
@@ -500,7 +525,7 @@ def _sense_atoms(text: str) -> set[str]:
 
 
 def _senses_semantically_overlap(a: str, b: str) -> bool:
-    """判斷兩條釋義是否實質重複或互為子集（例如「外面、外部、戶外」與「外面」）。"""
+    """判断两条释义是否实质重复或互为子集（例如「外面、外部、户外」与「外面」）。"""
     aa = _sense_atoms(a)
     bb = _sense_atoms(b)
     if not aa or not bb:
@@ -534,7 +559,7 @@ _HAS_JP_KANA_RE = re.compile(r"[ぁ-んァ-ン]")
 
 
 def _clean_gloss_noise(text: str) -> str:
-    """移除 Wiktionary 雜訊頁尾、重定向標記、冗長詞源開場白並美化例句換行。"""
+    """移除 Wiktionary 杂讯页尾、重定向标记、冗长词源开场白并美化例句换行。"""
     raw_lines = [
         ln.strip()
         for ln in text.splitlines()
@@ -563,7 +588,7 @@ def _clean_gloss_noise(text: str) -> str:
 
     formatted: list[str] = []
     for ln in lines:
-        # 保留例句數標記供 extract_concise_senses 精準略過後續 N 組例句＋譯文
+        # 保留例句数标记供 extract_concise_senses 精准略过后续 N 组例句＋译文
         pretty = _WTY_EX_COUNT_RE.sub(r"\n　例[\1]：", ln)
         formatted.append(pretty)
     return "\n".join(formatted).strip()
@@ -573,7 +598,7 @@ _EX_COUNT_MARKER_RE = re.compile(r"^[　\s]*例\[(\d+)\]：")
 
 
 def _iter_entry_clean_senses(entry: DictEntry, is_mono: bool) -> list[str]:
-    """從單一 DictEntry 抽取出乾淨獨立義項文字（去例句、詞源、轉址、詞性黏連雜訊）。"""
+    """从单一 DictEntry 抽取出干净独立义项文字（去例句、词源、转址、词性黏连杂讯）。"""
     out: list[str] = []
     entry_lang = classify_entry_language(entry)
     head_term = (entry.term or "").strip()
@@ -643,8 +668,8 @@ def _iter_entry_clean_senses(entry: DictEntry, is_mono: bool) -> list[str]:
                 cur = cur.strip("。；;")
                 if not cur or _SKIP_SENSE_LINE_RE.match(cur):
                     continue
-                # 中日同形詞（如 君主 -> 君主）在中文雙語詞典中是有效核心釋義，不得誤刪導致次義「君主国」搶占首義；
-                # 僅於單語詞典或非中文條目中過濾與詞頭完全相同的回顯。
+                # 中日同形词（如 君主 -> 君主）在中文双语词典中是有效核心释义，不得误删导致次义「君主国」抢占首义；
+                # 仅在单语词典或非中文条目中过滤与词头完全相同的回显。
                 if cur == head_term and (is_mono or entry_lang != "zh" or not _is_chinese_gloss(cur) or len(cur) < 2):
                     continue
                 compact = cur[:72] + ("…" if len(cur) > 72 else "")
@@ -656,9 +681,10 @@ def extract_structured_senses(
     entries: list[DictEntry],
     max_per_lang: int = 6,
     *,
-    convert_tw: bool = True,
+    convert_tw: bool = False,
+    convert_sc: bool = True,
 ) -> list[SenseItem]:
-    """保留義項層級的語言、來源、詞性、語體與順序，按語言分別去重（繁中／日日／日英互不汙染）。"""
+    """保留义项层级的语言、来源、词性、语体与顺序，按语言分别去重（简中／日日／日英互不污染）。"""
     results: list[SenseItem] = []
     seen_norm_by_lang: dict[str, set[str]] = {"zh": set(), "ja": set(), "en": set()}
     seen_atoms_by_lang: dict[str, set[str]] = {"zh": set(), "ja": set(), "en": set()}
@@ -672,7 +698,7 @@ def extract_structured_senses(
         for raw_sense in _iter_entry_clean_senses(entry, is_mono=is_mono):
             lang = entry_lang
             if lang == "zh" and not _is_chinese_gloss(raw_sense):
-                # 雙語中文詞典偶含純英文備註，不誤歸為中文
+                # 双语中文词典偶含纯英文备注，不误归为中文
                 if re.search(r"[A-Za-z]{2,}", raw_sense) and not _HAS_JP_KANA_RE.search(raw_sense):
                     lang = "en"
                 else:
@@ -691,7 +717,15 @@ def extract_structured_senses(
             seen_norm_by_lang[lang].add(norm)
             seen_atoms_by_lang[lang].update(atoms)
             texts_by_lang[lang].append(raw_sense)
-            display_txt = normalize_zh_tw(raw_sense) if (lang == "zh" and convert_tw) else raw_sense
+            if lang == "zh":
+                if convert_tw:
+                    display_txt = normalize_zh_tw(raw_sense)
+                elif convert_sc:
+                    display_txt = normalize_zh_cn(raw_sense)
+                else:
+                    display_txt = raw_sense
+            else:
+                display_txt = raw_sense
             results.append(
                 SenseItem(
                     text=display_txt,
@@ -710,7 +744,7 @@ def extract_structured_senses(
 
 
 def extract_concise_senses(entries: list[DictEntry], max_senses: int = 6, *, prefer_chinese: bool = True) -> list[str]:
-    """從多本詞典中提煉出乾淨、不重複、去例句雜訊且聚焦重點的獨立核心義項。"""
+    """从多本词典中提炼出干净、不重复、去例句杂讯且聚焦重点的独立核心义项。"""
     senses: list[str] = []
     seen_norm: set[str] = set()
     seen_atoms: set[str] = set()
@@ -737,7 +771,7 @@ def extract_concise_senses(entries: list[DictEntry], max_senses: int = 6, *, pre
         if len(senses) >= max_senses * 3:
             break
 
-    # 雙語模式：只要已有真正中文核心釋義，就直接隱藏多餘英文詞典重複義項，讓 Anki 卡片與膠囊聚焦中文重點！
+    # 双语模式：只要已有真正中文核心释义，就直接隐藏多余英文词典重复义项，让 Anki 卡片与胶囊聚焦中文重点！
     if prefer_chinese and not is_mono_only:
         zh_senses = [s for s in senses if _is_chinese_gloss(s)]
         if zh_senses:
@@ -746,7 +780,7 @@ def extract_concise_senses(entries: list[DictEntry], max_senses: int = 6, *, pre
 
 
 def _is_inflection_stub_entries(entries: list[DictEntry]) -> bool:
-    """判斷查到的詞條是否全都是屈折存根、重定向或方言干擾（保留真實現代口語 col / 縮略 abbr 詞條如 ガチ、とりま）。"""
+    """判断查到的词条是否全都是屈折存根、重定向或方言干扰（保留真实现代口语 col / 缩略 abbr 词条如 ガチ、とりま）。"""
     if not entries:
         return False
     if all(
@@ -783,7 +817,7 @@ _JITENDEX_BLOCK_DATA_TYPES = frozenset(
 
 
 def _extract_yomitan_text(node: Any) -> str:
-    """遞迴解析 Yomitan structured-content（尊重 Jitendex 節點邊界避免標籤黏連）與純字串釋義。"""
+    """递回解析 Yomitan structured-content（尊重 Jitendex 节点边界避免标签黏连）与纯字串释义。"""
     if node is None:
         return ""
     if isinstance(node, str):
@@ -810,13 +844,13 @@ def _extract_yomitan_text(node: Any) -> str:
 
 
 _DICT_EN_WORD_RE = re.compile(r"(?:^|[^a-z])(?:en|eng|english|ja-en|jp-en)(?:$|[^a-z])")
-_MAX_ZIP_JSON_BYTES = 100 * 1024 * 1024  # 單一 Yomitan bank JSON 解壓上限 100 MB（防 zip bomb）
+_MAX_ZIP_JSON_BYTES = 100 * 1024 * 1024  # 单一 Yomitan bank JSON 解压上限 100 MB（防 zip bomb）
 
 
 def _read_zip_json_safe(zf: zipfile.ZipFile, name: str, max_bytes: int = _MAX_ZIP_JSON_BYTES) -> Any:
     info = zf.getinfo(name)
     if info.file_size > max_bytes:
-        raise ValueError(f"詞典檔案 {name} 解壓後大小超過安全上限（{max_bytes // (1024 * 1024)} MB）。")
+        raise ValueError(f"词典文件 {name} 解压后大小超过安全上限（{max_bytes // (1024 * 1024)} MB）。")
     chunks: list[bytes] = []
     total = 0
     with zf.open(info, "r") as fh:
@@ -826,19 +860,19 @@ def _read_zip_json_safe(zf: zipfile.ZipFile, name: str, max_bytes: int = _MAX_ZI
                 break
             total += len(buf)
             if total > max_bytes:
-                raise ValueError(f"詞典檔案 {name} 實際解壓大小超過安全上限（{max_bytes // (1024 * 1024)} MB）。")
+                raise ValueError(f"词典文件 {name} 实际解压大小超过安全上限（{max_bytes // (1024 * 1024)} MB）。")
             chunks.append(buf)
     return json.loads(b"".join(chunks).decode("utf-8"))
 
 
 def _guess_dict_kind(title: str, sample_gloss: str = "") -> str:
-    """自動推斷匯入詞典是雙語還是日日單語。"""
+    """自动推断导入词典是双语还是日日单语。"""
     lower = title.lower()
     if any(
         k in lower
         for k in (
-            "ja-ja", "wty-ja-ja", "大辞林", "大辞泉", "明鏡", "新明解", "広辞苑",
-            "三省堂", "国語", "旺文社", "岩波", "monolingual",
+            "ja-ja", "wty-ja-ja", "大辞林", "大辞泉", "明镜", "新明解", "広辞苑",
+            "三省堂", "国语", "旺文社", "岩波", "monolingual",
             "daijisen", "daijirin", "kojien", "koujien", "meikyo", "shinmeikai",
             "sanseido", "kokugo", "obunsha", "iwanami", "pixiv",
         )
@@ -846,7 +880,7 @@ def _guess_dict_kind(title: str, sample_gloss: str = "") -> str:
         return "monolingual"
     if any(k in lower for k in ("ja-zh", "zh", "中", "jmdict", "jitendex", "雙語", "双语", "漢", "汉")) or _DICT_EN_WORD_RE.search(lower):
         return "bilingual"
-    # 若釋義含大量假名且幾乎無中文常見簡繁助字/英文單字，視為單語
+    # 若释义含大量假名且几乎无中文常见简繁助字/英文单字，视为单语
     kana_count = len(re.findall(r"[ぁ-んァ-ン]", sample_gloss))
     if kana_count >= max(6, len(sample_gloss) * 0.25):
         return "monolingual"
@@ -854,7 +888,7 @@ def _guess_dict_kind(title: str, sample_gloss: str = "") -> str:
 
 
 class DictionaryEngine:
-    """本地 SQLite 詞典檢索與管理引擎。"""
+    """本地 SQLite 词典检索与管理引擎。"""
 
     def __init__(self, db_path: Path | None = None, load_starter: bool = True) -> None:
         self.db_path = db_path or (get_data_dir() / "dictionaries.db")
@@ -917,7 +951,7 @@ class DictionaryEngine:
             CREATE INDEX IF NOT EXISTS idx_meta_mode_term ON term_meta(mode, term);
             """
         )
-        # 安全遷移既有資料庫：補上可選欄位（舊庫完全相容，不遺失任何已安裝詞典）
+        # 安全迁移既有资料库：补上可选栏位（旧库完全相容，不遗失任何已安装词典）
         cols = {row["name"] for row in cur.execute("PRAGMA table_info(dictionaries)").fetchall()}
         if "enabled" not in cols:
             cur.execute("ALTER TABLE dictionaries ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
@@ -961,7 +995,7 @@ class DictionaryEngine:
             self._conn.commit()
 
     def move_dictionary_priority(self, dict_id: int, direction: int) -> None:
-        """上移 (-1) 或下移 (+1) 詞典優先順序。"""
+        """上移 (-1) 或下移 (+1) 词典优先顺序。"""
         with self._lock:
             dicts = self.list_dictionaries()
             idx = next((i for i, d in enumerate(dicts) if d["id"] == dict_id), -1)
@@ -979,7 +1013,7 @@ class DictionaryEngine:
             self._conn.commit()
 
     def get_en_fallback_source(self) -> str:
-        """回傳目前啟用的日英備援模式：jmdict / jitendex / both / none。"""
+        """返回目前启用的日英备援模式：jmdict / jitendex / both / none。"""
         dicts = self.list_dictionaries()
         has_jm = any("jmdict" in d["name"].lower() and d["enabled"] for d in dicts)
         has_jt = any("jitendex" in d["name"].lower() and d["enabled"] for d in dicts)
@@ -992,7 +1026,7 @@ class DictionaryEngine:
         return "none"
 
     def set_en_fallback_source(self, mode: str) -> None:
-        """獨立設定日英備援來源（jmdict / jitendex / both / none），不影響中文、日日與音調詞頻庫。"""
+        """独立设置日英备援来源（jmdict / jitendex / both / none），不影响中文、日日与音调词频库。"""
         mode_low = (mode or "jmdict").lower()
         with self._lock:
             for d in self.list_dictionaries():
@@ -1020,7 +1054,7 @@ class DictionaryEngine:
             self._conn.commit()
 
     def apply_dictionary_preset(self, preset: str) -> None:
-        """將「可被查詢」與「優先顯示順序」分離：預設保留日日與單一日英備援供語塊查詞，不再一刀切斷慣用語覆蓋。"""
+        """将「可被查询」与「优先显示顺序」分离：默认保留日日与单一日英备援供语块查词，不再一刀切断惯用语覆盖。"""
         with self._lock:
             dicts = self.list_dictionaries()
             has_jmdict = any("jmdict" in d["name"].lower() for d in dicts)
@@ -1029,15 +1063,15 @@ class DictionaryEngine:
                 kind = d["kind"]
                 is_jm = "jmdict" in name_low
                 is_jt = "jitendex" in name_low
-                is_builtin_spoken = "口語核心詞庫" in d["name"]
-                is_starter = "內建精選" in d["name"]
+                is_builtin_spoken = "口语核心词库" in d["name"]
+                is_starter = "内建精选" in d["name"]
                 is_zh_dict = (kind == "bilingual") and not (is_jm or is_jt)
 
                 if preset == "all":
                     enabled = True
                     prio = d["priority"]
                 elif preset == "zh_focus":
-                    # 繁中優先：保留中文主力 + 日日 + 單一日英備援（優先較乾淨的 JMdict）+ 音調詞頻供語塊與查詞使用
+                    # 简中优先：保留中文主力 + 日日 + 单一日英备援（优先较干净的 JMdict）+ 音调词频供语块与查词使用
                     enabled = not (is_jt and has_jmdict)
                     if is_builtin_spoken:
                         prio = 1 if kind == "bilingual" else 2
@@ -1054,7 +1088,7 @@ class DictionaryEngine:
                     else:
                         prio = d["priority"]
                 elif preset == "mono_focus":
-                    # Lv.3 日日優先：保留日日主力 + 繁中安全網 + 單一日英備援 + 音調詞頻
+                    # Lv.3 日日优先：保留日日主力 + 简中安全网 + 单一日英备援 + 音调词频
                     enabled = not (is_jt and has_jmdict)
                     if is_builtin_spoken:
                         prio = 1 if kind == "monolingual" else 2
@@ -1081,7 +1115,7 @@ class DictionaryEngine:
             self._conn.commit()
 
     def find_installed_for_catalog(self, catalog_id: str) -> dict[str, Any] | None:
-        """檢查目錄中的開源詞典是否已經安裝於本機，若已安裝回傳其資訊。"""
+        """检查目录中的开源词典是否已经安装于本机，若已安装返回其信息。"""
         spec = next((c for c in FREE_DICTIONARY_CATALOG if c["id"] == catalog_id), None)
         if not spec:
             return None
@@ -1101,19 +1135,19 @@ class DictionaryEngine:
             self._conn.commit()
 
     def ensure_starter_loaded(self) -> None:
-        """確保內建口語核心詞庫（優先序 #1）與攻略精選詞庫已載入。"""
+        """确保内建口语核心词库（优先序 #1）与攻略精选词库已加载。"""
         self._load_builtin_json_dict(
             json_name="core_spoken_dict.json",
-            bi_name="內建口語核心詞庫（雙語）",
-            mono_name="內建口語核心詞庫（單語）",
+            bi_name="内建口语核心词库（双语）",
+            mono_name="内建口语核心词库（单语）",
             revision="core-spoken-1",
             bi_priority=1,
             mono_priority=2,
         )
         self._load_builtin_json_dict(
             json_name="starter_dict.json",
-            bi_name="內建精選雙語詞庫",
-            mono_name="內建精選單語詞庫",
+            bi_name="内建精选双语词库",
+            mono_name="内建精菜单语词库",
             revision="starter-1",
             bi_priority=900,
             mono_priority=901,
@@ -1191,15 +1225,15 @@ class DictionaryEngine:
         source_id: str | None = None,
         license_text: str | None = None,
     ) -> dict[str, Any]:
-        """原子化匯入 Yomitan .zip 詞典：鎖外解壓與解析 JSON（防鎖死查詞執行緒），鎖內批量寫入並原子切換。"""
+        """原子化导入 Yomitan .zip 词典：锁外解压与解析 JSON（防锁死查词线程），锁内批量写入并原子切换。"""
         with zipfile.ZipFile(zip_path, "r") as zf:
             names = zf.namelist()
             if "index.json" not in names:
-                raise ValueError("此壓縮檔不含 index.json，非標準 Yomitan 詞典格式。")
+                raise ValueError("此压缩档不含 index.json，非标准 Yomitan 词典格式。")
 
             index_data = _read_zip_json_safe(zf, "index.json", max_bytes=4 * 1024 * 1024)
             if not isinstance(index_data, dict):
-                raise ValueError("index.json 格式錯誤。")
+                raise ValueError("index.json 格式错误。")
             title = str(index_data.get("title") or zip_path.stem)
             revision = str(index_data.get("revision") or "")
             final_license = str(
@@ -1213,7 +1247,7 @@ class DictionaryEngine:
             term_banks = sorted(n for n in names if re.match(r"^(?:.*/)?term_bank_\d+\.json$", n))
             meta_banks = sorted(n for n in names if re.match(r"^(?:.*/)?term_meta_bank_\d+\.json$", n))
             if not term_banks and not meta_banks:
-                raise ValueError("此詞典壓縮檔不含 term_bank 或 term_meta_bank 資料。")
+                raise ValueError("此词典压缩档不含 term_bank 或 term_meta_bank 资料。")
 
             total_files = max(1, len(term_banks) + len(meta_banks))
             processed = 0
@@ -1221,11 +1255,11 @@ class DictionaryEngine:
             parsed_terms: list[tuple[str, str, str, int, str]] = []
             parsed_meta: list[tuple[str, str, str, str]] = []
 
-            # 鎖外完成全部 ZIP 解壓與 JSON 解析，避免匯入大詞典時卡住懸停查詞
+            # 锁外完成全部 ZIP 解压与 JSON 解析，避免导入大词典时卡住悬停查词
             for bank_idx, bank_name in enumerate(term_banks):
                 entries = _read_zip_json_safe(zf, bank_name)
                 if not isinstance(entries, list):
-                    raise ValueError(f"{bank_name} 格式錯誤（非陣列）。")
+                    raise ValueError(f"{bank_name} 格式错误（非阵列）。")
                 if bank_idx == 0:
                     for row in entries[:10]:
                         if isinstance(row, list) and len(row) >= 6:
@@ -1265,12 +1299,12 @@ class DictionaryEngine:
 
                 processed += 1
                 if progress:
-                    progress(f"解析詞條 {title} ({processed}/{total_files})", int(processed * 75 / total_files))
+                    progress(f"解析词条 {title} ({processed}/{total_files})", int(processed * 75 / total_files))
 
             for bank_name in meta_banks:
                 entries = _read_zip_json_safe(zf, bank_name)
                 if not isinstance(entries, list):
-                    raise ValueError(f"{bank_name} 格式錯誤（非陣列）。")
+                    raise ValueError(f"{bank_name} 格式错误（非阵列）。")
                 for row in entries:
                     if not isinstance(row, list) or len(row) < 3:
                         continue
@@ -1307,7 +1341,7 @@ class DictionaryEngine:
 
                 processed += 1
                 if progress:
-                    progress(f"解析音調/詞頻 {title} ({processed}/{total_files})", int(processed * 75 / total_files))
+                    progress(f"解析音调/词频 {title} ({processed}/{total_files})", int(processed * 75 / total_files))
 
         if kind_override:
             kind = kind_override
@@ -1318,7 +1352,7 @@ class DictionaryEngine:
 
         final_count = len(parsed_terms) if parsed_terms else len(parsed_meta)
         if final_count == 0:
-            raise ValueError("此詞典壓縮檔解析後沒有任何可用詞條，已取消切換並保留原版本。")
+            raise ValueError("此词典压缩档解析后没有任何可用词条，已取消切换并保留原版本。")
 
         with self._lock:
             has_source_col = getattr(self, "_has_source_col", True)
@@ -1346,7 +1380,7 @@ class DictionaryEngine:
                 if priority_override is not None:
                     priority = priority_override
                 elif kind == "bilingual":
-                    priority = 5 if any(k in title.lower() for k in ("zh", "中", "漢", "汉")) else 20
+                    priority = 5 if any(k in title.lower() for k in ("zh", "中", "汉", "汉")) else 20
                 elif kind == "monolingual":
                     priority = 15
                 else:
@@ -1385,9 +1419,9 @@ class DictionaryEngine:
                     )
 
                 if progress:
-                    progress(f"寫入資料庫 {title}...", 92)
+                    progress(f"写入资料库 {title}...", 92)
 
-                # 新版本匯入驗證成功後，才移除舊版本並原子切換為正式名稱
+                # 新版本导入验证成功后，才移除旧版本并原子切换为正式名称
                 if old_id is not None:
                     cur.execute("DELETE FROM terms WHERE dict_id = ?", (old_id,))
                     cur.execute("DELETE FROM term_meta WHERE dict_id = ?", (old_id,))
@@ -1420,7 +1454,7 @@ class DictionaryEngine:
                 raise
 
             if progress:
-                progress(f"完成匯入 {title}", 100)
+                progress(f"完成导入 {title}", 100)
 
             return {
                 "id": dict_id,
@@ -1436,17 +1470,17 @@ class DictionaryEngine:
         catalog_id: str,
         progress: ProgressCallback | None = None,
     ) -> dict[str, Any]:
-        """從驗證過的官方直連位址一鍵下載並匯入開源 Yomitan 詞典。"""
+        """从验证过的官方直连位址一键下载并导入开源 Yomitan 词典。"""
         spec = next((c for c in FREE_DICTIONARY_CATALOG if c["id"] == catalog_id), None)
         if not spec:
-            raise ValueError(f"未知的詞典編號：{catalog_id}")
+            raise ValueError(f"未知的词典编号：{catalog_id}")
 
         dl_url = str(spec.get("direct_url") or "")
         if not dl_url:
-            raise RuntimeError(f"詞典 {catalog_id} 缺少下載位址。")
+            raise RuntimeError(f"词典 {catalog_id} 缺少下载位址。")
         asset_name = dl_url.rstrip("/").split("/")[-1]
         if progress:
-            progress(f"開始下載 {asset_name}...", 5)
+            progress(f"开始下载 {asset_name}...", 5)
 
         with httpx.Client(timeout=120.0, follow_redirects=True) as client:
             with tempfile.TemporaryDirectory(prefix="galanki_dict_") as tmpdir:
@@ -1464,9 +1498,9 @@ class DictionaryEngine:
                                 if total_size > 0:
                                     pct = 5 + int(downloaded * 50 / total_size)
                                     total_mb = total_size / (1024 * 1024)
-                                    progress(f"下載 {asset_name} ({mb:.1f}/{total_mb:.1f} MB)...", min(55, pct))
+                                    progress(f"下载 {asset_name} ({mb:.1f}/{total_mb:.1f} MB)...", min(55, pct))
                                 else:
-                                    progress(f"下載 {asset_name} ({mb:.1f} MB)...", 30)
+                                    progress(f"下载 {asset_name} ({mb:.1f} MB)...", 30)
 
                 def import_cb(msg: str, pct: int) -> None:
                     if progress:
@@ -1485,7 +1519,7 @@ class DictionaryEngine:
         self,
         progress: ProgressCallback | None = None,
     ) -> list[dict[str, Any]]:
-        """一鍵下載並安裝「最佳黃金搭配」全套 5 部詞典（日中 + 日日 + Jitendex + Kanjium音調 + JPDB詞頻）。"""
+        """一键下载并安装「最佳黄金搭配」全套 5 部词典（日中 + 日日 + Jitendex + Kanjium音调 + JPDB词频）。"""
         bundle = [c for c in FREE_DICTIONARY_CATALOG if c.get("recommended_bundle")]
         results: list[dict[str, Any]] = []
         total = max(1, len(bundle))
@@ -1502,7 +1536,7 @@ class DictionaryEngine:
             results.append(res)
 
         if progress:
-            progress(f"✓ 最佳黃金搭配 {len(results)} 套詞典全部安裝完成！", 100)
+            progress(f"✓ 最佳黄金搭配 {len(results)} 套词典全部安装完成！", 100)
         return results
 
     def _query_exact(self, word: str) -> list[DictEntry]:
@@ -1533,7 +1567,7 @@ class DictionaryEngine:
                 _base_sql.format(kind_cond="d.kind = 'monolingual'", limit=18),
                 (word, word, word),
             ).fetchall()
-        # 依原本詞典優先序合併雙語與單語結果，確保單語條目永不被大量雙語條目擠出 LIMIT
+        # 依原本词典优先序合并双语与单语结果，确保单语条目永不被大量双语条目挤出 LIMIT
         rows = sorted(
             list(bi_rows) + list(mono_rows),
             key=lambda r: (0 if r["term"] == word else 1, r["priority"], -r["score"]),
@@ -1560,7 +1594,7 @@ class DictionaryEngine:
                 )
             )
 
-        # 將「漢字詞條卻沒有平假名讀音 (reading 含漢字)」或純存根條目往後排，確保 事 -> こと 而非 事
+        # 将「汉字词条却没有平假名读音 (reading 含汉字)」或纯存根条目往后排，确保 事 -> こと 而非 事
         def _rank_entry(e: DictEntry) -> tuple[int, int]:
             bad_reading = 1 if (not e.reading or (_HAS_KANJI_RE.search(e.term) and _HAS_KANJI_RE.search(e.reading))) else 0
             bad_pos = 1 if (e.pos.lower() in ("char", "non-lemma") or "dialect" in e.pos.lower()) else 0
@@ -1570,7 +1604,7 @@ class DictionaryEngine:
         return entries
 
     def get_top_freq_terms(self, max_freq: int = 35000, limit: int = 35000) -> list[tuple[str, int]]:
-        """執行緒安全地回傳高頻詞清單 (term, freq)；若無詞頻表則回退至雙語詞典詞頭。"""
+        """线程安全地返回高频词清单 (term, freq)；若无词频表则回退至双语词典词头。"""
         try:
             with self._lock:
                 rows = self._conn.execute(
@@ -1602,7 +1636,7 @@ class DictionaryEngine:
             return []
 
     def query_homophones(self, reading: str, exclude_term: str = "", limit: int = 28) -> list[str]:
-        """執行緒安全地查詢同讀音、不同寫法的候選詞頭（供聯想記憶樹使用）。"""
+        """线程安全地查询同读音、不同写法的候选词头（供联想记忆树使用）。"""
         if not reading:
             return []
         try:
@@ -1677,7 +1711,7 @@ class DictionaryEngine:
         return pitches, best_freq
 
     def batch_has_terms(self, candidates: list[str] | set[str]) -> set[str]:
-        """單次 SQLite 查詢確認一批候選語塊是否存在於啟用詞典中（供語塊匹配高速預篩）。"""
+        """单次 SQLite 查询确认一批候选语块是否存在于启用词典中（供语块匹配高速预筛）。"""
         unique = [c for c in set(candidates) if c]
         if not unique:
             return set()
@@ -1707,7 +1741,7 @@ class DictionaryEngine:
         return found
 
     def batch_lookup_frequencies(self, terms: list[str] | set[str]) -> dict[str, int]:
-        """批次查詢多個詞條的最高優先（數值最小）詞頻排名，供 1T 黃金句礦場高速排序。"""
+        """批次查询多个词条的最高优先（数值最小）词频排名，供 1T 黄金句矿场高速排序。"""
         unique = [t for t in set(terms) if t]
         if not unique:
             return {}
@@ -1741,22 +1775,22 @@ class DictionaryEngine:
         if not pos_hint or not entry_pos:
             return False
         ep = entry_pos.lower()
-        if pos_hint == "代名詞":
+        if pos_hint in ("代名詞", "代名词"):
             return any(k in ep for k in ("pron", "pn", "代"))
         if pos_hint == "接尾":
             return any(k in ep for k in ("suf", "接尾"))
-        if pos_hint == "動詞":
-            return any(k in ep for k in ("v1", "v5", "vs", "vk", "verb", "動詞", "一段", "五段", "サ変", "カ変")) or ep == "v"
-        if pos_hint == "形容詞":
-            return any(k in ep for k in ("adj-i", "形容詞", "i-adj"))
-        if pos_hint == "名詞":
+        if pos_hint in ("動詞", "动词"):
+            return any(k in ep for k in ("v1", "v5", "vs", "vk", "verb", "動詞", "动词", "一段", "五段", "サ変", "カ変")) or ep == "v"
+        if pos_hint in ("形容詞", "形容词"):
+            return any(k in ep for k in ("adj-i", "形容詞", "形容词", "i-adj"))
+        if pos_hint in ("名詞", "名词"):
             return any(k in ep for k in ("n", "名", "pron", "pn"))
-        if pos_hint == "副詞":
+        if pos_hint in ("副詞", "副词"):
             return any(k in ep for k in ("adv", "副"))
-        if pos_hint == "感動詞":
+        if pos_hint in ("感動詞", "感动词"):
             return any(k in ep for k in ("intj", "感", "exp"))
-        if pos_hint == "連体詞":
-            return any(k in ep for k in ("adj-pn", "adj_noun", "連体"))
+        if pos_hint in ("連体詞", "连体词"):
+            return any(k in ep for k in ("adj-pn", "adj_noun", "連体", "连体"))
         return False
 
     def _entry_pos_family(self, entry_pos: str) -> str:
@@ -1767,7 +1801,7 @@ class DictionaryEngine:
             return "suf"
         if re.search(r"(?:^|[\s,])(?:adv)(?:$|[\s,])", ep) or "副" in ep:
             return "adv"
-        if any(k in ep for k in ("v1", "v5", "vs", "vk", "verb", "動")):
+        if any(k in ep for k in ("v1", "v5", "vs", "vk", "verb", "动")):
             return "verb"
         if any(k in ep for k in ("adj", "形")):
             return "adj"
@@ -1776,11 +1810,11 @@ class DictionaryEngine:
         return ""
 
     def _order_group_entries(self, grp_entries: list[DictEntry], pos_hint: str = "") -> list[DictEntry]:
-        """在同一 (原形, 讀音) 內保留現代常用詞性與非古語義項在前，參考 JMdict 義項主序調校 Wiktionary 同分條目。"""
+        """在同一 (原形, 读音) 内保留现代常用词性与非古语义项在前，参考 JMdict 义项主序调校 Wiktionary 同分条目。"""
         if len(grp_entries) <= 1:
             return grp_entries
 
-        # 偵測同組 JMdict 最高分首義的詞性家族（例如 君(きみ) 首義是 1 pn fam 代名詞，而非 2 n 君王）
+        # 检测同组 JMdict 最高分首义的词性家族（例如 君(きみ) 首义是 1 pn fam 代名词，而非 2 n 君王）
         jmdict_top = sorted(
             (e for e in grp_entries if "jmdict" in e.dict_name.lower() and "forms" not in e.pos.lower()),
             key=lambda e: e.score,
@@ -1790,12 +1824,12 @@ class DictionaryEngine:
 
         def _sort_key(idx_e: tuple[int, DictEntry]) -> tuple[int, int, int, int, int, int]:
             idx, e = idx_e
-            is_spoken = 0 if "口語核心詞庫" in e.dict_name else 1
+            is_spoken = 0 if "口语核心词库" in e.dict_name else 1
             is_stub = 1 if _is_inflection_stub_entries([e]) else 0
             reg = _extract_register_tag(e.pos)
             is_archaic = 1 if any(t in reg for t in ("arch", "obs", "hist")) else 0
             pos_match = 0 if (pos_hint and self._pos_hint_matches(e.pos, pos_hint)) else 1
-            # 僅當未明確指定特定子詞性、或 JMdict 主詞性與之相容時，以 JMdict 首義詞性為現代語序先驗
+            # 仅当未明确指定特定子词性、或 JMdict 主语性与之相容时，以 JMdict 首义词性为现代语序先验
             fam = self._entry_pos_family(e.pos)
             fam_match = 0 if (consensus_family and fam == consensus_family) else 1
             return (is_spoken, is_stub, is_archaic, pos_match, fam_match, idx)
@@ -1803,7 +1837,7 @@ class DictionaryEngine:
         return [e for _, e in sorted(enumerate(grp_entries), key=_sort_key)]
 
     def _extract_alt_redirect_targets(self, entries: list[DictEntry]) -> list[str]:
-        """從 Wiktionary non-lemma 轉址條目（如 さすがalt-of / 流石alternative）抽出目標詞頭。"""
+        """从 Wiktionary non-lemma 转址条目（如 さすがalt-of / 流石alternative）抽出目标词头。"""
         targets: list[str] = []
         for e in entries:
             if "non-lemma" not in e.pos.lower():
@@ -1837,7 +1871,7 @@ class DictionaryEngine:
         reading_hint: str = "",
         lemma_hint: str = "",
     ) -> LookupMatch | None:
-        """多候選詞頻＋詞性＋讀音聯合消歧查詢（含假名/通常假名表記融合、純片假名保護與現代詞性排序）。"""
+        """多候选词频＋词性＋读音联合消歧查询（含假名/通常假名表记融合、纯片假名保护与现代词性排序）。"""
         if not surface:
             return None
 
@@ -1867,13 +1901,13 @@ class DictionaryEngine:
             if reading_hint or pos_hint:
                 matched_entries.sort(
                     key=lambda e: (
-                        0 if "口語核心詞庫" in e.dict_name else 1,
+                        0 if "口语核心词库" in e.dict_name else 1,
                         0 if (reading_hint and e.reading == reading_hint) else 1,
                         0 if (pos_hint and self._pos_hint_matches(e.pos, pos_hint)) else 1,
                     )
                 )
 
-            # 先為同詞頭但缺假名讀音的條目（如 wty-ja-ja 気を遣う reading=気を遣う）補對齊標準假名讀音
+            # 先为同词头但缺假名读音的条目（如 wty-ja-ja 気を遣う reading=気を遣う）补对齐标准假名读音
             canon_kana_rd: dict[str, str] = {}
             for e in matched_entries:
                 if e.reading and not _HAS_KANJI_RE.search(e.reading) and e.term not in canon_kana_rd:
@@ -1925,7 +1959,7 @@ class DictionaryEngine:
                 elif cand.rules == RULE_NONE and lemma == surface:
                     score += 1200
 
-                # 純片假名詞（如 ガチ / ワンチャン）優先原詞本身，避免被罕見片假名音讀漢字（如 月=ガチ）搶占
+                # 纯片假名词（如 ガチ / ワンチャン）优先原词本身，避免被罕见片假名音读汉字（如 月=ガチ）抢占
                 if is_pure_kata and cand.rules == RULE_NONE:
                     if lemma == surface and not is_stub:
                         score += 3600
@@ -1938,7 +1972,7 @@ class DictionaryEngine:
                     score += 3200
                 if pos_hint and any(self._pos_hint_matches(e.pos, pos_hint) for e in ordered_entries):
                     score += 2400
-                if any("口語核心詞庫" in e.dict_name for e in ordered_entries):
+                if any("口语核心词库" in e.dict_name for e in ordered_entries):
                     score += 1800
                 has_real_bi = bool(bi) and not _is_inflection_stub_entries(bi)
                 if has_real_bi:
@@ -1955,7 +1989,7 @@ class DictionaryEngine:
         scored_matches.sort(key=lambda pair: pair[0], reverse=True)
         best = scored_matches[0][1]
 
-        # 假名／通常假名表記補強（如 さすが -> 融合 流石(さすが)，さすがに -> 融合 流石に(さすがに) 與 alt-of 目標）
+        # 假名／通常假名表记补强（如 さすが -> 融合 流石(さすが)，さすがに -> 融合 流石に(さすがに) 与 alt-of 目标）
         if is_pure_hira:
             best_by_lang = best.senses_by_language(max_per_lang=2, convert_tw=False)
             if not best_by_lang["zh"] or not best_by_lang["en"]:
@@ -1981,7 +2015,7 @@ class DictionaryEngine:
                                 existing_mn_keys.add(ek)
                 best.bilingual_entries = self._order_group_entries(best.bilingual_entries, pos_hint=pos_hint)
 
-            # 若仍無中文義項，檢查 non-lemma 轉址目標（如 さすがに -> 流石 / さすが）
+            # 若仍无中文义项，检查 non-lemma 转址目标（如 さすがに -> 流石 / さすが）
             if not best.senses_by_language(max_per_lang=1, convert_tw=False)["zh"]:
                 targets = self._extract_alt_redirect_targets(best.bilingual_entries)
                 for tgt in targets[:2]:
@@ -1998,7 +2032,7 @@ class DictionaryEngine:
                         best.bilingual_entries.append(re_entry)
                 best.bilingual_entries = self._order_group_entries(best.bilingual_entries, pos_hint=pos_hint)
 
-        # 保留最多 3 個不同原形且非空存根的備選詞
+        # 保留最多 3 个不同原形且非空存根的备选词
         alts: list[LookupMatch] = []
         seen_alt_lemmas = {best.lemma}
         for _, cand_match in scored_matches[1:]:
@@ -2006,7 +2040,7 @@ class DictionaryEngine:
                 continue
             if _is_inflection_stub_entries(cand_match.all_entries):
                 continue
-            # 若剛把同讀音 uk 漢字（如 流石）併入假名主結果，就不必再當成無關備選重複列出
+            # 若刚把同读音 uk 汉字（如 流石）并入假名主结果，就不必再当成无关备选重复列出
             if is_pure_hira and cand_match.reading == best.reading and cand_match.bilingual_entries:
                 if any(e in best.bilingual_entries for e in cand_match.bilingual_entries):
                     continue
@@ -2018,7 +2052,7 @@ class DictionaryEngine:
         return best
 
     def lookup_at_offset(self, text: str, offset: int, max_len: int = 16) -> list[LookupMatch]:
-        """從文本指定字元位置向後做最長匹配掃描（類似 Yomitan 滑鼠懸停邏輯）。"""
+        """从文本指定字元位置向后做最长匹配扫描（类似 Yomitan 鼠标悬停逻辑）。"""
         if not text or offset < 0 or offset >= len(text):
             return []
 
@@ -2028,7 +2062,7 @@ class DictionaryEngine:
 
         for length in range(end_limit - offset, 0, -1):
             sub = text[offset : offset + length]
-            # 跳過開頭/結尾為標點符號的子串
+            # 跳过开头/结尾为标点符号的子串
             if re.search(r"[。、！？「」『』（）\(\)\s…・]", sub):
                 continue
             found = self.lookup_exact_or_deinflect(sub)

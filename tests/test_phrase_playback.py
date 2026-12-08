@@ -31,7 +31,7 @@ class TestPhrasePlayback(unittest.TestCase):
                 token = next(t for t in self.tokenizer.tokenize(text).tokens if t.surface == expected)
                 self.assertEqual(text[token.start:token.end], expected)
         self.assertIn("で", [t.surface for t in self.tokenizer.tokenize("学校で話して").tokens])
-        for text, role in (("殺して。", "可能是在請求"), ("殺してください", "請對方"), ("殺してから", "先完成")):
+        for text, role in (("殺して。", "可能是在请求"), ("殺してください", "请对方"), ("殺してから", "先完成")):
             tok = self.tokenizer.tokenize(text).tokens[0]
             self.assertIn(role, explain_lookup_in_sentence(tok, text, "")[1])
 

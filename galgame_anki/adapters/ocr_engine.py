@@ -1,7 +1,7 @@
-"""零額外依賴本地 OCR 兜底引擎（Linux KDE Spectacle + Pillow + Tesseract jpn/jpn_vert）。
+"""零额外依赖本地 OCR 兜底引擎（Linux KDE Spectacle + Pillow + Tesseract jpn/jpn_vert）。
 
-當特定遊戲因強加密、特殊引擎或跨容器無法直接記憶體 Hook 時，
-按下「📷 OCR 框選抓詞」即可在 1 秒內辨識對話框日文並送入 GalAnki 分詞與一鍵製卡。
+当特定游戏因强加密、特殊引擎或跨容器无法直接内存 Hook 时，
+按下「📷 OCR 框选抓词」即可在 1 秒内辨识对话框日文并送入 GalAnki 分词与一键制卡。
 """
 
 from __future__ import annotations
@@ -16,10 +16,10 @@ _JP_CHAR_CLASS = r"\u3040-\u309f\u30a0-\u30ff\u4e00-\u9fff々ー。、！？「�
 
 
 def clean_ocr_japanese_text(raw: str) -> str:
-    """移除 Tesseract 常見的日文字元間多餘空格與異常換行，保留乾淨台詞。"""
+    """移除 Tesseract 常见的日文字元间多余空格与异常换行，保留干净台词。"""
     lines = [ln.strip() for ln in raw.replace("\r\n", "\n").split("\n") if ln.strip()]
     joined = "".join(lines)
-    # 去除日文與日文（含標點）之間被 OCR 誤插的空白
+    # 去除日文与日文（含标点）之间被 OCR 误插的空白
     pattern = re.compile(rf"(?<=[{_JP_CHAR_CLASS}])\s+(?=[{_JP_CHAR_CLASS}])")
     cleaned = pattern.sub("", joined)
     cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
@@ -43,7 +43,7 @@ def list_tesseract_japanese_langs() -> list[str]:
 
 
 def preprocess_image_for_ocr(input_path: Path, output_path: Path) -> Path:
-    """放大 2 倍、灰階化與自動對比增強，顯著提升遊戲字體與描邊字幕的辨識率。"""
+    """放大 2 倍、灰阶化与自动对比增强，显著提升游戏字体与描边字幕的辨识率。"""
     try:
         from PIL import Image, ImageOps
 
@@ -60,10 +60,10 @@ def preprocess_image_for_ocr(input_path: Path, output_path: Path) -> Path:
 
 
 def run_tesseract_on_image(image_path: Path, vertical: bool = False) -> str:
-    """對圖片執行本機 Tesseract 日語 OCR。"""
+    """对图片执行本机 Tesseract 日语 OCR。"""
     tess = shutil.which("tesseract")
     if not tess:
-        raise RuntimeError("系統未安裝 tesseract，無法執行本地 OCR。")
+        raise RuntimeError("系统未安装 tesseract，无法执行本地 OCR。")
 
     lang = "jpn_vert" if vertical else "jpn"
     psm = "5" if vertical else "6"
@@ -79,19 +79,19 @@ def run_tesseract_on_image(image_path: Path, vertical: bool = False) -> str:
         )
         if res.returncode != 0:
             err = (res.stderr or "").strip()
-            raise RuntimeError(f"Tesseract OCR 失敗（語言 {lang}）：{err}")
+            raise RuntimeError(f"Tesseract OCR 失败（语言 {lang}）：{err}")
         return clean_ocr_japanese_text(res.stdout)
 
 
 def capture_region_and_ocr(vertical: bool = False) -> str:
-    """透過 KDE Spectacle 框選遊戲對話框區域並即刻辨識日文台詞。"""
+    """通过 KDE Spectacle 框选游戏对话框区域并即刻辨识日文台词。"""
     spectacle = shutil.which("spectacle")
     if not spectacle:
-        raise RuntimeError("找不到 KDE Spectacle，無法啟動互動框選截圖。")
+        raise RuntimeError("找不到 KDE Spectacle，无法启动互动框选截图。")
 
     with tempfile.TemporaryDirectory(prefix="galanki_region_") as tmpdir:
         shot_path = Path(tmpdir) / "region.png"
-        # -b: 背景執行不開主視窗, -r: 互動框選區域, -n: 不顯示桌面通知
+        # -b: 背景执行不开主窗口, -r: 互动框选区域, -n: 不显示桌面通知
         res = subprocess.run(
             [spectacle, "-b", "-r", "-n", "-o", str(shot_path)],
             capture_output=True,

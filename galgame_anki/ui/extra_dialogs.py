@@ -1,4 +1,4 @@
-"""輕量化彈出視窗：Yomitan 詞典管理視窗 & 原攻略 Galgame 生肉難度與避雷指南。"""
+"""轻量化弹出窗口：Yomitan 词典管理窗口 & 原攻略 Galgame 生肉难度与避雷指南。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from galgame_anki.ui.workers import DictBundleDownloadWorker, DictDownloadWorker
 
 
 class DictionaryManagerDialog(QDialog):
-    """獨立輕量詞典管理視窗（每部詞典獨立開關、優先序調整、一鍵階段預設與明確的已安裝狀態）。"""
+    """独立轻量词典管理窗口（每部词典独立开关、优先序调整、一键阶段默认与明确的已安装状态）。"""
 
     dictionary_updated = Signal()
 
@@ -41,7 +41,7 @@ class DictionaryManagerDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("詞典管理（獨立開關・優先序・相容 Yomitan .zip）")
+        self.setWindowTitle("词典管理（独立开关・优先序・相容 Yomitan .zip）")
         self.resize(720, 620)
         self.dictionary = dictionary
         self.thread_pool = thread_pool
@@ -57,22 +57,22 @@ class DictionaryManagerDialog(QDialog):
         layout.setSpacing(10)
 
         top = QHBoxLayout()
-        title = QLabel("已安裝本地詞典（勾選即可單獨開啟／停用，不需全部開啟！）")
+        title = QLabel("已安装本地词典（勾选即可单独打开／停用，不需全部打开！）")
         title.setWordWrap(True)
         title.setStyleSheet("font-weight: 500;")
         top.addWidget(title, 1)
 
         up_btn = QPushButton("⬆ 上移")
-        up_btn.setToolTip("提高選取詞典的查詢與釋義優先順序")
+        up_btn.setToolTip("提高选取词典的查询与释义优先顺序")
         up_btn.clicked.connect(lambda: self._move_selected(-1))
         top.addWidget(up_btn)
 
         down_btn = QPushButton("⬇ 下移")
-        down_btn.setToolTip("降低選取詞典的查詢與釋義優先順序")
+        down_btn.setToolTip("降低选取词典的查询与释义优先顺序")
         down_btn.clicked.connect(lambda: self._move_selected(1))
         top.addWidget(down_btn)
 
-        import_btn = QPushButton("📂 匯入 .zip")
+        import_btn = QPushButton("📂 导入 .zip")
         import_btn.clicked.connect(self._import_local)
         top.addWidget(import_btn)
 
@@ -87,54 +87,54 @@ class DictionaryManagerDialog(QDialog):
         self.dict_list.itemChanged.connect(self._on_item_toggled)
         layout.addWidget(self.dict_list)
 
-        # 分離「查詢可用性」與「顯示優先序」：保留日日與單一日英備援供語塊查詞，不因切中文而查不到慣用語
+        # 分离「查询可用性」与「显示优先序」：保留日日与单一日英备援供语块查词，不因切中文而查不到惯用语
         preset_row = QHBoxLayout()
-        preset_lbl = QLabel("排序預設：")
+        preset_lbl = QLabel("排序默认：")
         preset_lbl.setObjectName("MutedLabel")
         preset_row.addWidget(preset_lbl)
 
-        zh_btn = QPushButton("繁中優先（保留備援）")
-        zh_btn.setToolTip("繁中主力優先顯示，同時保留日日與單一日英備援以確保慣用語語塊完整可查")
-        zh_btn.clicked.connect(lambda: self._apply_preset("zh_focus", "已套用「繁中優先」：中文優先顯示，並保留日日與單一日英備援！"))
+        zh_btn = QPushButton("简中优先（保留备援）")
+        zh_btn.setToolTip("简中主力优先显示，同时保留日日与单一日英备援以确保惯用语语块完整可查")
+        zh_btn.clicked.connect(lambda: self._apply_preset("zh_focus", "已套用「简中优先」：中文优先显示，并保留日日与单一日英备援！"))
         preset_row.addWidget(zh_btn)
 
-        mono_btn = QPushButton("日日優先（Lv.3）")
-        mono_btn.setToolTip("日日單語優先顯示，並保留繁中與單一日英備援")
-        mono_btn.clicked.connect(lambda: self._apply_preset("mono_focus", "已套用「日日優先」排序組合！"))
+        mono_btn = QPushButton("日日优先（Lv.3）")
+        mono_btn.setToolTip("日日单语优先显示，并保留简中与单一日英备援")
+        mono_btn.clicked.connect(lambda: self._apply_preset("mono_focus", "已套用「日日优先」排序组合！"))
         preset_row.addWidget(mono_btn)
 
-        all_btn = QPushButton("全部啟用")
-        all_btn.clicked.connect(lambda: self._apply_preset("all", "已啟用全部已安裝詞典。"))
+        all_btn = QPushButton("全部启用")
+        all_btn.clicked.connect(lambda: self._apply_preset("all", "已启用全部已安装词典。"))
         preset_row.addWidget(all_btn)
 
-        en_lbl = QLabel("日英備援：")
+        en_lbl = QLabel("日英备援：")
         en_lbl.setObjectName("MutedLabel")
         preset_row.addWidget(en_lbl)
 
         self.en_fallback_combo = QComboBox()
-        self.en_fallback_combo.addItem("JMdict（推薦）", "jmdict")
+        self.en_fallback_combo.addItem("JMdict（推荐）", "jmdict")
         self.en_fallback_combo.addItem("Jitendex", "jitendex")
-        self.en_fallback_combo.addItem("兩套並用", "both")
+        self.en_fallback_combo.addItem("两套并用", "both")
         self.en_fallback_combo.addItem("停用日英", "none")
-        self.en_fallback_combo.setToolTip("選擇單一日英備援來源，便於在 JMdict 與 Jitendex 間實測與回退")
+        self.en_fallback_combo.setToolTip("选择单一日英备援来源，便于在 JMdict 与 Jitendex 间实测与回退")
         self.en_fallback_combo.currentIndexChanged.connect(self._on_en_fallback_changed)
         preset_row.addWidget(self.en_fallback_combo)
         preset_row.addStretch()
         layout.addLayout(preset_row)
 
-        # --- 開源詞典下載與安裝狀態面板 ---
+        # --- 开源词典下载与安装状态面板 ---
         panel = QFrame()
         panel.setObjectName("CardPanel")
         pl = QVBoxLayout(panel)
         pl.setContentsMargins(12, 10, 12, 10)
         pl.setSpacing(7)
 
-        self.bundle_btn = QPushButton("🌟 一鍵安裝最佳黃金搭配（日中 + 日日 + Jitendex + Kanjium音調 + JPDB詞頻）")
+        self.bundle_btn = QPushButton("🌟 一键安装最佳黄金搭配（日中 + 日日 + Jitendex + Kanjium音调 + JPDB词频）")
         self.bundle_btn.setObjectName("MineBtn")
         self.bundle_btn.clicked.connect(self._download_bundle)
         pl.addWidget(self.bundle_btn)
 
-        sub = QLabel("開源詞典安裝狀態（已安裝的詞典會顯示 ✅，無需重複下載；請在上方勾選啟用或停用）：")
+        sub = QLabel("开源词典安装状态（已安装的词典会显示 ✅，无需重复下载；请在上方勾选启用或停用）：")
         sub.setObjectName("MutedLabel")
         pl.addWidget(sub)
 
@@ -145,14 +145,14 @@ class DictionaryManagerDialog(QDialog):
             lbl.setWordWrap(True)
             row.addWidget(lbl, 1)
 
-            btn = QPushButton("⬇ 安裝")
+            btn = QPushButton("⬇ 安装")
             btn.clicked.connect(lambda _c=False, cid=spec["id"]: self._download(cid))
             self.dl_btns.append(btn)
             row.addWidget(btn)
             self._catalog_rows[spec["id"]] = (lbl, btn, spec)
             pl.addLayout(row)
 
-        self.status_lbl = QLabel("就緒")
+        self.status_lbl = QLabel("就绪")
         self.status_lbl.setObjectName("MutedLabel")
         pl.addWidget(self.status_lbl)
 
@@ -174,13 +174,13 @@ class DictionaryManagerDialog(QDialog):
     def _refresh_list(self) -> None:
         self.dict_list.blockSignals(True)
         self.dict_list.clear()
-        kind_map = {"bilingual": "雙語", "monolingual": "日日單語", "meta": "音調/詞頻"}
+        kind_map = {"bilingual": "双语", "monolingual": "日日单语", "meta": "音调/词频"}
         for rank, d in enumerate(self.dictionary.list_dictionaries(), start=1):
             kind_label = kind_map.get(d["kind"], d["kind"])
             rev_txt = f" · {d['revision']}" if d.get("revision") else ""
-            state_txt = f"已啟用 · #{rank}" if d["enabled"] else "已停用"
+            state_txt = f"已启用 · #{rank}" if d["enabled"] else "已停用"
             item = QListWidgetItem(
-                f"[{kind_label}] {d['name']}{rev_txt}  —  {d['entry_count']:,} 筆（{state_txt}）"
+                f"[{kind_label}] {d['name']}{rev_txt}  —  {d['entry_count']:,} 笔（{state_txt}）"
             )
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
             item.setCheckState(Qt.CheckState.Checked if d["enabled"] else Qt.CheckState.Unchecked)
@@ -195,37 +195,37 @@ class DictionaryManagerDialog(QDialog):
             self.en_fallback_combo.setCurrentIndex(en_idx)
         self.en_fallback_combo.blockSignals(False)
 
-        # 同步更新下方每一部開源詞典的「✅ 已安裝」狀態！
+        # 同步更新下方每一部开源词典的「✅ 已安装」状态！
         bundle_all_installed = True
         for cid, (lbl, btn, spec) in self._catalog_rows.items():
             installed = self.dictionary.find_installed_for_catalog(cid)
             if installed is not None:
-                en_badge = "已啟用" if installed["enabled"] else "已停用（可在上方勾選開啟）"
+                en_badge = "已启用" if installed["enabled"] else "已停用（可在上方勾选打开）"
                 lbl.setText(
                     soften_rich_html(
                         f"<b>{spec['name']}</b> "
-                        f"<span style='color:#059669; font-weight:500;'>✅ 已安裝（{installed['entry_count']:,} 筆 · {en_badge}）</span>"
+                        f"<span style='color:#059669; font-weight:500;'>✅ 已安装（{installed['entry_count']:,} 笔 · {en_badge}）</span>"
                         f"<br><span style='font-size:12px; opacity:0.78;'>{spec['description']}</span>"
                     )
                 )
-                btn.setText("↻ 重裝")
+                btn.setText("↻ 重装")
             else:
                 if spec.get("recommended_bundle"):
                     bundle_all_installed = False
                 lbl.setText(
                     soften_rich_html(
                         f"<b>{spec['name']}</b> "
-                        f"<span style='opacity:0.65;'>⬜ 未安裝</span>"
+                        f"<span style='opacity:0.65;'>⬜ 未安装</span>"
                         f"<br><span style='font-size:12px; opacity:0.78;'>{spec['description']}</span>"
                     )
                 )
-                btn.setText("⬇ 安裝")
+                btn.setText("⬇ 安装")
 
         if bundle_all_installed:
-            self.bundle_btn.setText("✅ 最佳黃金 5 合 1 詞典已全部安裝（點擊可重新更新，上方可單獨勾選開關）")
+            self.bundle_btn.setText("✅ 最佳黄金 5 合 1 词典已全部安装（点击可重新更新，上方可单独勾选开关）")
             self.bundle_btn.setObjectName("")
         else:
-            self.bundle_btn.setText("🌟 一鍵安裝最佳黃金搭配（日中雙語 + 日日單語 + Jitendex + Kanjium音調 + JPDB詞頻）")
+            self.bundle_btn.setText("🌟 一键安装最佳黄金搭配（日中双语 + 日日单语 + Jitendex + Kanjium音调 + JPDB词频）")
             self.bundle_btn.setObjectName("MineBtn")
         self.bundle_btn.style().unpolish(self.bundle_btn)
         self.bundle_btn.style().polish(self.bundle_btn)
@@ -238,7 +238,7 @@ class DictionaryManagerDialog(QDialog):
         self.dictionary.set_dictionary_enabled(int(dict_id), enabled)
         self._refresh_list()
         self.dictionary_updated.emit()
-        self.status_lbl.setText("✓ 已更新詞典啟用狀態（立即套用於查詞與分詞）。")
+        self.status_lbl.setText("✓ 已更新词典启用状态（立即套用于查词与分词）。")
 
     def _move_selected(self, direction: int) -> None:
         row = self.dict_list.currentRow()
@@ -251,7 +251,7 @@ class DictionaryManagerDialog(QDialog):
         new_row = max(0, min(self.dict_list.count() - 1, row + direction))
         self.dict_list.setCurrentRow(new_row)
         self.dictionary_updated.emit()
-        self.status_lbl.setText("✓ 已調整詞典優先順序。")
+        self.status_lbl.setText("✓ 已调整词典优先顺序。")
 
     def _apply_preset(self, preset: str, msg: str) -> None:
         self.dictionary.apply_dictionary_preset(preset)
@@ -264,7 +264,7 @@ class DictionaryManagerDialog(QDialog):
         self.dictionary.set_en_fallback_source(mode)
         self._refresh_list()
         self.dictionary_updated.emit()
-        self.status_lbl.setText(f"✓ 已切換日英備援來源：{self.en_fallback_combo.currentText()}")
+        self.status_lbl.setText(f"✓ 已切换日英备援来源：{self.en_fallback_combo.currentText()}")
 
     def _set_busy(self, busy: bool) -> None:
         for b in self.dl_btns:
@@ -273,7 +273,7 @@ class DictionaryManagerDialog(QDialog):
     def _download_bundle(self) -> None:
         self._set_busy(True)
         self.progress.setValue(2)
-        self.status_lbl.setText("開始一鍵安裝最佳 5 套開源詞典（總計約 64 MB，請稍候）...")
+        self.status_lbl.setText("开始一键安装最佳 5 套开源词典（总计约 64 MB，请稍候）...")
         worker = DictBundleDownloadWorker(self.dictionary)
         worker.signals.progress.connect(
             lambda msg, pct: (self.status_lbl.setText(msg), self.progress.setValue(pct))
@@ -287,14 +287,14 @@ class DictionaryManagerDialog(QDialog):
         self._set_busy(False)
         self.progress.setValue(100)
         total_entries = sum(int(r.get("entry_count", 0)) for r in results)
-        self.status_lbl.setText(f"✓ 黃金搭配全部安裝完成（共 {len(results)} 套，{total_entries:,} 筆詞條/資料）！")
+        self.status_lbl.setText(f"✓ 黄金搭配全部安装完成（共 {len(results)} 套，{total_entries:,} 笔词条/资料）！")
         self._refresh_list()
         self.dictionary_updated.emit()
 
     def _download(self, catalog_id: str) -> None:
         self._set_busy(True)
         self.progress.setValue(5)
-        self.status_lbl.setText("正在下載並匯入詞典...")
+        self.status_lbl.setText("正在下载并导入词典...")
         worker = DictDownloadWorker(self.dictionary, catalog_id)
         worker.signals.progress.connect(
             lambda msg, pct: (self.status_lbl.setText(msg), self.progress.setValue(pct))
@@ -307,7 +307,7 @@ class DictionaryManagerDialog(QDialog):
     def _import_local(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
             self,
-            "匯入 Yomitan 詞典 (.zip)",
+            "导入 Yomitan 词典 (.zip)",
             str(Path.home()),
             "Yomitan Dictionary (*.zip)",
         )
@@ -315,7 +315,7 @@ class DictionaryManagerDialog(QDialog):
             return
         self._set_busy(True)
         self.progress.setValue(5)
-        self.status_lbl.setText(f"正在匯入 {Path(file_path).name}...")
+        self.status_lbl.setText(f"正在导入 {Path(file_path).name}...")
         worker = DictImportWorker(self.dictionary, Path(file_path))
         worker.signals.progress.connect(
             lambda msg, pct: (self.status_lbl.setText(msg), self.progress.setValue(pct))
@@ -328,14 +328,14 @@ class DictionaryManagerDialog(QDialog):
     def _on_done(self, info: dict) -> None:
         self._set_busy(False)
         self.progress.setValue(100)
-        self.status_lbl.setText(f"✓ 已匯入：{info['name']}（{info['entry_count']:,} 筆詞條）")
+        self.status_lbl.setText(f"✓ 已导入：{info['name']}（{info['entry_count']:,} 笔词条）")
         self._refresh_list()
         self.dictionary_updated.emit()
 
     def _on_fail(self, err: str) -> None:
         self._set_busy(False)
-        self.status_lbl.setText(f"失敗：{err}")
-        QMessageBox.warning(self, "詞典處理失敗", err)
+        self.status_lbl.setText(f"失败：{err}")
+        QMessageBox.warning(self, "词典处理失败", err)
 
     def _delete_selected(self) -> None:
         item = self.dict_list.currentItem()
@@ -345,15 +345,15 @@ class DictionaryManagerDialog(QDialog):
         self.dictionary.delete_dictionary(int(dict_id))
         self._refresh_list()
         self.dictionary_updated.emit()
-        self.status_lbl.setText("已移除選取的詞典。")
+        self.status_lbl.setText("已移除选取的词典。")
 
 
 class DifficultyGuideDialog(QDialog):
-    """原攻略（galgame.dev/topic/639）生肉 Galgame 難度分級與避雷作參考指南。"""
+    """原攻略（galgame.dev/topic/639）生肉 Galgame 难度分级与避雷作参考指南。"""
 
     def __init__(self, theme_name: str = "sakura", parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("🗺️ 生肉 Galgame 難度分級與避雷指南")
+        self.setWindowTitle("🗺️ 生肉 Galgame 难度分级与避雷指南")
         self.resize(680, 560)
 
         layout = QVBoxLayout(self)
@@ -366,15 +366,15 @@ class DifficultyGuideDialog(QDialog):
         guide = load_difficulty_guide()
 
         parts = [
-            f'<h2 style="color:{p.accent_pink};">🌸 生肉 Galgame 由易到難進階路線</h2>',
-            f'<p style="color:{p.text_secondary};">整理自 galgame.dev/topic/639：<b>興趣優先 → 理解意思 → 由易到難 → 登樓撤梯 → 每日開啟 FSRS 刷 Anki</b>。</p>',
+            f'<h2 style="color:{p.accent_pink};">🌸 生肉 Galgame 由易到难进阶路线</h2>',
+            f'<p style="color:{p.text_secondary};">整理自 galgame.dev/topic/639：<b>兴趣优先 → 理解意思 → 由易到难 → 登楼撤梯 → 每日打开 FSRS 刷 Anki</b>。</p>',
         ]
 
         for tier in guide.get("tiers", []):
             parts.append(
                 f'<div style="background:{p.bg_input}; border-left:4px solid {p.accent_pink}; padding:10px 14px; border-radius:10px; margin:9px 0;">'
                 f'<h3 style="margin:0 0 4px 0; color:{p.text_primary};">{html.escape(tier["level"])} '
-                f'<span style="font-size:12px; color:{p.accent_lilac};">（建議階段：{html.escape(tier["recommended_stage"])}）</span></h3>'
+                f'<span style="font-size:12px; color:{p.accent_lilac};">（建议阶段：{html.escape(tier["recommended_stage"])}）</span></h3>'
                 f'<p style="margin:3px 0 6px 0; color:{p.text_secondary};">{html.escape(tier["summary"])}</p>'
             )
             for entry in tier.get("entries", []):
@@ -399,7 +399,7 @@ class DifficultyGuideDialog(QDialog):
 
         row = QHBoxLayout()
         row.addStretch()
-        btn = QPushButton("關閉")
+        btn = QPushButton("关闭")
         btn.clicked.connect(self.accept)
         row.addWidget(btn)
         layout.addLayout(row)

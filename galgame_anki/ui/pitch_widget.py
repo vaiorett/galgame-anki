@@ -1,4 +1,4 @@
-"""原生 Qt QPainter 高低音調曲線視覺化元件（HiDPI 抗鋸齒，免依賴外掛即可在查詞與製卡即時預覽）。"""
+"""原生 Qt QPainter 高低音调曲线视觉化元件（HiDPI 抗锯齿，免依赖插件即可在查词与制卡即时预览）。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from galgame_anki.core.pitch_accent import (
 
 
 class PitchGraphWidget(QWidget):
-    """以原生 QPainter 繪製 AJATT 風格高低音調折線（平板藍／頭高紅／中高橙／尾高綠＋助詞空心尾拍）。"""
+    """以原生 QPainter 绘制 AJATT 风格高低音调折线（平板蓝／头高红／中高橙／尾高绿＋助词空心尾拍）。"""
 
     def __init__(
         self,
@@ -105,7 +105,7 @@ class PitchGraphWidget(QWidget):
                 for idx, is_high in enumerate(info.levels)
             ]
 
-            # 1. 折線
+            # 1. 折线
             if n_moras >= 2:
                 pen = QPen(accent_color, 1.9 if self._compact else 2.2)
                 pen.setCapStyle(Qt.PenCapStyle.RoundCap)
@@ -116,14 +116,14 @@ class PitchGraphWidget(QWidget):
                     path.lineTo(pt)
                 painter.drawPath(path)
 
-            # 2. 助詞虛線
+            # 2. 助词虚线
             dash_color = QColor(accent_color)
             dash_color.setAlpha(185)
             dash_pen = QPen(dash_color, 1.5 if self._compact else 1.7, Qt.PenStyle.DashLine)
             painter.setPen(dash_pen)
             painter.drawLine(pts[n_moras - 1], pts[n_moras])
 
-            # 3. 每一拍圓點＋假名
+            # 3. 每一拍圆点＋假名
             for idx, mora in enumerate(info.moras):
                 pt = pts[idx]
                 if info.downstep > 0 and (idx + 1) == info.downstep:
@@ -144,7 +144,7 @@ class PitchGraphWidget(QWidget):
                 rect = QRectF(pt.x() - step_x * 0.65, y_text - 13, step_x * 1.3, 16)
                 painter.drawText(rect, Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignBottom, mora)
 
-            # 4. 助詞空心圓
+            # 4. 助词空心圆
             painter.setPen(QPen(accent_color, 1.6))
             painter.setBrush(Qt.BrushStyle.NoBrush)
             painter.drawEllipse(pts[n_moras], r_part, r_part)

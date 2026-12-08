@@ -96,7 +96,7 @@ class TestMpvMiningAndBasics(unittest.TestCase):
             self.assertAlmostEqual(cycles * 2, 880, delta=5)
             mine(8)
             self.assertEqual(len(notes), 1)
-            self.assertIn("音軌", failures[-1])
+            self.assertIn("音轨", failures[-1])
             window.config.mpv_audio_on_mine = False
             mine(8)
             self.assertEqual(notes[-1]["SentenceAudio"], "")
@@ -140,10 +140,10 @@ class TestMpvMiningAndBasics(unittest.TestCase):
             self.assertEqual(rows[1]["fields"]["SentenceAudio"]["value"], "[sound:original.mp3]")
             self.assertIn("五段", rows[1]["fields"]["WordUsage"]["value"])
             window._repair_current_note()
-            self.assertIn("已經有", window.statusBar().currentMessage())
+            self.assertIn("已经有", window.statusBar().currentMessage())
             rows.append(note(4))
             window._repair_current_note()
-            self.assertIn("多張", window.statusBar().currentMessage())
+            self.assertIn("多张", window.statusBar().currentMessage())
             self.assertEqual(writes, [2])
 
     def test_new_player_reuses_socket_while_old_connection_still_open(self):
@@ -273,7 +273,7 @@ class TestMpvMiningAndBasics(unittest.TestCase):
         overlay = window.overlay
         engine = QJSEngine()
         stub = """
-            var windowMock = {caption:'GalAnki 覆蓋層', frameGeometry:{x:0,y:0,width:550,height:100},
+            var windowMock = {caption:'GalAnki 覆盖层', frameGeometry:{x:0,y:0,width:550,height:100},
                 interactiveMoveResizeFinished:{connect:function(f){windowMock.finish=f;}}};
             var workspace={windowList:function(){return [windowMock];}};
             var calls=[];

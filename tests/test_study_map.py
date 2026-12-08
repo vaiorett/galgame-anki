@@ -59,7 +59,7 @@ class StudyMapTests(unittest.TestCase):
         for key in CONCEPTS:
             check_prerequisites(key, set())
         token = Token("壊れたら", "壊れる", "", 3, 7, verb_type="一段")
-        for sentence, end in (("地球が壊れたら…", "後項尚未說出"), ("機械が壊れたら、呼んで。", "呼んで")):
+        for sentence, end in (("地球が壊れたら…", "后项尚未说出"), ("機械が壊れたら、呼んで。", "呼んで")):
             walk = focus_for(token, sentence=sentence).walk
             self.assertEqual([step[2] for step in walk.steps], ["壊れた", "壊れたら", end])
             self.assertEqual([walk.before(i) for i in range(3)], ["壊れる", "壊れた", "壊れたら"])
@@ -110,10 +110,10 @@ class StudyMapTests(unittest.TestCase):
             self.assertEqual(study.step, 0)
             # 3 秒直覺測驗於預設微課模式即直接展開，方便立即開始互動
             self.assertFalse(study.quiz_frame.isHidden())
-            self.assertIn("門開了就進來", study.reader.toPlainText())
-            self.assertNotIn("完整 4 步推導", study.reader.toPlainText())
+            self.assertIn("门开了就进来", study.reader.toPlainText())
+            self.assertNotIn("完整 4 步推导", study.reader.toPlainText())
             study.recall.click()
-            self.assertIn("要是地球毀了", study.reader.toPlainText())
+            self.assertIn("要是地球毁了", study.reader.toPlainText())
             study.detail_btn.click()
             # 驗證 3 秒輕互動小選擇、一鍵全部展開與單變因實驗室
             self.assertTrue(study.quiz_frame.isVisibleTo(study) or study.quiz_frame.isVisible() or not study.quiz_frame.isHidden())
@@ -121,7 +121,7 @@ class StudyMapTests(unittest.TestCase):
             self.assertTrue(study.quiz_feedback_label.text())
             study.expand_all_btn.click()
             self.assertTrue(study.expand_all_btn.isChecked())
-            self.assertIn("完整 4 步推導", study.reader.toPlainText())
+            self.assertIn("完整 4 步推导", study.reader.toPlainText())
             self.assertIn("壊れない", study.reader.toPlainText())
             study.expand_all_btn.click()
             self.assertFalse(study.expand_all_btn.isChecked())
@@ -129,10 +129,10 @@ class StudyMapTests(unittest.TestCase):
             study.mutation_buttons[0].click()
             self.assertTrue(study.mutation_result_label.text())
             study.next_step.click()
-            self.assertIn("沿用上一步的結果", study.reader.toPlainText())
+            self.assertIn("沿用上一步的结果", study.reader.toPlainText())
             self.assertIn("壊れた", study.reader.toPlainText())
             study.next_step.click()
-            self.assertIn("後項尚未說出", study.reader.toPlainText())
+            self.assertIn("后项尚未说出", study.reader.toPlainText())
             study.next_step.click()
             self.assertIn("先要理解", study.reader.toPlainText())
             study.previous_step.click()

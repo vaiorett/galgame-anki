@@ -57,8 +57,8 @@ class TestOverlayPositionAndContext(unittest.TestCase):
     def test_kwin_resize_keeps_bottom_anchor_but_leaves_native_popup_alone(self):
         js = QJSEngine()
         js.evaluate("""
-            var overlay = {caption: "GalAnki 覆蓋層", frameGeometry: {x: -1540, y: -210, width: 820, height: 128}};
-            var popup = {caption: "GalAnki 查詞浮窗", frameGeometry: {x: -1320, y: -520, width: 385, height: 310}};
+            var overlay = {caption: "GalAnki 覆盖层", frameGeometry: {x: -1540, y: -210, width: 820, height: 128}};
+            var popup = {caption: "GalAnki 查词浮窗", frameGeometry: {x: -1320, y: -520, width: 385, height: 310}};
             var KWin = {MaximizeArea: 0};
             var workspace = {
                 windowList: () => [overlay, popup],
@@ -76,7 +76,7 @@ class TestOverlayPositionAndContext(unittest.TestCase):
     def test_kwin_does_not_reanchor_on_subtitle_resize_during_drag(self):
         js = QJSEngine()
         js.evaluate("""
-            var overlay = {caption: "GalAnki 覆蓋層", move: true,
+            var overlay = {caption: "GalAnki 覆盖层", move: true,
                            frameGeometry: {x: 494, y: 734, width: 300, height: 60}};
             var KWin = {MaximizeArea: 0};
             var workspace = {windowList: () => [overlay],
@@ -140,7 +140,7 @@ class TestOverlayPositionAndContext(unittest.TestCase):
                         frameGeometry: {x: 0, y: 0, width: 320, height: 90}, frameGeometryChanged: signal(),
                         interactiveMoveResizeStarted: signal(), interactiveMoveResizeFinished: signal()};
             }
-            var overlay = windowStub("GalAnki 覆蓋層"), player = windowStub("mpv");
+            var overlay = windowStub("GalAnki 覆盖层"), player = windowStub("mpv");
             var workspace = {windowList: () => [overlay, player]};
         """)
         script = js.evaluate(build_kwin_pin_script() + "\nworkspace.savedX = () => savedOverlayGeom.x;")
@@ -278,7 +278,7 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         self.app.sendEvent(overlay, QContextMenuEvent(QContextMenuEvent.Reason.Mouse,
                            at_corner, overlay.mapToGlobal(at_corner)))
         self.assertTrue(overlay._options_menu.isVisible())
-        playback = next(a.menu() for a in overlay._options_menu.actions() if a.text() == "播放與字幕")
+        playback = next(a.menu() for a in overlay._options_menu.actions() if a.text() == "播放与字幕")
         previous = next(a for a in playback.actions() if a.text() == "上一句")
         steps = []
         overlay.prev_requested.connect(lambda: steps.append(-1))
@@ -297,11 +297,11 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         tok = Token("壊れたら", match.lemma, match.reading, 6, 11, verb_type="一段", lookup=match)
         senses = [s.text for s in match.senses_by_language()["zh"]]
         self.assertNotIn("杯子碎了", " ".join(senses))
-        self.assertEqual(explain_lookup_in_sentence(tok, sentence, "")[0], "如果地球毀了……")
+        self.assertEqual(explain_lookup_in_sentence(tok, sentence, "")[0], "如果地球毁了……")
         panel = LookupDetailPanel()
         self.addCleanup(panel.close)
         panel.show_token(tok, sentence=sentence)
-        self.assertTrue(panel.bi_view.toPlainText().startswith("本句義 如果地球毀了"))
+        self.assertTrue(panel.bi_view.toPlainText().startswith("本句义 如果地球毁了"))
         self.assertNotIn(sentence, panel.bi_view.toPlainText())
         self.assertIn("壊れたら", panel.bi_view.toPlainText())
         self.assertTrue(panel.pitch_widget.isHidden())
@@ -313,7 +313,7 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         ], "wty-ja-zh", "bilingual")
         match = LookupMatch("撫でた", "撫でる", "なでる", ("過去形",), bilingual_entries=[na])
         tok = Token(match.surface, match.lemma, match.reading, 2, 5, lookup=match)
-        self.assertIn("撫摸了", explain_lookup_in_sentence(tok, "猫を撫でた。", "")[0])
+        self.assertIn("抚摸了", explain_lookup_in_sentence(tok, "猫を撫でた。", "")[0])
 
     def test_inflection_note_does_not_hide_english_fallback(self):
         en = DictEntry("塗す", "まぶす", "v5s", ["to cover (with)"], "JMdict", "bilingual")
@@ -322,13 +322,13 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         popup = OverlayLookupPopup()
         self.addCleanup(popup.close)
         popup.popup_for_token(tok, "bilingual", False, sentence="粗塩をまぶした。")
-        self.assertIn("日英備援", popup.def_label.text())
+        self.assertIn("日英备援", popup.def_label.text())
         self.assertEqual(_strip_jitendex_pos_prefix("5-dan (spec.)intransitiveto go"), "to go")
 
     def test_kwin_does_not_reanchor_during_interactive_resize(self):
         js = QJSEngine()
         js.evaluate("""
-            var overlay = {caption: "GalAnki 覆蓋層", move: false, resize: true,
+            var overlay = {caption: "GalAnki 覆盖层", move: false, resize: true,
                            frameGeometry: {x: 100, y: 660, width: 820, height: 128}};
             var KWin = {MaximizeArea: 0};
             var workspace = {windowList: () => [overlay],
@@ -662,7 +662,7 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         # 6) KWin Wayland 腳本在下半螢幕居中自動縮放時，同時維持底邊與水平中心且無累積偏移
         js = QJSEngine()
         js.evaluate("""
-            var overlay = {caption: "GalAnki 覆蓋層", frameGeometry: {x: 560, y: 880, width: 800, height: 120}};
+            var overlay = {caption: "GalAnki 覆盖层", frameGeometry: {x: 560, y: 880, width: 800, height: 120}};
             var KWin = {MaximizeArea: 0};
             var workspace = {
                 windowList: () => [overlay],

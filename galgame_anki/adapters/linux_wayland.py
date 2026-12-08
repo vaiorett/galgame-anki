@@ -1,4 +1,4 @@
-"""Linux (KDE Wayland + Wine/Proton + PipeWire) 平台適配器實作。"""
+"""Linux (KDE Wayland + Wine/Proton + PipeWire) 平台适配器实作。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from galgame_anki.adapters.base import (
 from galgame_anki.adapters.hook_engine import is_textractor_installed
 from galgame_anki.core.anki_client import is_ankiconnect_installed_locally
 
-# 過濾掉 Wine 內建背景服務進程，只保留實際遊戲執行檔
+# 过滤掉 Wine 内建背景服务进程，只保留实际游戏执行档
 _WINE_SYSTEM_EXES = {
     "services.exe",
     "winedevice.exe",
@@ -39,7 +39,7 @@ _WINE_SYSTEM_EXES = {
 
 
 class LinuxWaylandAdapter(PlatformAdapter):
-    """專為 Linux KDE Wayland + Wine/Proton 最佳化的系統適配器。"""
+    """专为 Linux KDE Wayland + Wine/Proton 最佳化的系统适配器。"""
 
     @property
     def platform_name(self) -> str:
@@ -63,19 +63,19 @@ class LinuxWaylandAdapter(PlatformAdapter):
         }
         notes: list[str] = []
         if tools["textractor_hook"]:
-            notes.append("✓ 內建 TextractorCLI (x86/x64) 自動 Hook 引擎已就緒，啟動遊戲將自動注入擷取台詞。")
+            notes.append("✓ 内建 TextractorCLI (x86/x64) 自动 Hook 引擎已就绪，启动游戏将自动注入截取台词。")
         else:
-            notes.append("尚未下載內建 TextractorCLI，首次啟動遊戲或開啟「連線與 Hook 管理」時會自動下載。")
+            notes.append("尚未下载内建 TextractorCLI，首次启动游戏或打开「连线与 Hook 管理」时会自动下载。")
         if session == "wayland" and tools["wl-paste"]:
-            notes.append("✓ 已偵測到 Wayland + wl-paste，支援背景自動監聽 Wine 遊戲剪貼簿文本。")
+            notes.append("✓ 已检测到 Wayland + wl-paste，支援背景自动监听 Wine 游戏剪贴板文本。")
         elif session == "wayland":
-            notes.append("Wayland 環境建議安裝 wl-clipboard (wl-paste)，才能在遊戲全螢幕/失焦時監聽剪貼簿。")
+            notes.append("Wayland 环境建议安装 wl-clipboard (wl-paste)，才能在游戏全屏幕/失焦时监听剪贴板。")
         if tools["wine"]:
-            notes.append("✓ 已偵測到 Wine，可直接從本工具以日區環境（ja_JP.UTF-8）一鍵啟動生肉 Galgame。")
+            notes.append("✓ 已检测到 Wine，可直接从本工具以日区环境（ja_JP.UTF-8）一键启动生肉 Galgame。")
         if tools["ffmpeg"]:
-            notes.append("✓ 已偵測到 FFmpeg，支援遊戲解包純人聲轉碼 MP3 與 mpv 原聲／截圖擷取。")
+            notes.append("✓ 已检测到 FFmpeg，支援游戏解包纯人声转码 MP3 与 mpv 原声／截图截取。")
         if not tools["ankiconnect_addon"]:
-            notes.append("尚未在本機 Anki 外掛目錄偵測到 AnkiConnect (2055492159)，請在 Anki 中安裝並重啟。")
+            notes.append("尚未在本机 Anki 插件目录检测到 AnkiConnect (2055492159)，请在 Anki 中安装并重启。")
 
         return EnvironmentDiagnostics(
             platform_name=self.platform_name,
@@ -130,7 +130,7 @@ class LinuxWaylandAdapter(PlatformAdapter):
         locale: str = "ja_JP.UTF-8",
     ) -> int:
         if not exe_path.exists():
-            raise FileNotFoundError(f"找不到遊戲執行檔：{exe_path}")
+            raise FileNotFoundError(f"找不到游戏执行档：{exe_path}")
 
         raw_launcher = launcher_cmd.strip()
         if raw_launcher:
@@ -157,7 +157,7 @@ class LinuxWaylandAdapter(PlatformAdapter):
         return proc.pid
 
     def capture_screenshot_webp(self) -> tuple[bytes, str] | None:
-        """透過 KDE Spectacle 擷取當前活動視窗，並轉為輕量 WebP（若可用）。"""
+        """通过 KDE Spectacle 截取当前活动窗口，并转为轻量 WebP（若可用）。"""
         if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal"):
             return None
         spectacle = shutil.which("spectacle")

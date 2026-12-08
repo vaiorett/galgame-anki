@@ -1,4 +1,4 @@
-"""離線語塊與慣用語匹配器（以分詞邊界為提示，用本機 SQLite 索引匹配相鄰詞素，不改動原句分詞與 1T 統計）。"""
+"""离线语块与惯用语匹配器（以分词边界为提示，用本机 SQLite 索引匹配相邻词素，不改动原句分词与 1T 统计）。"""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from galgame_anki.core.dictionary import (
 from galgame_anki.core.tokenizer import Token
 from galgame_anki.core.verb_lesson import spoken_reasons_for_surface, spoken_surfaces, verb_group
 
-# 不作為多詞語塊開頭或結尾的純語氣／格助詞（保留結尾「に」供「さすがに」「本当に」等副詞語塊）
+# 不作为多词语块开头或结尾的纯语气／格助词（保留结尾「に」供「さすがに」「本当に」等副词语块）
 _BAD_EDGE_START = frozenset({"は", "が", "を", "の", "に", "で", "へ", "と", "も", "よ", "ね", "ぞ", "わ", "か", "だ", "です"})
 _BAD_EDGE_END = frozenset({"は", "が", "を", "の", "で", "へ", "と", "も", "よ", "ね", "ぞ", "わ", "か", "だ", "です"})
 _PUNCT_ANY_RE = re.compile(r"[。、！？「」『』（）\(\)\[\]【】…・―—\s,.!?:;\"'~〜]")
@@ -24,7 +24,7 @@ _PUNCT_ANY_RE = re.compile(r"[。、！？「」『』（）\(\)\[\]【】…・
 
 @dataclass(frozen=True)
 class PhraseMatch:
-    """命中原句區間 [start:end] 的完整語塊查詞結果。"""
+    """命中原句区间 [start:end] 的完整语块查词结果。"""
 
     surface: str
     start: int
@@ -35,7 +35,7 @@ class PhraseMatch:
 
 
 def build_phrase_token(phrase: PhraseMatch) -> Token:
-    """將命中的語塊封裝為具有精準原句範圍 [start:end] 的 Token，供查詞與 Anki 收錄共用。"""
+    """将命中的语块封装为具有精准原句范围 [start:end] 的 Token，供查词与 Anki 收录共用。"""
     m = phrase.lookup
     return Token(
         surface=phrase.surface,
@@ -67,12 +67,12 @@ def _lookup_inflected_phrase(
     dictionary: DictionaryEngine,
     hit_terms: set[str],
 ) -> LookupMatch | None:
-    """先測完整語塊原形，再對結尾動詞／形容詞做活用還原（例如「気を遣った」→「気を遣う」）。"""
-    # 1) 完整精確語塊
+    """先测完整语块原形，再对结尾动词／形容词做活用还原（例如「気を遣った」→「気を遣う」）。"""
+    # 1) 完整精确语块
     if span in hit_terms:
         m = dictionary.lookup_exact_or_deinflect(span)
         if m is not None and _has_usable_sense(m):
-            # 純片假名或混合寫法（ワンチャン vs ワンちゃん）不可跨寫法誤配
+            # 纯片假名或混合写法（ワンチャン vs ワンちゃん）不可跨写法误配
             if is_katakana_loanword(span) and m.lemma != span:
                 pass
             elif _HAS_KANJI_RE.search(span) and m.lemma != span and not m.reasons:
@@ -82,7 +82,7 @@ def _lookup_inflected_phrase(
             else:
                 return m
 
-    # 2) 結尾詞素活用還原（如 気を + 遣った -> 気を遣う，話の腰を + 折らない -> 話の腰を折る）
+    # 2) 结尾词素活用还原（如 気を + 遣った -> 気を遣う，話の腰を + 折らない -> 話の腰を折る）
     if not prefix:
         return None
     for cand in deinflect(last_surface):
@@ -122,7 +122,7 @@ def find_phrase_for_token(
     max_tokens: int = 5,
     max_chars: int = 14,
 ) -> PhraseMatch | None:
-    """在包含指定 token 的有限相鄰詞素區間內，以本機 SQLite 索引尋找最佳完整語塊／慣用語。"""
+    """在包含指定 token 的有限相邻词素区间内，以本机 SQLite 索引寻找最佳完整语块／惯用语。"""
     if not sentence or not tokens or dictionary is None or token.is_punctuation:
         return None
 
@@ -132,7 +132,7 @@ def find_phrase_for_token(
     if idx < 0:
         return None
 
-    # 限制在同一個無標點、相鄰連續的詞素區段內
+    # 限制在同一个无标点、相邻连续的词素区段内
     left_bound = idx
     while left_bound > 0:
         prev_t = tokens[left_bound - 1]
@@ -153,7 +153,7 @@ def find_phrase_for_token(
             break
         right_bound += 1
 
-    # 收集所有含 idx、至少 2 個詞素的候選範圍與預篩鍵
+    # 收集所有含 idx、至少 2 个词素的候选范围与预筛键
     cand_spans: list[tuple[int, int, str, str, str]] = []
     probe_keys: set[str] = set()
 
@@ -195,7 +195,7 @@ def find_phrase_for_token(
             span = sentence[start_pos:end_pos]
             if not span or _PUNCT_ANY_RE.search(span):
                 continue
-            # 「に」結尾只允許純假名副詞語塊（如 さすがに），不把任意「駅に」當語塊
+            # 「に」结尾只允许纯假名副词语块（如 さすがに），不把任意「駅に」当语块
             if last_surf == "に" and _HAS_KANJI_RE.search(span):
                 continue
             prefix = sentence[start_pos : tokens[j].start]
@@ -209,12 +209,12 @@ def find_phrase_for_token(
     if not cand_spans:
         return None
 
-    # 單次索引預篩：未命中的候選直接跳過，將懸停延遲壓在 1~2ms 內
+    # 单次索引预筛：未命中的候选直接跳过，将悬停延迟压在 1~2ms 内
     hit_terms = dictionary.batch_has_terms(probe_keys)
     if not hit_terms:
         return None
 
-    # 由長到短嘗試（優先最完整慣用語，如 話の腰を折る > 腰を折る，君主国 > 君主）
+    # 由长到短尝试（优先最完整惯用语，如 話の腰を折る > 腰を折る，君主国 > 君主）
     cand_spans.sort(key=lambda item: (len(item[2]), item[1] - item[0]), reverse=True)
 
     best_match: PhraseMatch | None = None
@@ -231,7 +231,7 @@ def find_phrase_for_token(
                     match = replace(base, surface=span, reasons=tail_reasons or base.reasons)
         if match is None:
             continue
-        # 避免把純「副詞/連體詞+名詞」誤收；優先有明確詞性與讀音的完整詞條
+        # 避免把纯「副词/连体词+名词」误收；优先有明确词性与读音的完整词条
         has_good_rd = 1 if (match.reading and not _HAS_KANJI_RE.search(match.reading)) else 0
         has_zh = 1 if match.senses_by_language(max_per_lang=1, convert_tw=False)["zh"] else 0
         rank = (len(span), has_good_rd, has_zh)

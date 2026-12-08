@@ -1,4 +1,4 @@
-"""近期台詞時光機佇列、每日防爆倉預算與原攻略選作難度指南載入器。"""
+"""近期台词时光机伫列、每日防爆仓预算与原攻略选作难度指南加载器。"""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ class SentenceRecord:
     mined_words: set[str] = field(default_factory=set)
     grammar_analysis: SentenceGrammarAnalysis | None = None
     sentence_translation: str = ""
-    pack_translation: str = ""       # 來自解包劇本內建的官方譯文（按需核對用，平時不顯示防劇透）
+    pack_translation: str = ""       # 来自解包剧本内建的官方译文（按需核对用，平时不显示防剧透）
     audio_clip: tuple[bytes, str] | None = None      # (mp3_bytes, filename)
     audio_source: str = ""           # voice_pack | mpv | recorder | manual | silent
     external_audio_path: str = ""
@@ -39,7 +39,7 @@ class SentenceRecord:
 
 
 class SentenceStore:
-    """保留最近 50 句歷史台詞，支援原地延長更新、精準語音時間戳與每日防爆倉守衛。"""
+    """保留最近 50 句历史台词，支援原地延长更新、精准语音时间戳与每日防爆仓守卫。"""
 
     def __init__(self, max_history: int = 50) -> None:
         self._records: deque[SentenceRecord] = deque(maxlen=max_history)
@@ -74,7 +74,7 @@ class SentenceStore:
         external_audio_path: str = "",
     ) -> SentenceRecord:
         now = time.time()
-        # 避免與最新一句完全重複時刷屏
+        # 避免与最新一句完全重复时刷屏
         if (self._records and self._records[0].raw_text == tokenized.raw
                 and self._records[0].source == source
                 and (source != "mpv" or (self._records[0].video_path, self._records[0].sub_start, self._records[0].sub_end,
@@ -82,7 +82,7 @@ class SentenceStore:
                      == (video_path, sub_start, sub_end, audio_stream_index, external_audio_path))):
             return self._records[0]
 
-        # 標記上一句的結束時間，讓語音切片能精準在下一句開口前截斷
+        # 标记上一句的结束时间，让语音切片能精准在下一句开口前截断
         if self._records and self._records[0].end_timestamp is None:
             self._records[0].end_timestamp = now
 
@@ -102,7 +102,7 @@ class SentenceStore:
         )
         self._next_id += 1
         self._records.appendleft(rec)
-        # 僅在記憶體保留最近 12 句畫面快照，兼顧時光機回溯與極低記憶體佔用
+        # 仅在内存保留最近 12 句画面快照，兼顾时光机回溯与极低内存占用
         for old_idx, old_rec in enumerate(self._records):
             if old_idx >= 12 and old_rec.screenshot_clip is not None:
                 old_rec.screenshot_clip = None
@@ -113,7 +113,7 @@ class SentenceStore:
         tokenized: TokenizedSentence,
         grammar_analysis: SentenceGrammarAnalysis | None = None,
     ) -> SentenceRecord:
-        """原地延長最新一句台詞（保留最初開口的 timestamp，避免漏字也保留完整語音開頭）。"""
+        """原地延长最新一句台词（保留最初开口的 timestamp，避免漏字也保留完整语音开头）。"""
         if not self._records:
             return self.add(tokenized, source="hook", grammar_analysis=grammar_analysis)
         latest = self._records[0]
@@ -124,12 +124,12 @@ class SentenceStore:
         latest.tokenized = tokenized
         latest.grammar_analysis = grammar_analysis
         latest.end_timestamp = None
-        latest.audio_clip = None  # 內容變長，下次製卡/試聽重新配對或切完整音訊
+        latest.audio_clip = None  # 内容变长，下次制卡/试听重新配对或切完整音讯
         latest.audio_source = ""
         return latest
 
     def peek_previous_record(self, record_id: int) -> SentenceRecord | None:
-        """取得時間順序上緊鄰 `record_id` 之前的上一句台詞（供 mpv / Galgame 多句合併使用）。"""
+        """取得时间顺序上紧邻 `record_id` 之前的上一句台词（供 mpv / Galgame 多句合并使用）。"""
         for idx, rec in enumerate(self._records):
             if rec.record_id == record_id:
                 if idx + 1 < len(self._records):
@@ -143,7 +143,7 @@ class SentenceStore:
         merged_tokenized: TokenizedSentence,
         grammar_analysis: SentenceGrammarAnalysis | None = None,
     ) -> SentenceRecord | None:
-        """將上一句與指定句子合併為完整一句，同時自動擴展 mpv 時間軸 [sub_start, sub_end]。"""
+        """将上一句与指定句子合并为完整一句，同时自动扩展 mpv 时间轴 [sub_start, sub_end]。"""
         target_idx = -1
         for idx, rec in enumerate(self._records):
             if rec.record_id == record_id:
@@ -212,7 +212,7 @@ class SentenceStore:
         self.today_mined_count = self.today_mined_count + 1
 
     def unmark_mined(self, record: SentenceRecord, lemma: str) -> None:
-        """撤銷製卡時同步回退當句標記與今日計數。"""
+        """撤销制卡时同步回退当句标记与今日计数。"""
         record.mined_words.discard(lemma)
         self.known_words.discard(lemma)
         if self.today_mined_count > 0:
@@ -220,7 +220,7 @@ class SentenceStore:
 
 
 def load_difficulty_guide() -> dict[str, Any]:
-    """載入內建的 galgame.dev/topic/639 生肉難度分級與避雷表。"""
+    """加载内建的 galgame.dev/topic/639 生肉难度分级与避雷表。"""
     path = Path(__file__).resolve().parent.parent / "data" / "game_difficulty_guide.json"
     if not path.exists():
         return {"tiers": [], "avoid_for_beginners": []}

@@ -42,7 +42,7 @@ class TestUISmoke(unittest.TestCase):
         match.monolingual_entries.clear()
         match.bilingual_entries.append(DictEntry("走る", "はしる", "", ["奔跑"], "日中", "bilingual"))
         popup.popup_for_token(token, "monolingual", False)
-        self.assertIn("雙語備援", popup.def_label.text())
+        self.assertIn("双语备援", popup.def_label.text())
         self.assertIn("奔跑", popup.def_label.text())
 
     def test_main_window_overlay_blueprint_media_and_dialogs(self) -> None:
@@ -89,7 +89,7 @@ class TestUISmoke(unittest.TestCase):
             self.assertIsNotNone(ha_tok)
             assert ha_tok is not None
             win._show_token_in_panel(ha_tok)
-            self.assertIn("助詞", win.lookup_panel.trace_label.text())
+            self.assertIn("助词", win.lookup_panel.trace_label.text())
             win._on_panel_copy_prompt(ha_tok)
 
             # 4) 階段與二次元雙主題切換
@@ -162,7 +162,7 @@ class TestUISmoke(unittest.TestCase):
             bp_dlg.close()
 
             media_dlg = MediaBridgeDialog(cfg, win.mpv_bridge, win)
-            self.assertIn("已偵測到", media_dlg.mpv_status.text())
+            self.assertIn("已检测到", media_dlg.mpv_status.text())
             self.assertTrue(media_dlg.hide_mpv_sub_chk.isChecked())
             media_dlg.close()
 
@@ -213,7 +213,7 @@ class TestUISmoke(unittest.TestCase):
             guide_dlg.close()
 
             vp_dlg = VoicePackDialog(cfg, win.voice_packs, win.thread_pool, win)
-            self.assertIn("純淨", vp_dlg.windowTitle())
+            self.assertIn("纯净", vp_dlg.windowTitle())
             vp_dlg.close()
 
             vp_forge = CardForgeDialog(
@@ -237,13 +237,13 @@ class TestUISmoke(unittest.TestCase):
                 pack_translation="請多多指教喔，夏生先生",
                 parent=win,
             )
-            self.assertIn("原包純淨人聲", vp_forge.audio_status_lbl.text())
+            self.assertIn("原包纯净人声", vp_forge.audio_status_lbl.text())
             vp_forge._fetch_translation()
             self.assertEqual(vp_forge.trans_edit.text(), "請多多指教喔，夏生先生")
             vp_forge.close()
 
             settings = SettingsDialog(cfg, win.thread_pool, win)
-            self.assertEqual(settings.deck_edit.text(), "Galgame日語")
+            self.assertEqual(settings.deck_edit.text(), "Galgame日语")
             settings.close()
 
             win.close()

@@ -1,4 +1,4 @@
-"""本機媒體試聽與 mpv 影片原聲／畫面無損裁切工具（純 FFmpeg / ffplay / paplay，無系統錄音）。"""
+"""本机媒体试听与 mpv 视频原声／画面无损裁切工具（纯 FFmpeg / ffplay / paplay，无系统录音）。"""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ _ACTIVE_PLAYER: subprocess.Popen | None = None
 
 
 def stop_active_audio_preview() -> None:
-    """立即停止目前正在播放的試聽音訊進程，避免快速連點重疊爆音。"""
+    """立即停止目前正在播放的试听音讯进程，避免快速连点重叠爆音。"""
     global _ACTIVE_PLAYER
     with _PLAY_LOCK:
         proc = _ACTIVE_PLAYER
@@ -42,7 +42,7 @@ def extract_video_audio_mp3(
     pad_sec: float = 0.25,
     audio_stream_index: int | None = None,
 ) -> tuple[bytes, str] | None:
-    """針對 mpv 播放的本地影片，直接以 FFmpeg 精準擷取該句字幕時間軸的原聲 MP3。"""
+    """针对 mpv 播放的本地视频，直接以 FFmpeg 精准截取该句字幕时间轴的原声 MP3。"""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not video_path or not Path(video_path).exists():
         return None
@@ -72,7 +72,7 @@ def extract_video_frame_webp(
     video_path: str,
     at_sec: float,
 ) -> tuple[bytes, str] | None:
-    """針對 mpv 本地影片，直接以 FFmpeg 無損截取字幕當下的動畫畫面（WebP）。"""
+    """针对 mpv 本地视频，直接以 FFmpeg 无损截取字幕当下的动画画面（WebP）。"""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg or not video_path or not Path(video_path).exists():
         return None
@@ -115,7 +115,7 @@ def extract_video_frame_webp(
 
 
 def play_mp3_bytes_async(mp3_bytes: bytes, on_error: Callable[[str], None] | None = None) -> None:
-    """非同步試聽語音 MP3（自動取消前一次播放並限制逾時，使用 ffplay 或 paplay）。"""
+    """非同步试听语音 MP3（自动取消前一次播放并限制逾时，使用 ffplay 或 paplay）。"""
     if not mp3_bytes:
         return
 
@@ -170,6 +170,6 @@ def play_mp3_bytes_async(mp3_bytes: bytes, on_error: Callable[[str], None] | Non
                 if wav_path and wav_path.exists() and _run_tracked([paplay, str(wav_path)]):
                     return
             if on_error:
-                on_error("試聽失敗：請確認系統音訊輸出及 ffplay 或 paplay 是否可用")
+                on_error("试听失败：请确认系统音讯输出及 ffplay 或 paplay 是否可用")
 
     threading.Thread(target=_play, daemon=True).start()

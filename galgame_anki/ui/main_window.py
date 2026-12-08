@@ -1,4 +1,4 @@
-"""GalAnki 輕量二次元伴讀主視窗：Galgame Hook + mpv 影片字幕 + 原聲錄製 + 系統化 N5→N1 學習藍圖 + 一鍵 Anki 製卡。"""
+"""GalAnki 轻量二次元伴读主窗口：Galgame Hook + mpv 视频字幕 + 原声录制 + 系统化 N5→N1 学习蓝图 + 一键 Anki 制卡。"""
 
 from __future__ import annotations
 
@@ -80,6 +80,7 @@ from galgame_anki.core.voice_pack import VoicePackManager
 from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.word_associations import WordAssociationEngine, WordAssociationTree
 from galgame_anki.ui.amber_home_widget import AmberStartHomeWidget
+from galgame_anki.ui.mind_map_widget import LogicalMindMapWidget
 from galgame_anki.ui.blueprint_dialog import LearningBlueprintDialog
 from galgame_anki.ui.card_forge_dialog import CardForgeDialog, ForgedCardData
 from galgame_anki.ui.extra_dialogs import DifficultyGuideDialog, DictionaryManagerDialog
@@ -96,7 +97,7 @@ from galgame_anki.ui.toast_widget import FloatingUndoToast
 from galgame_anki.ui.voice_pack_dialog import VoicePackDialog
 from galgame_anki.ui.workers import FunctionWorker
 
-# 來自 galgame.dev/topic/639 的經典範例句（隨時可從選單試玩）
+# 来自 galgame.dev/topic/639 的经典示例句（随时可从菜单试玩）
 DEMO_SENTENCES: list[tuple[str, str]] = [
     ("攻略 Lv.2・募る", "外の世界を知りたいという想いは、募る一方だ"),
     ("攻略 Lv.2・やがて", "答えを知るために歩いた場所が、やがて道となるのだ。"),
@@ -108,7 +109,7 @@ DEMO_SENTENCES: list[tuple[str, str]] = [
 
 
 class MainWindow(QMainWindow):
-    """輕量化二次元伴讀控制台（Galgame + mpv 影片字幕・系統語法藍圖・原聲 Anki 製卡）。"""
+    """轻量化二次元伴读控制台（Galgame + mpv 视频字幕・系统语法蓝图・原声 Anki 制卡）。"""
 
     preview_failed = Signal(str)
 
@@ -205,7 +206,7 @@ class MainWindow(QMainWindow):
         self.undo_toast = FloatingUndoToast(theme_name=self.config.ui_theme)
         self.undo_toast.undo_requested.connect(self._undo_mined_note)
 
-        # Galgame / mpv 關閉時自動隱藏覆蓋層（600ms 短防抖，避免 mpv 無縫換集時閃關）
+        # Galgame / mpv 关闭时自动隐藏覆盖层（600ms 短防抖，避免 mpv 无缝换集时闪关）
         self._active_mpv_connected = False
         self._active_hook_connected = False
         self._pending_close_source = ""
@@ -224,7 +225,7 @@ class MainWindow(QMainWindow):
         if load_demo or not self.store.latest():
             self._ingest_sentence(DEMO_SENTENCES[0][1], source="demo")
 
-        # 啟動後自動連接 Anki（若未啟動且設定啟用，自動背景啟動並最小化，再同步熟詞與原生模板）
+        # 启动后自动连接 Anki（若未启动且设置启用，自动背景启动并最小化，再同步熟词与原生模板）
         QTimer.singleShot(250, self._background_sync_anki)
 
     def _build_ui(self) -> None:
@@ -234,56 +235,61 @@ class MainWindow(QMainWindow):
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # === 極簡頂部控制列（單一筆電螢幕友善：只留 5 個核心入口，絕不堆疊重複按鈕） ===
+        # === 极简顶部控制列（单一笔记本电脑屏幕友善：只留 5 个核心入口，绝不堆叠重复按钮） ===
         top_bar = QFrame()
         top_bar.setObjectName("TopBar")
         tl = QHBoxLayout(top_bar)
         tl.setContentsMargins(10, 7, 10, 7)
         tl.setSpacing(6)
 
-        # 0. 雙模式極簡切換膠囊（開始學習 ｜ 實戰伴讀）
+        # 0. 三模式极简切换胶囊（开始学习 ｜ 思维导图 ｜ 实战伴读）
         self.mode_switcher_frame = QFrame()
         ms_lay = QHBoxLayout(self.mode_switcher_frame)
         ms_lay.setContentsMargins(3, 3, 3, 3)
         ms_lay.setSpacing(3)
-        self.mode_home_btn = QPushButton("開始學習")
+        self.mode_home_btn = QPushButton("开始学习")
         self.mode_home_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mode_home_btn.setToolTip("Amber.L 六階自學首頁：今日微課、3 秒語感熱身與一鍵沉浸")
+        self.mode_home_btn.setToolTip("Amber.L 六阶自学首页：今日微课、3 秒语感热身与一键沉浸")
         self.mode_home_btn.clicked.connect(lambda: self._set_workspace_mode("home"))
-        self.mode_live_btn = QPushButton("實戰伴讀")
+        self.mode_mindmap_btn = QPushButton("思维导图")
+        self.mode_mindmap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mode_mindmap_btn.setToolTip("全景逻辑思维导图：6 阶 26 关因果依赖、173 句型、96 官方课与当前台词映射")
+        self.mode_mindmap_btn.clicked.connect(lambda: self._set_workspace_mode("mindmap"))
+        self.mode_live_btn = QPushButton("实战伴读")
         self.mode_live_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.mode_live_btn.setToolTip("即時日語台詞分詞、Amber 句子骨架與一鍵收錄 Anki")
+        self.mode_live_btn.setToolTip("实时日语台词分词、Amber 句子骨架与一键收录 Anki")
         self.mode_live_btn.clicked.connect(lambda: self._set_workspace_mode("live"))
         ms_lay.addWidget(self.mode_home_btn)
+        ms_lay.addWidget(self.mode_mindmap_btn)
         ms_lay.addWidget(self.mode_live_btn)
         tl.addWidget(self.mode_switcher_frame)
 
-        # 1. 來源選單（遊戲 / mpv）
-        self.game_btn = QPushButton("來源")
+        # 1. 来源菜单（游戏 / mpv）
+        self.game_btn = QPushButton("来源")
         self.game_menu = QMenu(self)
         self.game_btn.setMenu(self.game_menu)
         self._rebuild_game_menu()
         tl.addWidget(self.game_btn)
 
-        # 2. 手動開關字幕覆蓋層（不自動關閉或隱藏主視窗）
-        self.overlay_btn = QPushButton("覆蓋層")
+        # 2. 手动开关字幕覆盖层（不自动关闭或隐藏主窗口）
+        self.overlay_btn = QPushButton("覆盖层")
         self.overlay_btn.setCheckable(True)
-        self.overlay_btn.setToolTip("手動顯示／隱藏字幕覆蓋層（不會關閉主頁）")
+        self.overlay_btn.setToolTip("手动显示／隐藏字幕覆盖层（不会关闭主页）")
         self.overlay_btn.clicked.connect(self._on_overlay_btn_clicked)
         tl.addWidget(self.overlay_btn)
 
         tl.addSpacing(2)
 
-        # 3. 階段切換
+        # 3. 阶段切换
         self.stage_selector = QComboBox()
-        self.stage_selector.setAccessibleName("字幕閱讀輔助")
-        self.stage_selector.setToolTip("選擇字幕的讀音和詞典提示（Ctrl+1／2／3）")
-        for mode, label in (("lv1", "假名＋雙語"), ("lv2", "生詞＋雙語"), ("lv3", "日日釋義")):
+        self.stage_selector.setAccessibleName("字幕阅读辅助")
+        self.stage_selector.setToolTip("选择字幕的读音和词典提示（Ctrl+1／2／3）")
+        for mode, label in (("lv1", "假名＋双语"), ("lv2", "生词＋双语"), ("lv3", "日日释义")):
             self.stage_selector.addItem(label, mode)
         self.stage_selector.activated.connect(lambda index: self._set_stage_mode(self.stage_selector.itemData(index)))
         tl.addWidget(self.stage_selector)
-        self.map_btn = QPushButton("學習地圖")
-        self.map_btn.setToolTip("從目前選詞查看語法、詞彙和我的例句（Ctrl+B）")
+        self.map_btn = QPushButton("学习地图")
+        self.map_btn.setToolTip("从目前选词查看语法、词汇和我的例句（Ctrl+B）")
         self.map_btn.clicked.connect(self._open_current_map)
         tl.addWidget(self.map_btn)
 
@@ -291,18 +297,18 @@ class MainWindow(QMainWindow):
 
         self.budget_pill = QLabel(f"0/{self.config.daily_card_limit}")
         self.budget_pill.setObjectName("PillInfo")
-        self.budget_pill.setToolTip("今日收錄 / 每日上限")
+        self.budget_pill.setToolTip("今日收录 / 每日上限")
         tl.addWidget(self.budget_pill)
 
-        # 可點擊的 Anki 狀態膠囊
+        # 可点击的 Anki 状态胶囊
         self.anki_pill = QPushButton("Anki…")
         self.anki_pill.setObjectName("PillWarn")
         self.anki_pill.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.anki_pill.setToolTip("點擊重新連線或在背景啟動 Anki")
+        self.anki_pill.setToolTip("点击重新连线或在背景启动 Anki")
         self.anki_pill.clicked.connect(self._on_anki_pill_clicked)
         tl.addWidget(self.anki_pill)
 
-        # 4. 精簡工具選單
+        # 4. 精简工具菜单
         self.more_btn = QPushButton("工具")
         self.more_btn.setObjectName("GhostBtn")
         self.more_menu = QMenu(self)
@@ -312,7 +318,7 @@ class MainWindow(QMainWindow):
 
         root.addWidget(top_bar)
 
-        # === 主內容區 ===
+        # === 主内容区 ===
         body = QWidget()
         body_layout = QVBoxLayout(body)
         body_layout.setContentsMargins(10, 8, 10, 4)
@@ -325,7 +331,7 @@ class MainWindow(QMainWindow):
         left_layout.setContentsMargins(0, 0, 0, 0)
         left_layout.setSpacing(8)
 
-        # --- 台詞卡片 ---
+        # --- 台词卡片 ---
         sent_frame = QFrame()
         sent_frame.setObjectName("SentencePanel")
         sf = QVBoxLayout(sent_frame)
@@ -335,15 +341,15 @@ class MainWindow(QMainWindow):
         meta_row = QHBoxLayout()
         meta_row.setSpacing(5)
 
-        self.game_badge = QLabel(self.config.current_game_name or "等待來源")
+        self.game_badge = QLabel(self.config.current_game_name or "等待来源")
         self.game_badge.setObjectName("PillInfo")
         meta_row.addWidget(self.game_badge)
 
         self.thread_combo = QComboBox()
         self.thread_combo.setMinimumWidth(120)
         self.thread_combo.setMaximumWidth(210)
-        self.thread_combo.addItem("自動線程", "auto")
-        self.thread_combo.setToolTip("切換遊戲 Hook 線程")
+        self.thread_combo.addItem("自动线程", "auto")
+        self.thread_combo.setToolTip("切换游戏 Hook 线程")
         self.thread_combo.currentIndexChanged.connect(self._on_hook_thread_changed)
         self.thread_combo.hide()
         meta_row.addWidget(self.thread_combo)
@@ -365,34 +371,34 @@ class MainWindow(QMainWindow):
         self.mpv_speed_btn.setObjectName("GhostBtn")
         self.mpv_speed_btn.setCheckable(True)
         self.mpv_speed_btn.setChecked(self.config.mpv_auto_speedup)
-        self.mpv_speed_btn.setToolTip("無字幕自動倍速")
+        self.mpv_speed_btn.setToolTip("无字幕自动倍速")
         self.mpv_speed_btn.clicked.connect(self._toggle_mpv_auto_speedup)
         self.mpv_speed_btn.hide()
         meta_row.addWidget(self.mpv_speed_btn)
 
-        self.merge_prev_btn = QPushButton("合併")
+        self.merge_prev_btn = QPushButton("合并")
         self.merge_prev_btn.setObjectName("GhostBtn")
-        self.merge_prev_btn.setToolTip("合併上一句台詞與原聲 (Ctrl+J)")
+        self.merge_prev_btn.setToolTip("合并上一句台词与原声 (Ctrl+J)")
         self.merge_prev_btn.clicked.connect(self._merge_previous_sentence)
         meta_row.addWidget(self.merge_prev_btn)
 
         self.translate_btn = QPushButton("句意")
         self.translate_btn.setObjectName("GhostBtn")
-        self.translate_btn.setToolTip("優先查看字幕附帶譯文。缺少時使用 Google 機器翻譯，結果僅供參考。")
+        self.translate_btn.setToolTip("优先查看字幕附带译文。缺少时使用 Google 机器翻译，结果仅供参考。")
         self.translate_btn.clicked.connect(self._check_current_sentence_translation)
         meta_row.addWidget(self.translate_btn)
 
-        self.manual_toggle_btn = QPushButton("輸入")
+        self.manual_toggle_btn = QPushButton("输入")
         self.manual_toggle_btn.setObjectName("GhostBtn")
         self.manual_toggle_btn.setCheckable(True)
-        self.manual_toggle_btn.setToolTip("顯示／隱藏手動輸入列")
+        self.manual_toggle_btn.setToolTip("显示／隐藏手动输入列")
         self.manual_toggle_btn.clicked.connect(lambda c: self.manual_input.setVisible(c))
         meta_row.addWidget(self.manual_toggle_btn)
 
-        self.history_toggle_btn = QPushButton("歷史")
+        self.history_toggle_btn = QPushButton("历史")
         self.history_toggle_btn.setObjectName("GhostBtn")
         self.history_toggle_btn.setCheckable(True)
-        self.history_toggle_btn.setToolTip("展開／收合近期 50 句")
+        self.history_toggle_btn.setToolTip("展开／收合近期 50 句")
         self.history_toggle_btn.clicked.connect(self._toggle_history_drawer)
         meta_row.addWidget(self.history_toggle_btn)
 
@@ -402,7 +408,7 @@ class MainWindow(QMainWindow):
         self.sentence_widget.token_clicked.connect(self._on_main_token_clicked)
         sf.addWidget(self.sentence_widget)
 
-        # Amber.L 1 行內聯「修飾部 ▶ ★ 主要部」句子骨架條（實戰伴讀即刻看懂語序）
+        # Amber.L 1 行内联「修饰部 ▶ ★ 主要部」句子骨架条（实战伴读即刻看懂语序）
         self.inline_skeleton_frame = QFrame()
         self.inline_skeleton_frame.setObjectName("InlineSkeletonBar")
         sk_row = QHBoxLayout(self.inline_skeleton_frame)
@@ -414,7 +420,12 @@ class MainWindow(QMainWindow):
         self.inline_skeleton_label.setWordWrap(True)
         self.inline_skeleton_label.setTextFormat(Qt.TextFormat.RichText)
         sk_row.addWidget(self.inline_skeleton_label, 1)
-        self.inline_skeleton_btn = QPushButton("逐步拆解這句 →")
+        self.inline_mindmap_btn = QPushButton("在思维导图中看 →")
+        self.inline_mindmap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.inline_mindmap_btn.setToolTip("把当前台词实时投射到全景逻辑思维导图上")
+        self.inline_mindmap_btn.clicked.connect(self._open_current_sentence_in_mindmap)
+        sk_row.addWidget(self.inline_mindmap_btn)
+        self.inline_skeleton_btn = QPushButton("逐步拆解这句 →")
         self.inline_skeleton_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.inline_skeleton_btn.clicked.connect(self._open_current_map)
         sk_row.addWidget(self.inline_skeleton_btn)
@@ -429,14 +440,14 @@ class MainWindow(QMainWindow):
         sf.addWidget(self.translation_label)
 
         self.manual_input = QLineEdit()
-        self.manual_input.setPlaceholderText("貼上日語句測試分詞與收錄（Enter 送出）…")
+        self.manual_input.setPlaceholderText("贴上日语句测试分词与收录（Enter 送出）…")
         self.manual_input.returnPressed.connect(self._submit_manual_input)
         self.manual_input.hide()
         sf.addWidget(self.manual_input)
 
         left_layout.addWidget(sent_frame)
 
-        # --- 查詞詳情卡 ---
+        # --- 查词详情卡 ---
         self.lookup_panel = LookupDetailPanel(theme_name=self.config.ui_theme)
         self.lookup_panel.mine_requested.connect(self._on_panel_mine)
         self.lookup_panel.copy_prompt_requested.connect(self._on_panel_copy_prompt)
@@ -448,14 +459,14 @@ class MainWindow(QMainWindow):
 
         self.splitter.addWidget(left_col)
 
-        # --- 右側近期歷史抽屜 ---
+        # --- 右侧近期历史抽屉 ---
         self.history_drawer = QFrame()
         self.history_drawer.setObjectName("CardPanel")
         hd = QVBoxLayout(self.history_drawer)
         hd.setContentsMargins(10, 10, 10, 10)
         hd.setSpacing(6)
 
-        hd_title = QLabel("近期台詞（50 句）")
+        hd_title = QLabel("近期台词（50 句）")
         hd_title.setStyleSheet("font-weight: 500; background: transparent;")
         hd.addWidget(hd_title)
 
@@ -467,10 +478,11 @@ class MainWindow(QMainWindow):
         self.splitter.addWidget(self.history_drawer)
         self.splitter.setSizes([660, 200])
 
-        # === 雙模式堆疊容器：Page 0 零摩擦開始學習首頁 ｜ Page 1 實戰伴讀 ===
+        # === 三模式堆叠容器：Page 0 开始学习首页 ｜ Page 1 逻辑思维导图 ｜ Page 2 实战伴读 ===
         self.main_stack = QStackedWidget()
         self.amber_home = AmberStartHomeWidget(self.progress_store, self.config.ui_theme)
         self.amber_home.start_lesson_requested.connect(self._open_amber_concept)
+        self.amber_home.open_mindmap_requested.connect(lambda: self._set_workspace_mode("mindmap"))
         self.amber_home.open_official_requested.connect(lambda: self.open_learning_blueprint(open_tab="official"))
         self.amber_home.open_kana_requested.connect(lambda: self._open_amber_concept("kana_rows"))
         self.amber_home.skip_stage0_requested.connect(self._skip_amber_stage0)
@@ -481,6 +493,20 @@ class MainWindow(QMainWindow):
         if self.config.recent_games:
             self.amber_home.set_live_context(recent_game_name=self.config.recent_games[0].get("name", ""))
         self.main_stack.addWidget(self.amber_home)
+
+        self.mind_map_widget = LogicalMindMapWidget(
+            self.progress_store,
+            self.grammar_engine,
+            self.config.ui_theme,
+        )
+        self.mind_map_widget.open_micro_lesson_requested.connect(self._open_amber_concept)
+        self.mind_map_widget.open_pattern_requested.connect(
+            lambda pid: self.open_learning_blueprint(pattern_id=pid)
+        )
+        self.mind_map_widget.open_course_requested.connect(self._open_official_course_lesson)
+        self.mind_map_widget.open_reference_requested.connect(self._open_reference_topic)
+        self.mind_map_widget.concept_progress_changed.connect(self._on_concept_progress_synced)
+        self.main_stack.addWidget(self.mind_map_widget)
 
         live_page = QWidget()
         live_lay = QVBoxLayout(live_page)
@@ -499,31 +525,31 @@ class MainWindow(QMainWindow):
         status_bar = QStatusBar()
         self.setStatusBar(status_bar)
         self.statusBar().showMessage(
-            "點「開始這堂微課」3 分鐘上手，或直接點右側啟動動畫 / Galgame / 小說實戰伴讀"
+            "点「开始这堂微课」3 分钟上手，或直接点右侧启动动画 / Galgame / 小说实战伴读"
         )
 
     def _rebuild_game_menu(self) -> None:
         self.game_menu.clear()
 
-        act_launch = QAction("啟動遊戲...", self)
+        act_launch = QAction("启动游戏...", self)
         act_launch.triggered.connect(self._launch_game_dialog)
         self.game_menu.addAction(act_launch)
 
-        act_attach = QAction("掛載進行中遊戲", self)
+        act_attach = QAction("挂载进行中游戏", self)
         act_attach.triggered.connect(self._detect_and_attach_running_game)
         self.game_menu.addAction(act_attach)
 
-        act_media = QAction("連接 mpv...", self)
+        act_media = QAction("连接 mpv...", self)
         act_media.triggered.connect(self.open_media_bridge)
         self.game_menu.addAction(act_media)
 
-        act_mgr = QAction("Hook 線程", self)
+        act_mgr = QAction("Hook 线程", self)
         act_mgr.triggered.connect(self.open_hook_manager)
         self.game_menu.addAction(act_mgr)
 
         self.game_menu.addSeparator()
 
-        self.act_okular_mode = QAction("Okular 閱讀伴讀（剪貼簿自動接句）", self)
+        self.act_okular_mode = QAction("Okular 阅读伴读（剪贴板自动接句）", self)
         self.act_okular_mode.setCheckable(True)
         self.act_okular_mode.setChecked(self.config.okular_companion_enabled)
         self.act_okular_mode.triggered.connect(self._toggle_okular_companion)
@@ -531,7 +557,7 @@ class MainWindow(QMainWindow):
 
         if self.config.recent_games:
             self.game_menu.addSeparator()
-            hdr = QAction("最近遊玩", self)
+            hdr = QAction("最近游玩", self)
             hdr.setEnabled(False)
             self.game_menu.addAction(hdr)
             for item in self.config.recent_games[:5]:
@@ -550,54 +576,54 @@ class MainWindow(QMainWindow):
     def _build_more_menu(self) -> None:
         self.more_menu.clear()
 
-        # 學習
-        act_bp = QAction("語法與詞彙地圖\tCtrl+B", self)
+        # 学习
+        act_bp = QAction("语法与词汇地图\tCtrl+B", self)
         act_bp.triggered.connect(lambda _c=False: self._open_current_map())
         self.more_menu.addAction(act_bp)
 
-        act_bank = QAction("1T 句庫挖礦\tCtrl+Shift+M", self)
+        act_bank = QAction("1T 句库挖矿\tCtrl+Shift+M", self)
         act_bank.triggered.connect(self.open_sentence_bank)
         self.more_menu.addAction(act_bank)
 
         self.more_menu.addSeparator()
 
-        # 音訊
-        act_voice = QAction("純人聲解包", self)
+        # 音讯
+        act_voice = QAction("纯人声解包", self)
         act_voice.triggered.connect(lambda: self.open_voice_pack_manager(initial_tab=0))
         self.more_menu.addAction(act_voice)
 
-        act_cond = QAction("角色聽力匯出", self)
+        act_cond = QAction("角色听力导出", self)
         act_cond.triggered.connect(lambda: self.open_voice_pack_manager(initial_tab=1))
         self.more_menu.addAction(act_cond)
 
-        repair = self.more_menu.addAction("補齊這句的舊卡")
-        repair.setToolTip("在 mpv 重播原句，再點選原先收錄的詞，補上缺少的原聲和用法。")
+        repair = self.more_menu.addAction("补齐这句的旧卡")
+        repair.setToolTip("在 mpv 重播原句，再点击原先收录的词，补上缺少的原声和用法。")
         repair.triggered.connect(self._repair_current_note)
 
         self.more_menu.addSeparator()
 
-        # 系統
-        act_dict = QAction("詞典管理", self)
+        # 系统
+        act_dict = QAction("词典管理", self)
         act_dict.triggered.connect(self.open_dictionary_manager)
         self.more_menu.addAction(act_dict)
 
-        act_wiz = QAction("快速設定", self)
+        act_wiz = QAction("快速设置", self)
         act_wiz.triggered.connect(self.open_setup_wizard)
         self.more_menu.addAction(act_wiz)
 
         self.act_theme_toggle = QAction(
-            "切換深色主題" if self.config.ui_theme == "sakura" else "切換淺色主題",
+            "切换深色主题" if self.config.ui_theme == "sakura" else "切换浅色主题",
             self,
         )
         self.act_theme_toggle.triggered.connect(self._toggle_theme)
         self.more_menu.addAction(self.act_theme_toggle)
 
-        self.act_pause = QAction("暫停監聽", self)
+        self.act_pause = QAction("暂停监听", self)
         self.act_pause.setCheckable(True)
         self.act_pause.triggered.connect(self._toggle_listening)
         self.more_menu.addAction(self.act_pause)
 
-        act_cfg = QAction("設定", self)
+        act_cfg = QAction("设置", self)
         act_cfg.triggered.connect(self.open_settings)
         self.more_menu.addAction(act_cfg)
 
@@ -608,7 +634,7 @@ class MainWindow(QMainWindow):
         self.more_menu.addAction(act_quit)
 
     def _setup_system_tray(self) -> None:
-        """建立系統匣圖示（單螢幕隱形伴讀核心入口；無系統匣環境安全略過）。"""
+        """建立系统匣图示（单屏幕隐形伴读核心入口；无系统匣环境安全略过）。"""
         import os
 
         if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal"):
@@ -621,7 +647,7 @@ class MainWindow(QMainWindow):
         icon_path = Path(__file__).resolve().parent.parent / "data" / "galanki.svg"
         icon = QIcon(str(icon_path)) if icon_path.exists() else self.windowIcon()
         self.tray_icon = QSystemTrayIcon(icon, self)
-        self.tray_icon.setToolTip("GalAnki（左鍵開關控制台，右鍵選單）")
+        self.tray_icon.setToolTip("GalAnki（左键开关控制台，右键菜单）")
         self._tray_menu = QMenu(self)
         self._rebuild_tray_menu()
         self.tray_icon.setContextMenu(self._tray_menu)
@@ -635,7 +661,7 @@ class MainWindow(QMainWindow):
         menu = self._tray_menu
         menu.clear()
 
-        self._tray_overlay_act = QAction("顯示覆蓋層", self)
+        self._tray_overlay_act = QAction("显示覆盖层", self)
         self._tray_overlay_act.setCheckable(True)
         self._tray_overlay_act.setChecked(self.overlay.isVisible())
         self._tray_overlay_act.triggered.connect(self._toggle_overlay)
@@ -647,26 +673,26 @@ class MainWindow(QMainWindow):
 
         menu.addSeparator()
 
-        act_launch = QAction("啟動遊戲...", self)
+        act_launch = QAction("启动游戏...", self)
         act_launch.triggered.connect(self._launch_game_dialog)
         menu.addAction(act_launch)
 
-        act_attach = QAction("掛載遊戲", self)
+        act_attach = QAction("挂载游戏", self)
         act_attach.triggered.connect(self._detect_and_attach_running_game)
         menu.addAction(act_attach)
 
-        act_mpv = QAction("連接 mpv...", self)
+        act_mpv = QAction("连接 mpv...", self)
         act_mpv.triggered.connect(self.open_media_bridge)
         menu.addAction(act_mpv)
 
-        act_okular_tray = QAction("Okular 閱讀伴讀（剪貼簿）", self)
+        act_okular_tray = QAction("Okular 阅读伴读（剪贴板）", self)
         act_okular_tray.setCheckable(True)
         act_okular_tray.setChecked(self.config.okular_companion_enabled)
         act_okular_tray.triggered.connect(self._toggle_okular_companion)
         menu.addAction(act_okular_tray)
 
         if self.config.recent_games:
-            recent_sub = menu.addMenu("最近遊玩")
+            recent_sub = menu.addMenu("最近游玩")
             for item in self.config.recent_games[:5]:
                 name = item.get("name", "")
                 path = item.get("path", "")
@@ -681,22 +707,22 @@ class MainWindow(QMainWindow):
 
         tools_sub = menu.addMenu("工具")
         for label, cb in [
-            ("語法與詞彙地圖", self._open_current_map),
-            ("1T 句庫挖礦", self.open_sentence_bank),
-            ("純人聲解包", lambda: self.open_voice_pack_manager(initial_tab=0)),
-            ("角色聽力匯出", lambda: self.open_voice_pack_manager(initial_tab=1)),
-            ("詞典管理", self.open_dictionary_manager),
-            ("設定", self.open_settings),
+            ("语法与词汇地图", self._open_current_map),
+            ("1T 句库挖矿", self.open_sentence_bank),
+            ("纯人声解包", lambda: self.open_voice_pack_manager(initial_tab=0)),
+            ("角色听力导出", lambda: self.open_voice_pack_manager(initial_tab=1)),
+            ("词典管理", self.open_dictionary_manager),
+            ("设置", self.open_settings),
         ]:
             act = QAction(label, self)
             act.triggered.connect(cb)
             tools_sub.addAction(act)
 
-        stage_sub = menu.addMenu(f"階段（{self.config.stage_mode.upper()}）")
+        stage_sub = menu.addMenu(f"阶段（{self.config.stage_mode.upper()}）")
         for mode_id, lbl in [
             ("lv1", "Lv.1 假名"),
-            ("lv2", "Lv.2 雙語"),
-            ("lv3", "Lv.3 單語"),
+            ("lv2", "Lv.2 双语"),
+            ("lv3", "Lv.3 单语"),
         ]:
             a = QAction(lbl, self)
             a.setCheckable(True)
@@ -704,7 +730,7 @@ class MainWindow(QMainWindow):
             a.triggered.connect(lambda _c=False, m=mode_id: self._set_stage_mode(m))
             stage_sub.addAction(a)
 
-        anki_txt = "Anki 已連" if self._anki_connected else "啟動 Anki"
+        anki_txt = "Anki 已连" if self._anki_connected else "启动 Anki"
         act_anki = QAction(anki_txt, self)
         act_anki.triggered.connect(self._on_anki_pill_clicked)
         menu.addAction(act_anki)
@@ -729,23 +755,23 @@ class MainWindow(QMainWindow):
             self.show_console_window()
 
     def show_console_window(self) -> None:
-        """從系統匣或覆蓋層喚出主控制台。"""
+        """从系统匣或覆盖层唤出主控制台。"""
         self.showNormal()
         self.raise_()
         self.activateWindow()
 
     def show_overlay_only_mode(self) -> None:
-        """單螢幕隱形伴讀模式：顯示字幕覆蓋層並把主視窗收進系統匣。"""
+        """单屏幕隐形伴读模式：显示字幕覆盖层并把主窗口收进系统匣。"""
         self._toggle_overlay(True)
         if self._tray_available:
             self.hide()
 
     def _on_overlay_btn_clicked(self, checked: bool) -> None:
-        # 打開或關閉覆蓋層時一律保留主視窗不自動關閉／隱藏
+        # 打开或关闭覆盖层时一律保留主窗口不自动关闭／隐藏
         self._toggle_overlay(bool(checked))
 
     def quit_application(self) -> None:
-        """真正退出整個應用程式（清理 KWin 置頂、Hook、mpv 與資料庫連線）。"""
+        """真正退出整个应用程式（清理 KWin 置顶、Hook、mpv 与资料库连线）。"""
         self._force_quit = True
         self.close()
         app = QApplication.instance()
@@ -805,7 +831,7 @@ class MainWindow(QMainWindow):
             self.ingestion.start_clipboard_watch()
 
     def _start_worker(self, worker: FunctionWorker) -> None:
-        """統一管理背景執行緒生命週期，完成或失敗後自動釋放參照避免記憶體堆積。"""
+        """统一管理背景线程生命周期，完成或失败后自动释放参照避免内存堆积。"""
         self._active_workers.append(worker)
 
         def _cleanup(_arg: object = None, w: FunctionWorker = worker) -> None:
@@ -818,7 +844,7 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(_cleanup)
         self.thread_pool.start(worker)
 
-    # === 主題與階段切換 ===
+    # === 主题与阶段切换 ===
     def _apply_theme(self, theme_name: str, save: bool = True) -> None:
         self.config.ui_theme = theme_name
         if save:
@@ -828,7 +854,7 @@ class MainWindow(QMainWindow):
             app.setStyleSheet(build_stylesheet(theme_name))
         if hasattr(self, "act_theme_toggle"):
             self.act_theme_toggle.setText(
-                "切換深色主題" if theme_name == "sakura" else "切換淺色主題"
+                "切换深色主题" if theme_name == "sakura" else "切换浅色主题"
             )
         self.sentence_widget.set_theme_name(theme_name)
         self.lookup_panel.set_theme_name(theme_name)
@@ -836,6 +862,8 @@ class MainWindow(QMainWindow):
         self.undo_toast.apply_theme(theme_name)
         if hasattr(self, "amber_home"):
             self.amber_home.set_theme_name(theme_name)
+        if hasattr(self, "mind_map_widget"):
+            self.mind_map_widget.set_theme_name(theme_name)
         self._refresh_mode_switcher_style()
         self._update_inline_skeleton(self._current_record)
         if self._blueprint_dialog is not None:
@@ -858,35 +886,71 @@ class MainWindow(QMainWindow):
             f"background:transparent; color:{p.text_secondary}; border:none; border-radius:6px; "
             "padding:4px 11px; font-size:12px; font-weight:500;"
         )
-        is_home = getattr(self, "_workspace_mode", "home") == "home"
-        self.mode_home_btn.setStyleSheet(active_css if is_home else idle_css)
-        self.mode_live_btn.setStyleSheet(idle_css if is_home else active_css)
+        mode = getattr(self, "_workspace_mode", "home")
+        self.mode_home_btn.setStyleSheet(active_css if mode == "home" else idle_css)
+        if hasattr(self, "mode_mindmap_btn"):
+            self.mode_mindmap_btn.setStyleSheet(active_css if mode == "mindmap" else idle_css)
+        self.mode_live_btn.setStyleSheet(active_css if mode == "live" else idle_css)
 
     def _set_workspace_mode(self, mode: str) -> None:
-        normalized = "home" if mode == "home" else "live"
+        if mode in ("home", "mindmap", "live"):
+            normalized = mode
+        else:
+            normalized = "live"
         self._workspace_mode = normalized
         if hasattr(self, "main_stack"):
-            self.main_stack.setCurrentIndex(0 if normalized == "home" else 1)
+            idx = 0 if normalized == "home" else (1 if normalized == "mindmap" else 2)
+            self.main_stack.setCurrentIndex(idx)
         if normalized == "home" and hasattr(self, "amber_home"):
             self.amber_home.refresh_state()
+        elif normalized == "mindmap" and hasattr(self, "mind_map_widget"):
+            if self._current_record is not None:
+                self.mind_map_widget.set_live_record(self._current_record)
+            self.mind_map_widget.refresh_graph(select_default=False)
         self._refresh_mode_switcher_style()
+
+    def _on_concept_progress_synced(self) -> None:
+        if hasattr(self, "amber_home"):
+            self.amber_home.refresh_state()
+        if hasattr(self, "mind_map_widget"):
+            self.mind_map_widget.refresh_graph(select_default=False)
+        if self._blueprint_dialog is not None:
+            self._blueprint_dialog.refresh_progress()
+
+    def _open_official_course_lesson(self, lesson_id: str) -> None:
+        dlg = self._ensure_blueprint_dialog()
+        dlg.open_official_lesson(lesson_id)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _open_reference_topic(self, topic_key: str) -> None:
+        dlg = self._ensure_blueprint_dialog()
+        dlg.open_reference_topic(topic_key)
+        dlg.show()
+        dlg.raise_()
+        dlg.activateWindow()
+
+    def _open_current_sentence_in_mindmap(self) -> None:
+        if hasattr(self, "mind_map_widget"):
+            if self._current_record is not None:
+                self.mind_map_widget.set_live_record(self._current_record)
+            self._set_workspace_mode("mindmap")
+            self.mind_map_widget.set_filter_mode("sentence")
 
     def _open_amber_concept(self, concept_key: str) -> None:
         self.open_learning_blueprint(concept_key=concept_key)
 
     def _skip_amber_stage0(self) -> None:
         self.progress_store.mark_stage_completed(AMBER_STAGES[0].concept_keys)
-        if hasattr(self, "amber_home"):
-            self.amber_home.refresh_state()
-        if self._blueprint_dialog is not None:
-            self._blueprint_dialog.refresh_progress()
-        self.statusBar().showMessage("已標記 Stage 0（五十音與音調）完成，直接從 Stage 1 句子骨架開始！", 4500)
+        self._on_concept_progress_synced()
+        self.statusBar().showMessage("已标记 Stage 0（五十音与音调）完成，直接从 Stage 1 句子骨架开始！", 4500)
 
     def _start_mpv_from_home(self) -> None:
         self._set_workspace_mode("live")
         if self.mpv_bridge.is_connected:
             self._toggle_overlay(True)
-            self.statusBar().showMessage("已開啟 mpv 透明電影字幕覆蓋層！", 3500)
+            self.statusBar().showMessage("已打开 mpv 透明电影字幕覆盖层！", 3500)
         else:
             self.open_media_bridge()
 
@@ -905,7 +969,7 @@ class MainWindow(QMainWindow):
         self.manual_toggle_btn.setChecked(True)
         self.manual_input.show()
         self.manual_input.setFocus()
-        self.statusBar().showMessage("可直接貼上日語句按 Enter 拆出句子骨架，或在閱讀器複製文字自動接句！", 5000)
+        self.statusBar().showMessage("可直接贴上日语句按 Enter 拆出句子骨架，或在阅读器复制文字自动接句！", 5000)
 
     def _open_study_queue_from_home(self) -> None:
         self.open_learning_blueprint()
@@ -931,6 +995,11 @@ class MainWindow(QMainWindow):
             f"background:{p.bg_surface}; color:{p.accent_pink}; border:1px solid {p.border_accent}; "
             "border-radius:7px; padding:2px 9px; font-size:11px; font-weight:500;"
         )
+        if hasattr(self, "inline_mindmap_btn"):
+            self.inline_mindmap_btn.setStyleSheet(
+                f"background:{p.bg_surface}; color:{p.accent_lilac}; border:1px solid {p.border}; "
+                "border-radius:7px; padding:2px 9px; font-size:11px; font-weight:500;"
+            )
         mod_bg = p.bg_surface
         mod_fg = p.text_secondary
         head_bg = p.pill_ok_bg
@@ -955,8 +1024,8 @@ class MainWindow(QMainWindow):
     def _toggle_theme(self) -> None:
         next_theme = "starlight" if self.config.ui_theme == "sakura" else "sakura"
         self._apply_theme(next_theme, save=True)
-        label = "暮夜護眼（深色）" if next_theme == "starlight" else "暖紙護眼（淺色）"
-        self.statusBar().showMessage(f"已切換主題：{label}", 3000)
+        label = "暮夜护眼（深色）" if next_theme == "starlight" else "暖纸护眼（浅色）"
+        self.statusBar().showMessage(f"已切换主题：{label}", 3000)
 
     def _apply_stage_ui(self) -> None:
         mode = self.config.stage_mode
@@ -981,16 +1050,16 @@ class MainWindow(QMainWindow):
         self._apply_stage_ui()
         self._rebuild_tray_menu()
         names = {
-            "lv1": "Lv.1 五十音破冰（精準假名提示 + 雙語）",
-            "lv2": "Lv.2 精細沉浸（1T 高亮 + 雙語）",
-            "lv3": "Lv.3 登樓撤梯（日日單語優先）",
+            "lv1": "Lv.1 五十音破冰（精准假名提示 + 双语）",
+            "lv2": "Lv.2 精细沉浸（1T 高亮 + 双语）",
+            "lv3": "Lv.3 登楼撤梯（日日单语优先）",
         }
-        self.statusBar().showMessage(f"已切換階段：{names.get(mode, mode)}", 3500)
+        self.statusBar().showMessage(f"已切换阶段：{names.get(mode, mode)}", 3500)
 
     def _toggle_history_drawer(self, checked: bool) -> None:
         self.history_drawer.setVisible(checked)
 
-    # === 遊戲純淨人聲抽取、mpv 無損切片與試聽 ===
+    # === 游戏纯净人声抽取、mpv 无损切片与试听 ===
     def _current_game_exe_path(self) -> str:
         target = self.hook_manager.attached_target
         if target is not None and target.exe_path:
@@ -1040,7 +1109,7 @@ class MainWindow(QMainWindow):
         self._start_worker(worker)
 
     def _extract_audio_for_record(self, rec: SentenceRecord) -> tuple[bytes, str] | None:
-        # 1. 若為 mpv 本地影片且帶有準確字幕時間軸，優先由 FFmpeg 無損直接裁切原聲！
+        # 1. 若为 mpv 本地视频且带有准确字幕时间轴，优先由 FFmpeg 无损直接裁切原声！
         if rec.video_path and rec.sub_start is not None and rec.sub_end is not None:
             if rec.audio_clip is not None:
                 return rec.audio_clip
@@ -1055,14 +1124,14 @@ class MainWindow(QMainWindow):
                 rec.audio_source = "mpv"
                 return mpv_clip
 
-        # 2. 已取得純淨原包人聲／mpv 原聲時直接重用
+        # 2. 已取得纯净原包人声／mpv 原声时直接重用
         if rec.audio_clip is not None:
             return rec.audio_clip
 
         if rec.source == "mpv":
             return None
 
-        # 3. 已索引遊戲本體／解包「台詞 ↔ 純淨聲優人聲」（0% BGM・0% 音效）
+        # 3. 已索引游戏本体／解包「台词 ↔ 纯净声优人声」（0% BGM・0% 音效）
         if rec.audio_source == "silent":
             return None
         pack_id = self._resolve_voice_pack_id(rec)
@@ -1092,7 +1161,7 @@ class MainWindow(QMainWindow):
         if self._current_record is None:
             return
         rec = self._current_record
-        self.statusBar().showMessage("🔊 正在擷取本句原聲語音...")
+        self.statusBar().showMessage("🔊 正在截取本句原声语音...")
 
         def _do() -> tuple[bytes, str] | None:
             return self._extract_audio_for_record(rec)
@@ -1100,30 +1169,30 @@ class MainWindow(QMainWindow):
         worker = FunctionWorker(_do)
         worker.signals.finished.connect(lambda clip: self._on_audio_preview_ready(clip, rec))
         worker.signals.failed.connect(
-            lambda err: self.preview_failed.emit(f"語音試聽失敗：{err}")
+            lambda err: self.preview_failed.emit(f"语音试听失败：{err}")
         )
         self._start_worker(worker)
 
     def _on_audio_preview_ready(self, clip: tuple[bytes, str] | None, rec: SentenceRecord) -> None:
         if not clip and rec.source == "mpv":
-            message = "試聽失敗：缺少字幕起訖時間" if None in (rec.sub_start, rec.sub_end) else "試聽失敗：FFmpeg 無法讀取影片或所選音軌"
+            message = "试听失败：缺少字幕起讫时间" if None in (rec.sub_start, rec.sub_end) else "试听失败：FFmpeg 无法读取视频或所选音轨"
             self._report_preview_failure(message)
             return
         if not clip:
             if rec.audio_source == "silent":
-                self.statusBar().showMessage("🔇 劇本確認本句為旁白／無配音角色。", 4500)
+                self.statusBar().showMessage("🔇 剧本确认本句为旁白／无配音角色。", 4500)
             else:
                 self.statusBar().showMessage(
-                    "找不到此句純淨人聲（可至「🎮 遊戲/影片 → 📦 解包遊戲提取純人聲」建立遊戲索引）。",
+                    "找不到此句纯净人声（可至「🎮 游戏/视频 → 📦 解包游戏提取纯人声」建立游戏索引）。",
                     5000,
                 )
             return
         mp3_bytes, name = clip
         play_mp3_bytes_async(mp3_bytes, self.preview_failed.emit)
-        src_hint = "純淨原包人聲" if rec.audio_source == "voice_pack" else "原聲"
-        self.statusBar().showMessage(f"🔊 正在試聽{src_hint}（{len(mp3_bytes) / 1024:.1f} KB · {name}）", 3500)
+        src_hint = "纯净原包人声" if rec.audio_source == "voice_pack" else "原声"
+        self.statusBar().showMessage(f"🔊 正在试听{src_hint}（{len(mp3_bytes) / 1024:.1f} KB · {name}）", 3500)
 
-    # === Anki 同步與製卡 ===
+    # === Anki 同步与制卡 ===
     def _update_budget_pill(self) -> None:
         count = self.store.today_mined_count
         limit = self.config.daily_card_limit
@@ -1135,13 +1204,13 @@ class MainWindow(QMainWindow):
     def _on_anki_pill_clicked(self) -> None:
         if self._anki_connected:
             self.statusBar().showMessage(
-                f"✓ Anki 已連線，已同步 {len(self.store.known_words)} 個已知詞彙",
+                f"✓ Anki 已连线，已同步 {len(self.store.known_words)} 个已知词汇",
                 3000,
             )
             return
         self._anki_launch_attempted = False
-        self.anki_pill.setText("啟動 Anki…")
-        self.statusBar().showMessage("正在啟動 Anki 並連線 AnkiConnect…", 6000)
+        self.anki_pill.setText("启动 Anki…")
+        self.statusBar().showMessage("正在启动 Anki 并连线 AnkiConnect…", 6000)
         self._background_sync_anki(allow_auto_launch=True, force_launch=True)
 
     def _background_sync_anki(
@@ -1174,7 +1243,7 @@ class MainWindow(QMainWindow):
                                 continue
                         if ver is None:
                             raise RuntimeError(
-                                "已啟動 Anki，但連線 AnkiConnect 逾時（請確認已安裝外掛 2055492159 或完成設定檔選擇）"
+                                "已启动 Anki，但连线 AnkiConnect 逾时（请确认已安装插件 2055492159 或完成设置档选择）"
                             )
                     else:
                         raise RuntimeError(msg)
@@ -1211,8 +1280,8 @@ class MainWindow(QMainWindow):
         self.store.today_mined_count = int(info["today"])
         self._update_budget_pill()
 
-        self.anki_pill.setText("Anki 已連")
-        self.anki_pill.setToolTip(f"已連線 AnkiConnect，已同步 {len(self.store.known_words)} 個學習詞彙")
+        self.anki_pill.setText("Anki 已连")
+        self.anki_pill.setToolTip(f"已连线 AnkiConnect，已同步 {len(self.store.known_words)} 个学习词汇")
         self.anki_pill.setObjectName("PillOk")
         self.anki_pill.style().unpolish(self.anki_pill)
         self.anki_pill.style().polish(self.anki_pill)
@@ -1225,23 +1294,23 @@ class MainWindow(QMainWindow):
 
     def _on_anki_sync_fail(self, err: str, show_status: bool = False) -> None:
         self._anki_connected = False
-        self.anki_pill.setText("啟動 Anki")
-        self.anki_pill.setToolTip("點擊啟動 Anki 並連線 AnkiConnect")
+        self.anki_pill.setText("启动 Anki")
+        self.anki_pill.setToolTip("点击启动 Anki 并连线 AnkiConnect")
         self.anki_pill.setObjectName("PillWarn")
         self.anki_pill.style().unpolish(self.anki_pill)
         self.anki_pill.style().polish(self.anki_pill)
         self._rebuild_tray_menu()
         if show_status and err:
-            self.statusBar().showMessage(f"Anki 啟動／連線失敗：{err}", 7000)
+            self.statusBar().showMessage(f"Anki 启动／连线失败：{err}", 7000)
 
-    # === 多來源文本進流（Galgame Hook / mpv 影片 / Okular 伴讀 / 剪貼簿） ===
+    # === 多来源文本进流（Galgame Hook / mpv 视频 / Okular 伴读 / 剪贴板） ===
     def _on_ingestion_sentence_meta(self, text: str, source: str, media_title: str) -> None:
         rec = self._ingest_sentence(text, source=source, media_title=media_title)
         if source == "clipboard" and not media_title and self.config.okular_companion_enabled and rec is not None:
             self._enrich_record_with_okular_context(rec)
 
     def _enrich_record_with_okular_context(self, rec: SentenceRecord) -> None:
-        """背景靜默查詢執行中 Okular 的書名與頁碼，補上 SourceGame 來源標籤（不阻塞查詞）。"""
+        """背景静默查询执行中 Okular 的书名与页码，补上 SourceGame 来源标签（不阻塞查词）。"""
         def _query():
             return query_okular_context(timeout=0.5)
 
@@ -1261,7 +1330,7 @@ class MainWindow(QMainWindow):
         self._start_worker(worker)
 
     def _sync_mpv_native_subtitle_visibility(self) -> None:
-        """單一真相來源：僅在覆蓋層實際顯示且為文字字幕時隱藏 mpv 原字幕，其餘情況立即恢復。"""
+        """单一真相来源：仅在覆盖层实际显示且为文字字幕时隐藏 mpv 原字幕，其余情况立即恢复。"""
         if not self.mpv_bridge.is_connected:
             return
         should_hide = (
@@ -1277,7 +1346,7 @@ class MainWindow(QMainWindow):
             self.mpv_bridge.set_native_subtitle_visible(True)
 
     def _schedule_auto_hide_overlay_for_source(self, source_kind: str) -> None:
-        """當掛載的 Galgame 或 mpv 關閉時，經短防抖確認後自動隱藏覆蓋層（不誤關 Okular 伴讀）。"""
+        """当挂载的 Galgame 或 mpv 关闭时，经短防抖确认后自动隐藏覆盖层（不误关 Okular 伴读）。"""
         if self._closing or not self.config.overlay_auto_hide_on_source_close:
             return
         if not self.overlay.isVisible():
@@ -1297,7 +1366,7 @@ class MainWindow(QMainWindow):
             or self.hook_manager.is_attached
         ):
             return
-        # 若使用者正在用 Okular 剪貼簿伴讀／手動輸入查詞，不因背景 mpv 結束而誤關覆蓋層
+        # 若使用者正在用 Okular 剪贴板伴读／手动输入查词，不因背景 mpv 结束而误关覆盖层
         if (
             self._current_record is not None
             and self._current_record.source in ("clipboard", "manual")
@@ -1306,8 +1375,8 @@ class MainWindow(QMainWindow):
             return
         self.overlay.popup.hide()
         self.overlay.hide()
-        label = "mpv" if self._pending_close_source == "mpv" else "遊戲"
-        self.statusBar().showMessage(f"{label}已關閉，已自動隱藏覆蓋層", 4500)
+        label = "mpv" if self._pending_close_source == "mpv" else "游戏"
+        self.statusBar().showMessage(f"{label}已关闭，已自动隐藏覆盖层", 4500)
 
     def _on_mpv_state_changed(self, connected: bool, msg: str) -> None:
         was_connected = self._active_mpv_connected
@@ -1323,7 +1392,7 @@ class MainWindow(QMainWindow):
             self.game_badge.setObjectName("PillOk")
             self.game_badge.style().unpolish(self.game_badge)
             self.game_badge.style().polish(self.game_badge)
-            # mpv 連線時覆蓋層自動切為全透明電影字幕；僅於覆蓋層開啟時隱藏 mpv 原字幕
+            # mpv 连线时覆盖层自动切为全透明电影字幕；仅在覆盖层打开时隐藏 mpv 原字幕
             self.overlay.set_backdrop("transparent", save=False)
             self._sync_mpv_native_subtitle_visibility()
         else:
@@ -1342,18 +1411,18 @@ class MainWindow(QMainWindow):
             auto_pause_sub_end=self.config.mpv_auto_pause_sub_end,
         )
         self.statusBar().showMessage(
-            f"⚡ 已開啟無字幕自動 {self.config.mpv_fast_speed:.1f}x 快進（sub-transition）"
+            f"⚡ 已打开无字幕自动 {self.config.mpv_fast_speed:.1f}x 快进（sub-transition）"
             if checked
-            else "已關閉無字幕自動倍速，恢復 1.0x 原速播放",
+            else "已关闭无字幕自动倍速，恢复 1.0x 原速播放",
             4000,
         )
 
     def _replay_mpv_current(self) -> None:
         sub_start = self._current_record.sub_start if self._current_record else None
         if self.mpv_bridge.replay_current_subtitle(sub_start=sub_start):
-            self.statusBar().showMessage("🔁 已跳回本句字幕開頭重播", 2500)
+            self.statusBar().showMessage("🔁 已跳回本句字幕开头重播", 2500)
         else:
-            self.statusBar().showMessage("目前 mpv 尚未記錄字幕時間軸。", 3000)
+            self.statusBar().showMessage("目前 mpv 尚未记录字幕时间轴。", 3000)
 
     def _merge_previous_sentence(self) -> None:
         cur = self._current_record or self.store.latest()
@@ -1361,7 +1430,7 @@ class MainWindow(QMainWindow):
             return
         prev = self.store.peek_previous_record(cur.record_id)
         if prev is None:
-            self.statusBar().showMessage("目前沒有上一句可合併。", 3000)
+            self.statusBar().showMessage("目前没有上一句可合并。", 3000)
             return
 
         sep = "　" if prev.raw_text.rstrip().endswith(("。", "！", "？", "!", "?", "」", "』")) else ""
@@ -1370,7 +1439,7 @@ class MainWindow(QMainWindow):
         analysis = self.grammar_engine.analyze(tokenized)
         merged = self.store.merge_previous_into_record(cur.record_id, tokenized, grammar_analysis=analysis)
         if merged is None:
-            msg = "只能依播放順序合併同一部影片、同一音軌的字幕。"
+            msg = "只能依播放顺序合并同一部视频、同一音轨的字幕。"
             self.statusBar().showMessage(msg, 4000)
             if self.overlay.isVisible():
                 self.overlay.show_toast(msg)
@@ -1380,8 +1449,8 @@ class MainWindow(QMainWindow):
         self._display_record(merged)
         if self.overlay.isVisible():
             self.overlay.show_record(merged)
-            self.overlay.show_toast("➕ 已合併上一句（時間軸原聲同步合併）")
-        self.statusBar().showMessage("➕ 已將上一句與本句合併為完整台詞（製卡時將切出合併後完整原聲）", 4500)
+            self.overlay.show_toast("➕ 已合并上一句（时间轴原声同步合并）")
+        self.statusBar().showMessage("➕ 已将上一句与本句合并为完整台词（制卡时将切出合并后完整原声）", 4500)
 
     def _show_mpv_title(self, title: str) -> None:
         if not self._closing and title:
@@ -1428,11 +1497,11 @@ class MainWindow(QMainWindow):
         )
         if mpv_event is not None and mpv_event.chinese_subtitle:
             rec.pack_translation = mpv_event.chinese_subtitle
-        # 1. 若已索引遊戲純淨人聲包，新台詞到達時即刻背景抽出 0% BGM 聲優原聲並推進劇情游標
+        # 1. 若已索引游戏纯净人声包，新台词到达时即刻背景抽出 0% BGM 声优原声并推进剧情光标
         self._prefetch_voice_pack_in_background(rec)
 
-        # 2. 僅針對無法事後回溯時間軸的即時遊戲畫面（source="hook"）靜默捕獲 CG；
-        #    mpv 影片具備精準 video_path + sub_start，改為按下「一鍵收錄」時按需裁切，徹底避免每句啟動 4K FFmpeg 導致風扇狂轉！
+        # 2. 仅针对无法事后回溯时间轴的即时游戏画面（source="hook"）静默捕获 CG；
+        #    mpv 视频具备精准 video_path + sub_start，改为按下「一键收录」时按需裁切，彻底避免每句启动 4K FFmpeg 导致风扇狂转！
         if source == "hook" and (
             self.config.capture_screenshot_on_mine or self.config.quick_forge_before_mine
         ):
@@ -1451,7 +1520,7 @@ class MainWindow(QMainWindow):
         return rec
 
     def _extract_screenshot_for_record(self, rec: SentenceRecord) -> tuple[bytes, str] | None:
-        """按需擷取記憶卡配圖：mpv 影片直接依時間軸抽幀（零平時功耗），其餘來源則即時擷取畫面。"""
+        """按需截取记忆卡配图：mpv 视频直接依时间轴抽帧（零平时功耗），其余来源则即时截取画面。"""
         if rec.screenshot_clip is not None:
             return rec.screenshot_clip
         if rec.video_path and rec.sub_start is not None:
@@ -1465,7 +1534,7 @@ class MainWindow(QMainWindow):
         return shot
 
     def _snapshot_scene_in_background(self, rec: SentenceRecord) -> None:
-        # 節流守衛：快速連點劇本跳句時避免堆疊大量背景截圖子進程
+        # 节流守卫：快速连点剧本跳句时避免堆叠大量背景截图子进程
         if self._snapshot_in_flight:
             return
         self._snapshot_in_flight = True
@@ -1486,12 +1555,12 @@ class MainWindow(QMainWindow):
         if rec.pack_translation:
             rec.sentence_translation = rec.pack_translation
         if rec.sentence_translation:
-            self.translation_label.setText(f"🌐 語境理解：{rec.sentence_translation}")
+            self.translation_label.setText(f"🌐 语境理解：{rec.sentence_translation}")
             self.translation_label.setVisible(not self.translation_label.isVisible())
             return
 
         self.translate_btn.setEnabled(False)
-        self.translate_btn.setText("核對中…")
+        self.translate_btn.setText("核对中…")
         original = rec.raw_text
         worker = FunctionWorker(translate_sentence_free, original)
         worker.signals.finished.connect(lambda tr: self._on_sentence_trans_ok(rec, tr, original))
@@ -1548,18 +1617,18 @@ class MainWindow(QMainWindow):
             return
         trans = rec.pack_translation or trans
         if not trans:
-            self.statusBar().showMessage("無法取得參考句意，可改點「📋 問 Gemini/GPT」。", 4000)
+            self.statusBar().showMessage("无法取得参考句意，可改点「📋 问 Gemini/GPT」。", 4000)
             return
         rec.sentence_translation = trans
         if self._current_record is rec:
-            self.translation_label.setText(f"🌐 語境理解：{trans}")
+            self.translation_label.setText(f"🌐 语境理解：{trans}")
             self.translation_label.show()
         self.overlay.set_inline_translation(rec, trans)
 
     def _on_sentence_trans_fail(self, _err: str) -> None:
         self.translate_btn.setEnabled(True)
         self.translate_btn.setText("句意")
-        self.statusBar().showMessage("目前無法連線核對翻譯，可看「🧭 理解本句與語法」離線語序骨架或複製給 Gemini/GPT。", 4500)
+        self.statusBar().showMessage("目前无法连线核对翻译，可看「🧭 理解本句与语法」离线语序骨架或复制给 Gemini/GPT。", 4500)
 
     def _on_hook_dialogue(self, sentence: str, _thread_key: str) -> None:
         if self.ingestion.paused:
@@ -1567,7 +1636,7 @@ class MainWindow(QMainWindow):
         self._ingest_sentence(sentence, source="hook", media_title=self.config.current_game_name)
 
     def _on_hook_dialogue_extended(self, sentence: str, _thread_key: str) -> None:
-        """打字機停頓後補完後半句：原地更新目前這一句，保留原始語音起始時間戳且不漏字！"""
+        """打字机停顿后补完后半句：原地更新目前这一句，保留原始语音起始时间戳且不漏字！"""
         if self.ingestion.paused:
             return
         prev_ids = (
@@ -1594,7 +1663,7 @@ class MainWindow(QMainWindow):
             self.overlay.show_record(rec)
 
     def _should_defer_main_panel_render(self) -> bool:
-        """覆蓋層運作且主視窗隱藏／最小化／背景非焦點時，延後主面板重繪與聯想查詢以大幅降低 CPU 功耗。"""
+        """覆盖层运作且主窗口隐藏／最小化／背景非焦点时，延后主面板重绘与联想查询以大幅降低 CPU 功耗。"""
         if not self.overlay.isVisible():
             return False
         return (not self.isVisible()) or self.isMinimized() or (not self.isActiveWindow())
@@ -1630,10 +1699,12 @@ class MainWindow(QMainWindow):
 
         self.sentence_widget.set_sentence(rec.tokenized)
         self._update_inline_skeleton(rec)
+        if hasattr(self, "mind_map_widget"):
+            self.mind_map_widget.set_live_record(rec)
         self.lookup_panel.set_sentence_analysis(rec.grammar_analysis)
 
         if rec.sentence_translation:
-            self.translation_label.setText(f"譯文：{rec.sentence_translation}")
+            self.translation_label.setText(f"译文：{rec.sentence_translation}")
             self.translation_label.show()
         else:
             self.translation_label.hide()
@@ -1644,7 +1715,7 @@ class MainWindow(QMainWindow):
             self.sentence_badge.setText(f"1T{grammar_suffix}")
             target_obj_name = "PillOk"
         else:
-            self.sentence_badge.setText(f"生詞 {rec.tokenized.unknown_count}{grammar_suffix}")
+            self.sentence_badge.setText(f"生词 {rec.tokenized.unknown_count}{grammar_suffix}")
             target_obj_name = "PillInfo"
         if self.sentence_badge.objectName() != target_obj_name:
             self.sentence_badge.setObjectName(target_obj_name)
@@ -1676,7 +1747,7 @@ class MainWindow(QMainWindow):
         return f"{prefix}{preview}{mined_tag}"
 
     def _prepend_history_record(self, rec: SentenceRecord) -> None:
-        """O(1) 增量更新歷史列表，避免每句字幕清空重建全部項目。"""
+        """O(1) 增量更新历史列表，避免每句字幕清空重建全部项目。"""
         label = self._format_history_item_text(rec)
         self.history_list.blockSignals(True)
         try:
@@ -1729,7 +1800,7 @@ class MainWindow(QMainWindow):
         if (not rec or rec.source != "mpv" or rec.sub_start is None or rec.sub_end is None
                 or not self.mpv_bridge.loop_subtitle(rec.sub_start, rec.sub_end)):
             self.overlay.loop_action.setChecked(False)
-            self.overlay.show_toast("請先播放一條有起訖時間的字幕。")
+            self.overlay.show_toast("请先播放一条有起讫时间的字幕。")
 
     def _overlay_uses_mpv(self) -> bool:
         return self.mpv_bridge.is_connected and (
@@ -1743,7 +1814,7 @@ class MainWindow(QMainWindow):
         if row + 1 < self.history_list.count():
             self.history_list.setCurrentRow(row + 1)
         elif self.overlay.isVisible():
-            self.overlay.show_toast("已經是最早一句歷史", 1400)
+            self.overlay.show_toast("已经是最早一句历史", 1400)
 
     def _step_history_next(self) -> None:
         if self._overlay_uses_mpv():
@@ -1753,7 +1824,7 @@ class MainWindow(QMainWindow):
         if row > 0:
             self.history_list.setCurrentRow(row - 1)
         elif self.overlay.isVisible():
-            self.overlay.show_toast("已經是最新一句", 1400)
+            self.overlay.show_toast("已经是最新一句", 1400)
 
     def _on_main_token_clicked(self, token: Token, _anchor: QPoint) -> None:
         self._selected_token = token
@@ -1780,7 +1851,7 @@ class MainWindow(QMainWindow):
             phrase_token=phrase_tok,
             tokens=record.tokenized.tokens if record else (),
         )
-        # 離線即時展開「🌳 聯想記憶樹」（自動切句時短防抖避免快進連刷 SQLite，手動點詞則立刻查詢）
+        # 离线即时展开「🌳 联想记忆树」（自动切句时短防抖避免快进连刷 SQLite，手动点词则立刻查询）
         req_id = getattr(self, "_assoc_req_id", 0) + 1
         self._assoc_req_id = req_id
         self._assoc_debounce_timer.stop()
@@ -1825,7 +1896,7 @@ class MainWindow(QMainWindow):
         )
         self._start_worker(worker)
 
-    # === 零付費 API：一鍵複製高品質提問詞給 Google AI Pro / ChatGPT Plus ===
+    # === 零付费 API：一键复制高品质提问词给 Google AI Pro / ChatGPT Plus ===
     def _on_panel_copy_prompt(self, token: Token | None) -> None:
         if self._current_record is not None:
             self._copy_web_ai_prompt_for_record(self._current_record, token)
@@ -1848,17 +1919,17 @@ class MainWindow(QMainWindow):
         if cb is not None:
             self.ingestion.mark_self_copied(prompt)
             cb.setText(prompt)
-        msg = "已複製日語拆解提問詞！直接 Ctrl+V 貼到 Gemini / ChatGPT 即可。"
+        msg = "已复制日语拆解提问词！直接 Ctrl+V 贴到 Gemini / ChatGPT 即可。"
         self.statusBar().showMessage(msg, 5500)
         if self.overlay.isVisible():
-            self.overlay.show_toast("已複製提問詞，可貼給 Gemini / GPT")
+            self.overlay.show_toast("已复制提问词，可贴给 Gemini / GPT")
 
-    # === Refold 精煉製卡（精選核心釋義 + 聲優原聲 + 畫面 CG + 語境理解 + 離線語序句型） ===
+    # === Refold 精炼制卡（精选核心释义 + 声优原声 + 画面 CG + 语境理解 + 离线语序句型） ===
     def _repair_current_note(self) -> None:
         record = self._current_record
         token = self.lookup_panel._current_token or self._selected_token
         if not record or record.source != "mpv" or not record.media_title or not token:
-            self.statusBar().showMessage("先在 mpv 重播舊卡那句台詞，再點選原先收錄的詞。", 6500)
+            self.statusBar().showMessage("先在 mpv 重播旧卡那句台词，再点击原先收录的词。", 6500)
             return
         target = token.lookup.lemma if token.lookup else token.lemma
         sentence = highlight_target_in_sentence(record.raw_text, token.start, token.end)
@@ -1881,18 +1952,18 @@ class MainWindow(QMainWindow):
             if not fields.get("SentenceAudio", {}).get("value", "").strip():
                 clip = self._extract_audio_for_record(record)
                 if not clip:
-                    raise ValueError("這句的原聲還沒取得。請確認影片、音軌和字幕時間，再重播一次。")
+                    raise ValueError("这句的原声还没取得。请确认视频、音轨和字幕时间，再重播一次。")
                 data, filename = clip
                 stored = self.anki.store_media_bytes(filename, data)
                 updates["SentenceAudio"] = f"[sound:{stored}]"
             if not updates:
-                return f"「{target}」的舊卡已經有原聲和用法。"
+                return f"「{target}」的旧卡已经有原声和用法。"
             if "WordUsage" not in fields:
                 self.anki.ensure_note_type(model)
             self.anki.invoke("updateNoteFields", note={"id": old["noteId"], "fields": updates})
-            return f"已補齊「{target}」的舊卡，複習進度已保留。"
+            return f"已补齐「{target}」的旧卡，复习进度已保留。"
 
-        self.statusBar().showMessage(f"正在尋找「{target}」的舊卡…")
+        self.statusBar().showMessage(f"正在寻找「{target}」的旧卡…")
         worker = FunctionWorker(repair)
         worker.signals.finished.connect(lambda message: self.statusBar().showMessage(message, 6500))
         worker.signals.failed.connect(lambda message: self.statusBar().showMessage(message, 8500))
@@ -1908,10 +1979,10 @@ class MainWindow(QMainWindow):
         token: Token,
         force_forge: bool | None = None,
     ) -> None:
-        """預設一鍵直寫精煉記憶卡（自動挑最相關釋義＋原聲＋截圖＋聯想樹，右下角可撤銷）；按住 Shift 點擊才彈出編輯窗。"""
+        """默认一键直写精炼记忆卡（自动挑最相关释义＋原声＋截图＋联想树，右下角可撤销）；按住 Shift 点击才弹出编辑窗。"""
         if self.store.today_mined_count >= self.config.daily_card_limit:
             self.statusBar().showMessage(
-                f"💡 今日已達建議上限（{self.config.daily_card_limit} 張），適時切換無阻沉浸享受劇情防爆倉。",
+                f"💡 今日已达建议上限（{self.config.daily_card_limit} 张），适时切换无阻沉浸享受剧情防爆仓。",
                 5000,
             )
 
@@ -1919,7 +1990,7 @@ class MainWindow(QMainWindow):
         lemma = match.lemma if match else token.lemma
         reading = match.reading if match else token.reading
         pitch = "/".join(match.pitches[:3]) if (match and match.pitches) else ""
-        by_lang = match.senses_by_language(max_per_lang=5, convert_tw=True) if match else {"zh": [], "ja": [], "en": []}
+        by_lang = match.senses_by_language(max_per_lang=5) if match else {"zh": [], "ja": [], "en": []}
         raw_bi_senses = (
             [s.text for s in by_lang["zh"]]
             or [s.text for s in by_lang["en"]]
@@ -1944,12 +2015,12 @@ class MainWindow(QMainWindow):
             if (match and base_bi)
             else base_bi
         )
-        # 若無可信繁中義項但有日英／日日備援，清楚標註備援語言供收錄或 Shift 精煉確認
+        # 若无可信简中义项但有日英／日日备援，清楚标注备援语言供收录或 Shift 精炼确认
         if default_bi and not by_lang["zh"] and not context_gloss_is_chinese(default_bi):
             if by_lang["en"]:
-                default_bi = f"（日英備援）{default_bi}"
+                default_bi = f"（日英备援）{default_bi}"
         elif not default_bi and by_lang["ja"]:
-            default_bi = f"（日日備援）{by_lang['ja'][0].text}"
+            default_bi = f"（日日备援）{by_lang['ja'][0].text}"
         default_mono = mono_senses[0] if mono_senses else (match.best_concise_meaning("monolingual", strict=True) if match else "")
 
         if default_bi and default_bi not in bi_senses:
@@ -1963,10 +2034,10 @@ class MainWindow(QMainWindow):
                 alt_mn = alt.best_concise_meaning("monolingual", strict=True)
                 alt_lemmas.append((alt.lemma, alt.reading, alt_ctx or alt_base, alt_mn))
 
-        # 若點的是助詞，直接使用白話助詞骨架角色！
+        # 若点的是助词，直接使用白话助词骨架角色！
         particle = self.grammar_engine.get_particle_info(token.surface)
         if particle is not None:
-            p_short = contextual_gloss if token.surface == "とか" and contextual_gloss else f"【助詞·{particle.role}】{particle.meaning}"
+            p_short = contextual_gloss if token.surface == "とか" and contextual_gloss else f"【助词·{particle.role}】{particle.meaning}"
             bi_senses = [p_short] + [s for s in bi_senses if s != p_short]
             default_bi = p_short
             alt_lemmas = []
@@ -2048,7 +2119,7 @@ class MainWindow(QMainWindow):
             if forged.screenshot_clip:
                 record.screenshot_clip = forged.screenshot_clip
         else:
-            # 預設直寫路徑：將音訊擷取與關聯記憶樹建構全部移入背景執行緒，絕不阻塞 UI！
+            # 默认直写路径：将音讯截取与关联记忆树建构全部移入背景线程，绝不阻塞 UI！
             forged = ForgedCardData(
                 stage_mode=self.config.stage_mode,
                 sentence=highlighted_sentence,
@@ -2093,10 +2164,10 @@ class MainWindow(QMainWindow):
             if forged.include_audio and audio_clip_local is None:
                 audio_clip_local = self._extract_audio_for_record(record)
             if record.source == "mpv" and forged.include_audio and not audio_clip_local:
-                reason = ("缺少字幕起訖時間" if None in (record.sub_start, record.sub_end)
-                          else "FFmpeg 無法讀取影片檔或所選音軌")
-                raise ValueError(f"這句沒有寫入 Anki：{reason}。可重播這句後再收錄，"
-                                 "或按住 Shift 收錄並取消「附帶原聲」。")
+                reason = ("缺少字幕起讫时间" if None in (record.sub_start, record.sub_end)
+                          else "FFmpeg 无法读取视频档或所选音轨")
+                raise ValueError(f"这句没有写入 Anki：{reason}。可重播这句后再收录，"
+                                 "或按住 Shift 收录并取消「附带原声」。")
             audio_bytes, audio_name = (audio_clip_local if audio_clip_local else (None, ""))
 
             screenshot_bytes, screenshot_name = (
@@ -2156,7 +2227,7 @@ class MainWindow(QMainWindow):
                 "has_shot": bool(screenshot_bytes),
             }
 
-        self.statusBar().showMessage(f"正在寫入記憶卡「{target_final}」至 Anki...")
+        self.statusBar().showMessage(f"正在写入记忆卡「{target_final}」至 Anki...")
         worker = FunctionWorker(_do_mine)
         worker.signals.finished.connect(self._on_mine_success)
         worker.signals.failed.connect(self._on_mine_failed)
@@ -2176,9 +2247,9 @@ class MainWindow(QMainWindow):
 
         badges: list[str] = []
         if res.get("has_audio"):
-            badges.append("原聲")
+            badges.append("原声")
         if res.get("has_shot"):
-            badges.append("畫面")
+            badges.append("画面")
         media_tag = f"（{'＋'.join(badges)}）" if badges else ""
 
         self.store.mark_mined(rec, lemma)
@@ -2187,12 +2258,12 @@ class MainWindow(QMainWindow):
         if self._current_record is not None:
             self._retokenize_current()
 
-        msg = f"已收錄「{lemma}」{media_tag} · {self.store.today_mined_count}/{self.config.daily_card_limit}"
+        msg = f"已收录「{lemma}」{media_tag} · {self.store.today_mined_count}/{self.config.daily_card_limit}"
         self.statusBar().showMessage(msg, 5500)
         self.undo_toast.show_mined(msg, note_id=note_id, lemma=lemma, duration_ms=6000)
 
     def _undo_mined_note(self, note_id: int, lemma: str) -> None:
-        """一鍵撤銷剛剛直寫入 Anki 的卡片並還原今日計數與熟詞狀態。"""
+        """一键撤销刚刚直写入 Anki 的卡片并还原今日计数与熟词状态。"""
         def _do_undo() -> dict:
             self.anki.delete_notes([note_id])
             return {"note_id": note_id, "lemma": lemma}
@@ -2223,27 +2294,27 @@ class MainWindow(QMainWindow):
         )
         if self._current_record is not None:
             self._retokenize_current()
-        msg = f"已撤銷「{lemma}」"
+        msg = f"已撤销「{lemma}」"
         self.statusBar().showMessage(msg, 4000)
         self.undo_toast.show_info(msg, duration_ms=2600)
 
     def _on_undo_failed(self, err: str) -> None:
-        msg = f"⚠ 撤銷失敗：{err}"
+        msg = f"⚠ 撤销失败：{err}"
         self.statusBar().showMessage(msg, 5000)
         self.undo_toast.show_info(msg, duration_ms=4000)
 
     def _mine_grammar_card(
         self, pattern: dict[str, Any], example_sentence: str, translation: str = "",
     ) -> None:
-        """從「🗺️ 系統化學習藍圖」一鍵把 N5→N1 核心語法與真實例句收錄至 Anki。"""
+        """从「🗺️ 系统化学习蓝图」一键把 N5→N1 核心语法与真实例句收录至 Anki。"""
         tokenized = self.tokenizer.tokenize(example_sentence, self.store.known_words)
         analysis = self.grammar_engine.analyze(tokenized)
         grammar_html = analysis.to_compact_html(accent_color="#d9468f", muted_color="#7a7a8c")
         title = f"[{pattern['level']}] {pattern['name']}"
         bi_def = (
             f"【{pattern['category']}】{pattern['meaning']}\n"
-            f"接續公式：{pattern['formula']}\n"
-            f"標準例句：{pattern['example']}"
+            f"接续公式：{pattern['formula']}\n"
+            f"标准例句：{pattern['example']}"
         )
 
         def _do_mine() -> dict:
@@ -2258,7 +2329,7 @@ class MainWindow(QMainWindow):
                 sentence_translation=translation,
                 definition_bilingual=bi_def,
                 definition_monolingual="",
-                source_game=f"學習藍圖 · {pattern['level']}",
+                source_game=f"学习蓝图 · {pattern['level']}",
                 stage_mode=self.config.stage_mode,
                 ai_grammar_notes=grammar_html,
             )
@@ -2270,7 +2341,7 @@ class MainWindow(QMainWindow):
             )
             return {"note_id": note_id, "title": title}
 
-        self.statusBar().showMessage(f"✨ 正在收錄語法卡「{title}」至 Anki...")
+        self.statusBar().showMessage(f"✨ 正在收录语法卡「{title}」至 Anki...")
         worker = FunctionWorker(_do_mine)
         worker.signals.finished.connect(self._on_grammar_mine_success)
         worker.signals.failed.connect(self._on_mine_failed)
@@ -2279,17 +2350,17 @@ class MainWindow(QMainWindow):
     def _on_grammar_mine_success(self, res: dict) -> None:
         self.store.today_mined_count += 1
         self._update_budget_pill()
-        self.statusBar().showMessage(f"✓ 已將語法卡「{res['title']}」收錄至 Anki！", 5000)
+        self.statusBar().showMessage(f"✓ 已将语法卡「{res['title']}」收录至 Anki！", 5000)
 
     def _on_mine_failed(self, err: str) -> None:
-        self.statusBar().showMessage(f"收錄失敗：{err}", 6000)
+        self.statusBar().showMessage(f"收录失败：{err}", 6000)
         if not self.isVisible():
-            self.undo_toast.show_info(f"⚠ 收錄失敗：{err}", duration_ms=5000)
+            self.undo_toast.show_info(f"⚠ 收录失败：{err}", duration_ms=5000)
             return
         QMessageBox.warning(
             self,
-            "收錄 Anki 失敗",
-            f"{err}\n\n可點擊右上角「↻ 啟動 Anki」或從「☰ 工具 → 一鍵初始化精靈」檢查連線。",
+            "收录 Anki 失败",
+            f"{err}\n\n可点击右上角「↻ 启动 Anki」或从「☰ 工具 → 一键初始化精灵」检查连线。",
         )
 
     def _submit_manual_input(self) -> None:
@@ -2299,7 +2370,7 @@ class MainWindow(QMainWindow):
         self.ingestion.submit_manual_text(txt, source="manual")
         self.manual_input.clear()
 
-    # === 遊戲啟動、Hook 掛載與線程切換 ===
+    # === 游戏启动、Hook 挂载与线程切换 ===
     def _on_hook_console_log(self, msg: str) -> None:
         self._hook_console_log.append(msg)
         if len(self._hook_console_log) > 200:
@@ -2313,7 +2384,7 @@ class MainWindow(QMainWindow):
             self.game_badge.setText(label)
             self.game_badge.setObjectName("PillOk")
         else:
-            self.game_badge.setText(self.config.current_game_name or "🌸 等待遊戲 / mpv 字幕")
+            self.game_badge.setText(self.config.current_game_name or "🌸 等待游戏 / mpv 字幕")
             self.game_badge.setObjectName("PillInfo")
             self.thread_combo.hide()
             if was_attached:
@@ -2326,7 +2397,7 @@ class MainWindow(QMainWindow):
         self.thread_combo.blockSignals(True)
         self.thread_combo.clear()
         auto_suffix = f" ({threads[0].hook_name})" if threads else ""
-        self.thread_combo.addItem(f"🧵 自動{auto_suffix}", "auto")
+        self.thread_combo.addItem(f"🧵 自动{auto_suffix}", "auto")
         target_idx = 0
         for idx, info in enumerate(threads[:15], start=1):
             self.thread_combo.addItem(info.display_label(), info.thread_key)
@@ -2365,13 +2436,13 @@ class MainWindow(QMainWindow):
         if matched is not None:
             self.config.active_voice_pack_id = matched.pack_id
             self.statusBar().showMessage(
-                f"已自動配對純淨人聲包《{matched.game_name}》（{matched.voiced_line_count} 句 · 0% BGM）",
+                f"已自动配对纯净人声包《{matched.game_name}》（{matched.voiced_line_count} 句 · 0% BGM）",
                 6000,
             )
         self.config.save()
 
     def _detect_and_attach_running_game(self) -> None:
-        self.statusBar().showMessage("正在掃描執行中的 Wine 遊戲進程並準備自動 Hook...")
+        self.statusBar().showMessage("正在扫描执行中的 Wine 游戏进程并准备自动 Hook...")
 
         def _scan() -> list[HookTargetProcess]:
             ensure_textractor_installed()
@@ -2380,14 +2451,14 @@ class MainWindow(QMainWindow):
         worker = FunctionWorker(_scan)
         worker.signals.finished.connect(self._on_detect_and_attach_done)
         worker.signals.failed.connect(
-            lambda err: self.statusBar().showMessage(f"偵測掛載失敗：{err}", 5000)
+            lambda err: self.statusBar().showMessage(f"检测挂载失败：{err}", 5000)
         )
         self._start_worker(worker)
 
     def _on_detect_and_attach_done(self, targets: list[HookTargetProcess]) -> None:
         if not targets:
             self.statusBar().showMessage(
-                "未偵測到執行中遊戲，可從「來源」啟動生肉或連接 mpv 影片。",
+                "未检测到执行中游戏，可从「来源」启动生肉或连接 mpv 视频。",
                 5500,
             )
             return
@@ -2397,7 +2468,7 @@ class MainWindow(QMainWindow):
                 self.hook_manager.attach_target(tgt)
                 self._on_hook_target_attached(tgt)
             except Exception as exc:
-                QMessageBox.warning(self, "掛載失敗", str(exc))
+                QMessageBox.warning(self, "挂载失败", str(exc))
             return
         self.open_hook_manager()
 
@@ -2410,7 +2481,7 @@ class MainWindow(QMainWindow):
 
         exe, _ = QFileDialog.getOpenFileName(
             self,
-            "選擇日文生肉 Galgame 執行檔 (.exe)",
+            "选择日文生肉 Galgame 执行档 (.exe)",
             start_dir,
             "Windows Executable (*.exe);;All Files (*)",
         )
@@ -2437,14 +2508,14 @@ class MainWindow(QMainWindow):
             self.config.save()
             self._rebuild_game_menu()
             self.game_badge.setText(f"🎮 {game_name}")
-            vp_hint = f" · ✨純人聲包《{matched.game_name}》已配對" if matched else ""
+            vp_hint = f" · ✨纯人声包《{matched.game_name}》已配对" if matched else ""
             self.statusBar().showMessage(
-                f"🎮 已啟動「{game_name}」(PID {pid}){vp_hint}，正在背景自動注入 Hook...",
+                f"🎮 已启动「{game_name}」(PID {pid}){vp_hint}，正在背景自动注入 Hook...",
                 9000,
             )
             self._auto_attach_launched_game(exe_path, game_name)
         except Exception as exc:
-            QMessageBox.warning(self, "啟動失敗", str(exc))
+            QMessageBox.warning(self, "启动失败", str(exc))
 
     def _auto_attach_launched_game(self, exe_path: Path, game_name: str) -> None:
         target_exe_name = exe_path.name
@@ -2470,14 +2541,14 @@ class MainWindow(QMainWindow):
         worker = FunctionWorker(_wait)
         worker.signals.finished.connect(self._on_auto_attach_ready)
         worker.signals.failed.connect(
-            lambda err: self.statusBar().showMessage(f"⚠ 自動 Hook 失敗：{err}", 6000)
+            lambda err: self.statusBar().showMessage(f"⚠ 自动 Hook 失败：{err}", 6000)
         )
         self._start_worker(worker)
 
     def _on_auto_attach_ready(self, target: HookTargetProcess | None) -> None:
         if target is None:
             self.statusBar().showMessage(
-                "⚠ 等待遊戲逾時；進入畫面後請點「🎮 遊戲/影片 → 偵測並一鍵掛載」。",
+                "⚠ 等待游戏逾时；进入画面后请点「🎮 游戏/视频 → 检测并一键挂载」。",
                 7000,
             )
             return
@@ -2485,9 +2556,9 @@ class MainWindow(QMainWindow):
             self.hook_manager.attach_target(target)
             self._on_hook_target_attached(target)
         except Exception as exc:
-            self.statusBar().showMessage(f"⚠ 自動掛載失敗：{exc}", 7000)
+            self.statusBar().showMessage(f"⚠ 自动挂载失败：{exc}", 7000)
 
-    # === 覆蓋層、學習藍圖、mpv 影片橋接與工具視窗 ===
+    # === 覆盖层、学习蓝图、mpv 视频桥接与工具窗口 ===
     def _toggle_overlay(self, checked: bool) -> None:
         if checked:
             self._apply_stage_ui()
@@ -2511,7 +2582,7 @@ class MainWindow(QMainWindow):
 
     def _toggle_listening(self, paused: bool) -> None:
         self.ingestion.paused = paused
-        self.statusBar().showMessage("已暫停監聽（無阻沉浸）" if paused else "已恢復自動監聽台詞與字幕", 3500)
+        self.statusBar().showMessage("已暂停监听（无阻沉浸）" if paused else "已恢复自动监听台词与字幕", 3500)
 
     def _open_verb_lesson(self, lesson: VerbLesson) -> None:
         self.overlay.popup.hide()
@@ -2554,9 +2625,9 @@ class MainWindow(QMainWindow):
         if self._blueprint_dialog is not None:
             self._blueprint_dialog.study_map.refresh_queue()
         label = surface or lemma or sentence[:12]
-        self.statusBar().showMessage(f"已加入待拆解難句隊列：{label}", 4000)
+        self.statusBar().showMessage(f"已加入待拆解难句队列：{label}", 4000)
         if self.overlay.isVisible():
-            self.overlay.show_toast(f"已加入待拆解隊列：{label}", 2400)
+            self.overlay.show_toast(f"已加入待拆解队列：{label}", 2400)
 
     def _ensure_blueprint_dialog(self) -> LearningBlueprintDialog:
         if self._blueprint_dialog is None:
@@ -2572,9 +2643,7 @@ class MainWindow(QMainWindow):
             dlg.audio_preview_requested.connect(self._preview_audio_for_sentence)
             dlg.mine_sentence_requested.connect(self._mine_from_workbench)
             dlg.queue_sentence_selected.connect(self._open_queued_sentence_in_workbench)
-            dlg.concept_progress_changed.connect(
-                lambda: self.amber_home.refresh_state() if hasattr(self, "amber_home") else None
-            )
+            dlg.concept_progress_changed.connect(self._on_concept_progress_synced)
             dlg.destroyed.connect(lambda: setattr(self, "_blueprint_dialog", None))
             self._blueprint_dialog = dlg
         else:
@@ -2593,15 +2662,15 @@ class MainWindow(QMainWindow):
             return
         rec = next((r for r in self.store.all_records() if r.raw_text == sentence), None)
         if rec is not None:
-            self.statusBar().showMessage("正在擷取例句原聲語音...")
+            self.statusBar().showMessage("正在截取例句原声语音...")
             worker = FunctionWorker(self._extract_audio_for_record, rec)
             worker.signals.finished.connect(lambda clip, r=rec: self._on_audio_preview_ready(clip, r))
-            worker.signals.failed.connect(lambda err: self.preview_failed.emit(f"語音試聽失敗：{err}"))
+            worker.signals.failed.connect(lambda err: self.preview_failed.emit(f"语音试听失败：{err}"))
             self._start_worker(worker)
             return
         pack_id = self._resolve_voice_pack_id()
         if not pack_id:
-            self.statusBar().showMessage("目前歷史紀錄中找不到此句原聲。", 3500)
+            self.statusBar().showMessage("目前历史纪录中找不到此句原声。", 3500)
             return
 
         def _lookup_voice() -> tuple[bytes, str] | None:
@@ -2617,9 +2686,9 @@ class MainWindow(QMainWindow):
         worker.signals.finished.connect(
             lambda clip: play_mp3_bytes_async(clip[0], self.preview_failed.emit)
             if clip
-            else self.statusBar().showMessage("人聲包中找不到此句配音。", 3500)
+            else self.statusBar().showMessage("人声包中找不到此句配音。", 3500)
         )
-        worker.signals.failed.connect(lambda err: self.preview_failed.emit(f"語音試聽失敗：{err}"))
+        worker.signals.failed.connect(lambda err: self.preview_failed.emit(f"语音试听失败：{err}"))
         self._start_worker(worker)
 
     def _mine_from_workbench(self, sentence: str, lemma: str) -> None:
@@ -2635,7 +2704,7 @@ class MainWindow(QMainWindow):
                 tokenized=tokenized,
                 timestamp=time.time(),
                 source="workbench",
-                media_title=self.config.current_game_name or "邏輯拆解工作台",
+                media_title=self.config.current_game_name or "逻辑拆解工作台",
                 grammar_analysis=analysis,
             )
         tok = None
@@ -2749,7 +2818,7 @@ class MainWindow(QMainWindow):
         dlg.raise_()
         dlg.activateWindow()
 
-    # === 外置 Okular 閱讀伴讀（純剪貼簿文字＋DBus 自動標記書名頁碼） ===
+    # === 外置 Okular 阅读伴读（纯剪贴板文字＋DBus 自动标记书名页码） ===
     def _sync_okular_watch_state(self) -> None:
         if self.config.clipboard_watch or self.config.okular_companion_enabled:
             self.ingestion.start_clipboard_watch()
@@ -2778,14 +2847,14 @@ class MainWindow(QMainWindow):
                 self.game_badge.setObjectName("PillOk")
                 self.game_badge.style().unpolish(self.game_badge)
                 self.game_badge.style().polish(self.game_badge)
-                msg = f"已開啟 Okular 伴讀（《{ctx.title}》）：選取日文按 Ctrl+C 即可查詞與製卡"
+                msg = f"已打开 Okular 伴读（《{ctx.title}》）：选取日文按 Ctrl+C 即可查词与制卡"
             else:
-                msg = "已開啟 Okular 伴讀：在 Okular 選取日文按 Ctrl+C 即可自動查詞與製卡"
+                msg = "已打开 Okular 伴读：在 Okular 选取日文按 Ctrl+C 即可自动查词与制卡"
             self.statusBar().showMessage(msg, 6000)
             if self.overlay.isVisible():
-                self.overlay.show_toast("已開啟 Okular 伴讀（剪貼簿）")
+                self.overlay.show_toast("已打开 Okular 伴读（剪贴板）")
         else:
-            self.statusBar().showMessage("已關閉 Okular 伴讀", 4000)
+            self.statusBar().showMessage("已关闭 Okular 伴读", 4000)
 
     def open_media_bridge(self) -> None:
         dlg = MediaBridgeDialog(
@@ -2841,7 +2910,7 @@ class MainWindow(QMainWindow):
             self.store.known_words.add(lemma)
             if self._current_record is not None:
                 self._retokenize_current()
-            self.statusBar().showMessage(f"✓ 已將「{lemma}」標記為已知詞", 3000)
+            self.statusBar().showMessage(f"✓ 已将「{lemma}」标记为已知词", 3000)
 
     def _mine_sentence_bank_item(self, item: SentenceBankItem) -> None:
         analysis = self.grammar_engine.analyze(item.tokenized)
@@ -2876,7 +2945,7 @@ class MainWindow(QMainWindow):
             if packs:
                 pk = packs[0]
                 self.statusBar().showMessage(
-                    f"已啟用純淨人聲索引《{pk.game_name}》（{pk.voiced_line_count} 句有聲台詞 · 0% BGM）",
+                    f"已启用纯净人声索引《{pk.game_name}》（{pk.voiced_line_count} 句有声台词 · 0% BGM）",
                     5500,
                 )
 

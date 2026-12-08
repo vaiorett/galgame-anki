@@ -90,7 +90,7 @@ class TestAmberStartExperience(unittest.TestCase):
             q0 = home.current_warmup()
             home.warmup_buttons[q0.correct_index].click()
             self.assertFalse(home.warmup_feedback_box.isHidden())
-            self.assertIn("答對了", home.warmup_feedback_label.text())
+            self.assertIn("答对了", home.warmup_feedback_label.text())
 
             home.warmup_next_btn.click()
             self.assertTrue(home.warmup_feedback_box.isHidden())
@@ -103,7 +103,7 @@ class TestAmberStartExperience(unittest.TestCase):
             self.assertEqual(opened, ["kana_rows"])
             home.set_theme_name("starlight")
             home.set_live_context(mpv_connected=True, recent_game_name="ATRI")
-            self.assertIn("mpv 已連線", home.mpv_row.title_label.text())
+            self.assertIn("mpv 已连线", home.mpv_row.title_label.text())
 
     def test_main_window_dual_mode_inline_skeleton_and_micro_lesson_completion(self) -> None:
         with (
@@ -134,7 +134,7 @@ class TestAmberStartExperience(unittest.TestCase):
                     MpvSubtitleEvent("外の世界を知りたいという想いは、募る一方だ", "測試動畫", "/tmp/a.mkv", 1.0, 4.0, 1)
                 )
                 self.assertEqual(win._workspace_mode, "live")
-                self.assertEqual(win.main_stack.currentIndex(), 1)
+                self.assertEqual(win.main_stack.currentIndex(), 2)
                 self.assertFalse(win.inline_skeleton_frame.isHidden())
                 self.assertIn("主要部", win.inline_skeleton_label.text())
                 self.assertEqual(len(getattr(win.lookup_panel, "_last_intuition_items", ())), 3)

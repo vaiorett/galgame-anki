@@ -1,9 +1,9 @@
-"""🌳 日語「詞彙聯想記憶樹」離線引擎（借鑑 CETPath MemoryTree 三枝串聯架構，專為日語深度設計）。
+"""🌳 日语「词汇联想记忆树」离线引擎（借鉴 CETPath MemoryTree 三枝串联架构，专为日语深度设计）。
 
-完全基於本機離線詞典 SQLite（wty-ja-zh / JPDBv2 詞頻 / Kanjium 音調）＋ 已解包遊戲劇本庫，零付費 API：
-1. 🌿 同漢字詞族（Kanji Family）：以核心漢字為詞根，優先列出 Anki 已知熟詞「以熟帶生」，再列高頻同字詞。
-2. 🔗 常用搭配與複合詞（Compounds & Recurrence）：撈出高頻複合詞／慣用片語，並附本作品劇本（如 ATRI）其他實戰出現處。
-3. ⚡ 自他動詞配對 & 同音異義易混詞（Confusables）：內建高頻自他動詞對照表＋本機同讀音異字詞（附音調核區別）。
+完全基于本机离线词典 SQLite（wty-ja-zh / JPDBv2 词频 / Kanjium 音调）＋ 已解包游戏剧本库，零付费 API：
+1. 🌿 同汉字词族（Kanji Family）：以核心汉字为词根，优先列出 Anki 已知熟词「以熟带生」，再列高频同字词。
+2. 🔗 常用搭配与复合词（Compounds & Recurrence）：捞出高频复合词／惯用片语，并附本作品剧本（如 ATRI）其他实战出现处。
+3. ⚡ 自他动词配对 & 同音异义易混词（Confusables）：内建高频自他动词对照表＋本机同读音异字词（附音调核区别）。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 
 _KANJI_RE = re.compile(r"[\u4e00-\u9fff]")
 
-# 精選高頻日語自他動詞成對表：(自動詞, 他動詞)
+# 精选高频日语自他动词成对表：(自动词, 他动词)
 TRANSITIVITY_PAIRS: tuple[tuple[str, str], ...] = (
     ("分かる", "分ける"),
     ("開く", "開ける"),
@@ -133,11 +133,11 @@ TRANSITIVITY_PAIRS: tuple[tuple[str, str], ...] = (
 _TRANSITIVITY_LOOKUP: dict[str, list[tuple[str, str]]] = defaultdict(list)
 for _vi, _vt in TRANSITIVITY_PAIRS:
     if _vi == "勝つ" and _vt == "負ける":
-        _TRANSITIVITY_LOOKUP[_vi].append((_vt, "反義"))
-        _TRANSITIVITY_LOOKUP[_vt].append((_vi, "反義"))
+        _TRANSITIVITY_LOOKUP[_vi].append((_vt, "反义"))
+        _TRANSITIVITY_LOOKUP[_vt].append((_vi, "反义"))
     else:
-        _TRANSITIVITY_LOOKUP[_vi].append((_vt, "他動"))
-        _TRANSITIVITY_LOOKUP[_vt].append((_vi, "自動"))
+        _TRANSITIVITY_LOOKUP[_vi].append((_vt, "他动"))
+        _TRANSITIVITY_LOOKUP[_vt].append((_vi, "自动"))
 
 
 @dataclass
@@ -182,7 +182,7 @@ class WordAssociationTree:
         return len(self.kanji_family) + len(self.compounds) + len(self.confusables)
 
     def to_compact_preview_text(self) -> str:
-        """供精煉製卡視窗 1～2 行快速預覽此詞的聯想網絡。"""
+        """供精炼制卡窗口 1～2 行快速预览此词的联想网络。"""
         def _short(txt: str, limit: int = 12) -> str:
             t = (txt or "").strip()
             if len(t) <= limit:
@@ -204,18 +204,18 @@ class WordAssociationTree:
             segs.append(f"同字：{k_txt}")
         if self.compounds:
             p_txt = "、".join(n.term for n in self.compounds[:3])
-            segs.append(f"複合：{p_txt}")
+            segs.append(f"复合：{p_txt}")
         return " ｜ ".join(segs)
 
     def to_panel_html(self, theme_name: str = "sakura") -> str:
-        """輸出精簡聚焦的關聯詞 HTML（去雜訊：不堆疊次要詞頻與重複標籤）。"""
+        """输出精简聚焦的关联词 HTML（去杂讯：不堆叠次要词频与重复标签）。"""
         from galgame_anki.ui.theme import get_palette
 
         p = get_palette(theme_name)
         if self.is_empty():
             return (
                 f'<p style="color:{p.text_muted}; margin:6px 0;">'
-                "此詞條暫無關聯詞資料。</p>"
+                "此词条暂无关联词资料。</p>"
             )
 
         blocks: list[str] = []
@@ -235,7 +235,7 @@ class WordAssociationTree:
                     if n.reading and n.reading != n.term and n.relation != "homophone"
                     else ""
                 )
-                # 音調僅在同音異字辨析時才有區分價值，其餘分類不堆疊 [3/4] 雜訊
+                # 音调仅在同音异字辨析时才有区分价值，其余分类不堆叠 [3/4] 杂讯
                 pt = (
                     f' <span style="color:{p.accent_lilac}; font-size:11px;">[{html.escape(n.pitch)}]</span>'
                     if n.relation == "homophone" and n.pitch
@@ -260,11 +260,11 @@ class WordAssociationTree:
             )
 
         _render_branch("易混辨析", self.confusables)
-        _render_branch("常用複合", self.compounds)
+        _render_branch("常用复合", self.compounds)
         fam_title = (
-            f"同字詞族 · {' / '.join(html.escape(k) for k in self.kanji_roots[:2])}"
+            f"同字词族 · {' / '.join(html.escape(k) for k in self.kanji_roots[:2])}"
             if self.kanji_roots
-            else "同字詞族"
+            else "同字词族"
         )
         _render_branch(fam_title, self.kanji_family)
 
@@ -285,14 +285,14 @@ class WordAssociationTree:
                 f'<div style="margin-bottom:4px; padding:8px 10px; background:{p.bg_input}; '
                 f'border:1px solid {p.border}; border-radius:8px;">'
                 f'<div style="font-size:12px; font-weight:500; color:{p.accent_pink}; margin-bottom:4px;">'
-                f"劇本例句</div>"
+                f"剧本例句</div>"
                 f"{''.join(rec_rows)}</div>"
             )
 
         return "".join(blocks)
 
     def to_anki_html(self) -> str:
-        """輸出嚴格相容 Anki 原生日間／夜間主題的精簡關聯詞 HTML。"""
+        """输出严格相容 Anki 原生日间／夜间主题的精简关联词 HTML。"""
         if self.is_empty():
             return ""
         sections: list[str] = []
@@ -315,14 +315,14 @@ class WordAssociationTree:
             sections.append(f'<div class="rel-group"><div class="rel-title">{title}</div><ul>{"".join(lis)}</ul></div>')
 
         _sec("易混辨析", self.confusables, 3)
-        _sec("常用複合", self.compounds, 4)
-        fam_title = f"同字詞族（{'／'.join(html.escape(k) for k in self.kanji_roots[:2])}）" if self.kanji_roots else "同字詞族"
+        _sec("常用复合", self.compounds, 4)
+        fam_title = f"同字词族（{'／'.join(html.escape(k) for k in self.kanji_roots[:2])}）" if self.kanji_roots else "同字词族"
         _sec(fam_title, self.kanji_family, 4)
         return "".join(sections)
 
 
 class WordAssociationEngine:
-    """離線高速日語詞彙聯想記憶樹引擎（懶載入高頻漢字倒排表，<15ms 回傳）。"""
+    """离线高速日语词汇联想记忆树引擎（懒加载高频汉字倒排表，<15ms 返回）。"""
 
     def __init__(
         self,
@@ -370,7 +370,7 @@ class WordAssociationEngine:
         meaning = m.best_concise_meaning("bilingual", strict=True) or m.best_concise_meaning("monolingual", strict=True)
         if not meaning or meaning.strip() == term or meaning.strip() == m.lemma:
             return None
-        # 聚焦單格重點：若有分號先取首句，並控制在精簡長度內
+        # 聚焦单格重点：若有分号先取首句，并控制在精简长度内
         meaning = re.split(r"[；;。]", meaning, maxsplit=1)[0].strip(" 、，,")
         if len(meaning) > 18:
             meaning = meaning[:17].rstrip(" 、，,") + "…"
@@ -395,7 +395,7 @@ class WordAssociationEngine:
         current_sentence: str = "",
         active_pack_id: str = "",
     ) -> WordAssociationTree:
-        """建構單詞的三枝聯想記憶樹（同漢字詞族・複合搭配・自他/同音易混詞＋作品重現）。"""
+        """建构单词的三枝联想记忆树（同汉字词族・复合搭配・自他/同音易混词＋作品重现）。"""
         known = known_words or set()
         clean_lemma = (lemma or "").strip()
         clean_reading = (reading or "").strip()
@@ -426,7 +426,7 @@ class WordAssociationEngine:
         self._ensure_kanji_index()
         seen_terms: set[str] = {clean_lemma}
 
-        # === 1. 自他動詞配對 + 同音異義易混詞 ===
+        # === 1. 自他动词配对 + 同音异义易混词 ===
         for partner, tag in _TRANSITIVITY_LOOKUP.get(clean_lemma, []):
             if partner in seen_terms:
                 continue
@@ -436,7 +436,7 @@ class WordAssociationEngine:
                 seen_terms.add(node.term)
                 seen_terms.add(partner)
 
-        # 同音異義詞（相同讀音、不同漢字寫法、依詞頻取最常見前 3 個）
+        # 同音异义词（相同读音、不同汉字写法、依词频取最常见前 3 个）
         if clean_reading and len(clean_reading) >= 2:
             raw_homophones = self._dict.query_homophones(clean_reading, exclude_term=clean_lemma, limit=28)
             h_terms = [
@@ -470,7 +470,7 @@ class WordAssociationEngine:
                         seen_terms.add(node.term)
                         seen_terms.add(ht)
 
-        # === 2. 常用複合詞／衍生片語（完整包含目前原形或動詞連用詞幹的高頻詞） ===
+        # === 2. 常用复合词／衍生片语（完整包含目前原形或动词连用词干的高频词） ===
         stem = clean_lemma[:-1] if (len(clean_lemma) >= 2 and re.match(r"^[ぁ-ん]$", clean_lemma[-1])) else clean_lemma
         comp_cands: list[tuple[str, int]] = []
         if len(stem) >= 2 or kanji_roots:
@@ -494,14 +494,14 @@ class WordAssociationEngine:
                 seen_terms.add(node.term)
                 seen_terms.add(term)
 
-        # === 3. 同漢字詞族（以熟帶生：Anki 已知熟詞優先，其次高頻詞，精選最核心 4 條） ===
+        # === 3. 同汉字词族（以熟带生：Anki 已知熟词优先，其次高频词，精选最核心 4 条） ===
         fam_cands: list[tuple[str, int, str]] = []
         for k in kanji_roots[:2]:
             for term, freq in self._kanji_index.get(k, []):
                 if term in seen_terms:
                     continue
                 fam_cands.append((term, freq, k))
-        # 去重並優先排列已知熟詞與高頻詞
+        # 去重并优先排列已知熟词与高频词
         best_fam: dict[str, tuple[int, str]] = {}
         for term, freq, k in fam_cands:
             if term not in best_fam or freq < best_fam[term][0]:
@@ -529,7 +529,7 @@ class WordAssociationEngine:
                 seen_terms.add(node.term)
                 seen_terms.add(term)
 
-        # === 4. 同作品劇本重現句（防劇透：僅搜尋目前遊玩進度以內或最早期章節！） ===
+        # === 4. 同作品剧本重现句（防剧透：仅搜索目前游玩进度以内或最早期章节！） ===
         if self._voice_packs is not None and active_pack_id and len(clean_lemma) >= 2:
             rows = self._voice_packs.search_recurrences(active_pack_id, clean_lemma, limit=8)
             for r in rows:

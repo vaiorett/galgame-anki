@@ -1,12 +1,12 @@
-"""輕量化・二次元化雙主題樣式表（🌸 櫻霧輕透 / 🌙 星夜琉璃）。"""
+"""轻量化・二次元化双主题样式表（🌸 樱雾轻透 / 🌙 星夜琉璃）。"""
 
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass
 
-# Qt 富文本（QTextBrowser / QLabel HTML）預設會把 <b> / <strong> / <h1-3> 渲染為 700 (Bold)，
-# 在 Noto Sans CJK TC 上偏粗；統一下調一檔至原生俐落的 500 (Medium)。
+# Qt 富文本（QTextBrowser / QLabel HTML）默认会把 <b> / <strong> / <h1-3> 渲染为 700 (Bold)，
+# 在 Noto Sans CJK TC 上偏粗；统一下调一档至原生俐落的 500 (Medium)。
 RICHTEXT_WEIGHT_CSS = "b, strong, h1, h2, h3, h4, th { font-weight: 500; }"
 
 _SOFT_BOLD_OPEN_RE = re.compile(r"<(?:b|strong)>")
@@ -14,14 +14,14 @@ _SOFT_BOLD_CLOSE_RE = re.compile(r"</(?:b|strong)>")
 
 
 def apply_soft_bold_document(browser: object) -> None:
-    """為 QTextBrowser 套用柔和字重樣式表，讓 <b> / <strong> / <h*> 降一檔至 500。"""
+    """为 QTextBrowser 套用柔和字重样式表，让 <b> / <strong> / <h*> 降一档至 500。"""
     doc = getattr(browser, "document", lambda: None)()
     if doc is not None:
         doc.setDefaultStyleSheet(RICHTEXT_WEIGHT_CSS)
 
 
 def soften_rich_html(html_text: str) -> str:
-    """將 QLabel 富文本中的 <b> / <strong> 轉為 font-weight:500（避免 Qt QLabel 預設 700 過粗）。"""
+    """将 QLabel 富文本中的 <b> / <strong> 转为 font-weight:500（避免 Qt QLabel 默认 700 过粗）。"""
     if not html_text:
         return html_text
     out = _SOFT_BOLD_OPEN_RE.sub('<span style="font-weight:500;">', html_text)
@@ -65,7 +65,7 @@ class ThemePalette:
 
 SAKURA_PALETTE = ThemePalette(
     name="sakura",
-    # 溫潤暖紙護眼淺色（仿電子紙低眩光色溫，完全去除純白 #FFFFFF 與螢光粉刺眼感）
+    # 温润暖纸护眼浅色（仿电子纸低眩光色温，完全去除纯白 #FFFFFF 与萤光粉刺眼感）
     bg_window="#f1ede4",
     bg_surface="#eae4d8",
     bg_card="#f7f4ec",
@@ -99,7 +99,7 @@ SAKURA_PALETTE = ThemePalette(
 
 STARLIGHT_PALETTE = ThemePalette(
     name="starlight",
-    # 暮夜柔霧護眼深色（中性炭岩暖灰底＋柔暖象牙字，去藍光偏色與高飽和螢光刺眼感）
+    # 暮夜柔雾护眼深色（中性炭岩暖灰底＋柔暖象牙字，去蓝光偏色与高饱和萤光刺眼感）
     bg_window="#1b1e24",
     bg_surface="#21252d",
     bg_card="#272c35",

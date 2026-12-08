@@ -1,4 +1,4 @@
-"""遊戲 Hook 管理與進階特殊碼視窗（自動掃描 Wine 遊戲、一鍵掛載、切換線程與查看 Textractor 日誌）。"""
+"""游戏 Hook 管理与进阶特殊码窗口（自动扫描 Wine 游戏、一键挂载、切换线程与查看 Textractor 日志）。"""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from galgame_anki.ui.workers import FunctionWorker
 
 
 class HookManagerDialog(QDialog):
-    """提供一鍵掛載執行中遊戲、注入自訂 H-Code、檢視 Hook 日誌與開啟 Textractor GUI 備援。"""
+    """提供一键挂载执行中游戏、注入自订 H-Code、查看 Hook 日志与打开 Textractor GUI 备援。"""
 
     target_attached = Signal(object)  # HookTargetProcess
 
@@ -45,7 +45,7 @@ class HookManagerDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("🪝 遊戲自動 Hook 管理與特殊碼設定")
+        self.setWindowTitle("🪝 游戏自动 Hook 管理与特殊码设置")
         self.resize(680, 560)
 
         self.config = config
@@ -66,7 +66,7 @@ class HookManagerDialog(QDialog):
         layout.setSpacing(10)
 
         p = get_palette(self.config.ui_theme)
-        # 1. Hook 引擎安裝狀態
+        # 1. Hook 引擎安装状态
         eng_box = QFrame()
         eng_box.setObjectName("CardPanel")
         eb = QVBoxLayout(eng_box)
@@ -75,7 +75,7 @@ class HookManagerDialog(QDialog):
         self.engine_status.setStyleSheet(f"font-weight: 500; color: {p.pill_info_fg}; background: transparent;")
         row1.addWidget(self.engine_status, 1)
 
-        self.install_btn = QPushButton("下載 Textractor Hook 引擎")
+        self.install_btn = QPushButton("下载 Textractor Hook 引擎")
         self.install_btn.setObjectName("PrimaryBtn")
         self.install_btn.clicked.connect(self._install_textractor)
         row1.addWidget(self.install_btn)
@@ -88,17 +88,17 @@ class HookManagerDialog(QDialog):
         eb.addWidget(self.progress)
         layout.addWidget(eng_box)
 
-        # 2. 掃描並掛載進行中的遊戲
+        # 2. 扫描并挂载进行中的游戏
         proc_box = QFrame()
         proc_box.setObjectName("CardPanel")
         pb = QVBoxLayout(proc_box)
 
         phead = QHBoxLayout()
-        ptitle = QLabel("執行中的 Wine / Windows 遊戲進程（自動對齊 WINEPREFIX 與 32/64 位元）")
+        ptitle = QLabel("执行中的 Wine / Windows 游戏进程（自动对齐 WINEPREFIX 与 32/64 位元）")
         ptitle.setStyleSheet(f"font-weight: 500; color: {p.pill_ok_fg}; background: transparent;")
         phead.addWidget(ptitle, 1)
 
-        scan_btn = QPushButton("🔄 重新掃描")
+        scan_btn = QPushButton("🔄 重新扫描")
         scan_btn.clicked.connect(self._scan_running_games)
         phead.addWidget(scan_btn)
         pb.addLayout(phead)
@@ -109,38 +109,38 @@ class HookManagerDialog(QDialog):
         pb.addWidget(self.proc_list)
 
         pact = QHBoxLayout()
-        self.attach_btn = QPushButton("🪝 一鍵掛載選取遊戲")
+        self.attach_btn = QPushButton("🪝 一键挂载选取游戏")
         self.attach_btn.setObjectName("MineBtn")
         self.attach_btn.clicked.connect(self._attach_selected)
         pact.addWidget(self.attach_btn)
 
-        detach_btn = QPushButton("⏹ 中斷掛載")
+        detach_btn = QPushButton("⏹ 中断挂载")
         detach_btn.clicked.connect(self._detach)
         pact.addWidget(detach_btn)
 
-        gui_btn = QPushButton("🔧 進階：開啟 Textractor 視窗（搜碼備援）")
+        gui_btn = QPushButton("🔧 进阶：打开 Textractor 窗口（搜码备援）")
         gui_btn.clicked.connect(self._open_textractor_gui)
         pact.addWidget(gui_btn)
         pact.addStretch()
         pb.addLayout(pact)
         layout.addWidget(proc_box)
 
-        # 3. 自訂特殊碼 (H-Code)
+        # 3. 自订特殊码 (H-Code)
         hcode_row = QHBoxLayout()
-        hcode_lbl = QLabel("特殊碼 (H-Code)：")
+        hcode_lbl = QLabel("特殊码 (H-Code)：")
         hcode_row.addWidget(hcode_lbl)
 
         self.hcode_edit = QLineEdit()
-        self.hcode_edit.setPlaceholderText("若特殊引擎未自動抓到文本，可貼上 Textractor H 碼（例如 HS-4@...）")
+        self.hcode_edit.setPlaceholderText("若特殊引擎未自动抓到文本，可贴上 Textractor H 码（例如 HS-4@...）")
         hcode_row.addWidget(self.hcode_edit, 1)
 
-        inject_btn = QPushButton("注入特殊碼")
+        inject_btn = QPushButton("注入特殊码")
         inject_btn.clicked.connect(self._inject_hcode)
         hcode_row.addWidget(inject_btn)
         layout.addLayout(hcode_row)
 
-        # 4. 即時 Hook 引擎診斷日誌
-        log_lbl = QLabel("Textractor 即時注入日誌（可確認是否已成功插入如 KiriKiriZ / TextOut 等 Hook）：")
+        # 4. 即时 Hook 引擎诊断日志
+        log_lbl = QLabel("Textractor 即时注入日志（可确认是否已成功插入如 KiriKiriZ / TextOut 等 Hook）：")
         log_lbl.setObjectName("MutedLabel")
         layout.addWidget(log_lbl)
 
@@ -150,18 +150,18 @@ class HookManagerDialog(QDialog):
 
         close_row = QHBoxLayout()
         close_row.addStretch()
-        close_btn = QPushButton("關閉")
+        close_btn = QPushButton("关闭")
         close_btn.clicked.connect(self.accept)
         close_row.addWidget(close_btn)
         layout.addLayout(close_row)
 
     def _refresh_engine_status(self) -> None:
         if is_textractor_installed():
-            self.engine_status.setText("✓ 內建 Textractor Hook 引擎 (x86 / x64) 已安裝就緒")
-            self.install_btn.setText("已就緒")
+            self.engine_status.setText("✓ 内建 Textractor Hook 引擎 (x86 / x64) 已安装就绪")
+            self.install_btn.setText("已就绪")
             self.install_btn.setEnabled(False)
         else:
-            self.engine_status.setText("⚠ 尚未下載 Textractor Hook 引擎（啟動遊戲或點右側按鈕即可自動安裝）")
+            self.engine_status.setText("⚠ 尚未下载 Textractor Hook 引擎（启动游戏或点右侧按钮即可自动安装）")
             self.install_btn.setEnabled(True)
 
     def _install_textractor(self) -> None:
@@ -182,18 +182,18 @@ class HookManagerDialog(QDialog):
     def _on_install_ok(self, _res: object) -> None:
         self.progress.setValue(100)
         self._refresh_engine_status()
-        self._append_log("[GalAnki] ✓ Textractor Hook 引擎下載安裝完成。")
+        self._append_log("[GalAnki] ✓ Textractor Hook 引擎下载安装完成。")
 
     def _on_install_fail(self, err: str) -> None:
         self.install_btn.setEnabled(True)
-        QMessageBox.warning(self, "下載失敗", err)
+        QMessageBox.warning(self, "下载失败", err)
 
     def _scan_running_games(self) -> None:
         self.proc_list.clear()
-        self.proc_list.addItem("正在掃描執行中的 Wine 遊戲進程...")
+        self.proc_list.addItem("正在扫描执行中的 Wine 游戏进程...")
         worker = FunctionWorker(discover_wine_game_targets, self.config.wine_command)
         worker.signals.finished.connect(self._on_scan_done)
-        worker.signals.failed.connect(lambda err: self._append_log(f"掃描失敗：{err}"))
+        worker.signals.failed.connect(lambda err: self._append_log(f"扫描失败：{err}"))
         self._workers.append(worker)
         self.thread_pool.start(worker)
 
@@ -201,10 +201,10 @@ class HookManagerDialog(QDialog):
         self._targets = targets
         self.proc_list.clear()
         if not targets:
-            self.proc_list.addItem("（未偵測到執行中的 Galgame，請先開啟遊戲後點「🔄 重新掃描」）")
+            self.proc_list.addItem("（未检测到执行中的 Galgame，请先打开游戏后点「🔄 重新扫描」）")
             return
         for tgt in targets:
-            prefix_hint = f"  |  WINEPREFIX={tgt.wine_prefix}" if tgt.wine_prefix else "  |  預設 Wine Prefix"
+            prefix_hint = f"  |  WINEPREFIX={tgt.wine_prefix}" if tgt.wine_prefix else "  |  默认 Wine Prefix"
             item = QListWidgetItem(
                 f"🎮 {tgt.exe_name}  (WinPID: {tgt.win_pid}, {tgt.arch}){prefix_hint}"
             )
@@ -221,7 +221,7 @@ class HookManagerDialog(QDialog):
             return
         if not is_textractor_installed():
             self.attach_btn.setEnabled(False)
-            self._append_log("[GalAnki] 正在背景下載 Textractor Hook 引擎，完成後自動掛載…")
+            self._append_log("[GalAnki] 正在背景下载 Textractor Hook 引擎，完成后自动挂载…")
             worker = FunctionWorker(ensure_textractor_installed)
             worker.signals.finished.connect(lambda _r, t=tgt: self._finish_attach_after_install(t))
             worker.signals.failed.connect(self._on_attach_install_fail)
@@ -237,28 +237,28 @@ class HookManagerDialog(QDialog):
 
     def _on_attach_install_fail(self, err: str) -> None:
         self.attach_btn.setEnabled(True)
-        QMessageBox.warning(self, "下載失敗", err)
+        QMessageBox.warning(self, "下载失败", err)
 
     def _do_attach(self, tgt: HookTargetProcess) -> None:
         try:
             self.hook_manager.attach_target(tgt)
             self.target_attached.emit(tgt)
         except Exception as exc:
-            QMessageBox.warning(self, "掛載失敗", str(exc))
+            QMessageBox.warning(self, "挂载失败", str(exc))
 
     def _detach(self) -> None:
         self.hook_manager.detach()
-        self._append_log("[GalAnki] 已中斷 Hook 掛載。")
+        self._append_log("[GalAnki] 已中断 Hook 挂载。")
 
     def _open_textractor_gui(self) -> None:
         item = self.proc_list.currentItem()
         tgt = item.data(Qt.ItemDataRole.UserRole) if item else None
         target_arg = tgt if isinstance(tgt, HookTargetProcess) else None
         if not is_textractor_installed():
-            self._append_log("[GalAnki] 正在背景下載 Textractor，完成後自動開啟 GUI…")
+            self._append_log("[GalAnki] 正在背景下载 Textractor，完成后自动打开 GUI…")
             worker = FunctionWorker(ensure_textractor_installed)
             worker.signals.finished.connect(lambda _r, t=target_arg: self._launch_gui_now(t))
-            worker.signals.failed.connect(lambda err: QMessageBox.warning(self, "下載失敗", err))
+            worker.signals.failed.connect(lambda err: QMessageBox.warning(self, "下载失败", err))
             self._workers.append(worker)
             self.thread_pool.start(worker)
             return
@@ -268,16 +268,16 @@ class HookManagerDialog(QDialog):
         try:
             self._refresh_engine_status()
             self.hook_manager.launch_textractor_gui(tgt)
-            self._append_log("[GalAnki] 已開啟 Textractor GUI（請確認已啟用 Copy to Clipboard，複製的文本會自動同步進 GalAnki）。")
+            self._append_log("[GalAnki] 已打开 Textractor GUI（请确认已启用 Copy to Clipboard，复制的文本会自动同步进 GalAnki）。")
         except Exception as exc:
-            QMessageBox.warning(self, "開啟失敗", str(exc))
+            QMessageBox.warning(self, "打开失败", str(exc))
 
     def _inject_hcode(self) -> None:
         code = self.hcode_edit.text().strip()
         if not code:
             return
         if not self.hook_manager.inject_hook_code(code):
-            QMessageBox.warning(self, "尚未掛載", "請先掛載目標遊戲進程，再注入特殊碼。")
+            QMessageBox.warning(self, "尚未挂载", "请先挂载目标游戏进程，再注入特殊码。")
         else:
             self.hcode_edit.clear()
 

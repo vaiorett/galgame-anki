@@ -1,4 +1,4 @@
-"""系統化學習藍圖進度持久化（自動紀錄在遊戲/影片中遇見與掌握的 N5→N1 語法與閱讀量）。"""
+"""系统化学习蓝图进度持久化（自动纪录在游戏/视频中遇见与掌握的 N5→N1 语法与阅读量）。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from galgame_anki.core.grammar_engine import GrammarHit
 
 
 class LearningProgressStore:
-    """本地 SQLite 追蹤個人 N5→N1 語法藍圖點亮進度、待拆解難句隊列與累計閱讀句數。"""
+    """本地 SQLite 追踪个人 N5→N1 语法蓝图点亮进度、待拆解难句队列与累计阅读句数。"""
 
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or (get_data_dir() / "learning_progress.db")
@@ -30,7 +30,7 @@ class LearningProgressStore:
         self._init_schema()
 
     def flush(self) -> None:
-        """將記憶體中暫存的批次閱讀統計與語法紀錄一次性寫入 SQLite。"""
+        """将内存中暂存的批次阅读统计与语法纪录一次性写入 SQLite。"""
         with self._lock:
             self._flush_locked()
 
@@ -150,7 +150,7 @@ class LearningProgressStore:
         focus_lemma: str = "",
         source_name: str = "",
     ) -> int:
-        """把遊玩或看番時遇到的難句／想研究變形的句子暫存到「待拆解隊列」，玩完再系統拆解。"""
+        """把游玩或看番时遇到的难句／想研究变形的句子暂存到「待拆解队列」，玩完再系统拆解。"""
         clean_sent = (sentence or "").strip()
         if not clean_sent:
             return 0
@@ -177,7 +177,7 @@ class LearningProgressStore:
             return int(row["id"]) if row else 0
 
     def list_study_queue(self, include_done: bool = False, limit: int = 60) -> list[dict[str, Any]]:
-        """列出待拆解難句隊列（最新加入優先）。"""
+        """列出待拆解难句队列（最新加入优先）。"""
         with self._lock:
             if include_done:
                 rows = self._conn.execute(
@@ -207,7 +207,7 @@ class LearningProgressStore:
             self._conn.commit()
 
     def record_sentence_seen(self, hits: list[GrammarHit], sentence: str, source_name: str = "") -> None:
-        """每讀到一句台詞（Galgame / mpv），批次累積對應語法節點並留存真實例句，減少每句磁碟 commit 開銷。"""
+        """每读到一句台词（Galgame / mpv），批次累积对应语法节点并留存真实例句，减少每句磁碟 commit 开销。"""
         now = time.time()
         with self._lock:
             if self._closed:
@@ -261,7 +261,7 @@ class LearningProgressStore:
             return int(row["value"]) if row else 0
 
     def mark_concept_completed(self, concept_key: str, completed: bool = True) -> None:
-        """記錄 Amber 六階系統微課的過關狀態（支援通關打勾與取消）。"""
+        """记录 Amber 六阶系统微课的过关状态（支援通关打勾与取消）。"""
         key = (concept_key or "").strip()
         if not key:
             return
@@ -281,7 +281,7 @@ class LearningProgressStore:
             self._conn.commit()
 
     def mark_stage_completed(self, concept_keys: list[str] | tuple[str, ...]) -> None:
-        """批次標記整個階段已完成（例如已有五十音基礎者一鍵跳過 Stage 0）。"""
+        """批次标记整个阶段已完成（例如已有五十音基础者一键跳过 Stage 0）。"""
         now = time.time()
         with self._lock:
             if self._closed:
@@ -310,7 +310,7 @@ class LearningProgressStore:
             return {str(r["concept_key"]) for r in rows}
 
     def record_warmup_attempt(self, concept_key: str, correct: bool) -> None:
-        """記錄首頁 3 秒語感熱身的答題次數與答對次數。"""
+        """记录首页 3 秒语感热身的答题次数与答对次数。"""
         key = (concept_key or "").strip()
         if not key:
             return

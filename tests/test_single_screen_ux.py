@@ -54,7 +54,7 @@ class TestSingleScreenUX(unittest.TestCase):
         # offscreen 測試環境絕不實際啟動外部 Anki
         ok, msg = launch_anki_background()
         self.assertFalse(ok)
-        self.assertIn("測試模式", msg)
+        self.assertIn("测试模式", msg)
 
         # 偵測本機 Anki（若有安裝 Flatpak 或原生 anki 應回傳非空清單）
         cmd = detect_anki_launch_command()
@@ -188,7 +188,7 @@ class TestSingleScreenUX(unittest.TestCase):
                 self.assertEqual(action, "addNote")
                 fields = rpc.call_args.kwargs["note"]["fields"]
                 self.assertEqual(fields["Sentence"], "明日、学園へ行きます。")
-                self.assertEqual(fields["SentenceTranslation"], "明天要去學園。")
+                self.assertEqual(fields["SentenceTranslation"], "明天要去学园。")
                 self.assertNotIn("明天", fields["SentenceFurigana"])
                 self.assertIn("動詞ます形詞幹", fields["DefinitionBilingual"])
                 self.assertEqual(fields["TargetReading"], "")
@@ -282,11 +282,11 @@ class TestSingleScreenUX(unittest.TestCase):
             win.mpv_bridge.stop()
             self.addCleanup(win.close)
             tool_labels = [a.text().split("\t")[0] for a in win.more_menu.actions() if not a.isSeparator()]
-            self.assertIn("語法與詞彙地圖", tool_labels)
-            self.assertIn("1T 句庫挖礦", tool_labels)
-            self.assertIn("純人聲解包", tool_labels)
-            self.assertIn("角色聽力匯出", tool_labels)
-            self.assertIn("詞典管理", tool_labels)
+            self.assertIn("语法与词汇地图", tool_labels)
+            self.assertIn("1T 句库挖矿", tool_labels)
+            self.assertIn("纯人声解包", tool_labels)
+            self.assertIn("角色听力导出", tool_labels)
+            self.assertIn("词典管理", tool_labels)
             for lbl in tool_labels:
                 self.assertLessEqual(len(lbl), 8, f"工具選單名稱過長：{lbl}")
 

@@ -1,12 +1,12 @@
-"""內建 Galgame 記憶體文本自動 Hook 引擎（支援 Linux Wine/Proton 與 Windows 原生）。
+"""内建 Galgame 内存文本自动 Hook 引擎（支援 Linux Wine/Proton 与 Windows 原生）。
 
 核心能力：
-1. 自動下載並管理開源 TextractorCLI（x86 / x64）。
-2. 解析遊戲執行檔 PE 檔頭，自動判別 32 位元（PE32）或 64 位元（PE32+）。
-3. 在 Linux Wine 環境下自動對齊相同 WINEPREFIX，透過 `wine tasklist` 取得遊戲真實 Windows PID。
-4. 以正確的 UTF-16LE 雙位元組邊界（b"\\n\\x00"）串流解析 TextractorCLI 輸出，
-   對打字機逐字輸出型引擎（如 KiriKiriZ）進行防抖拼接，並自動評分鎖定主對話線程。
-5. 支援一鍵切換線程、注入自訂 H-Code（特殊碼），或一鍵以相同 WINEPREFIX 開啟 Textractor GUI 掃描。
+1. 自动下载并管理开源 TextractorCLI（x86 / x64）。
+2. 解析游戏执行档 PE 档头，自动判别 32 位元（PE32）或 64 位元（PE32+）。
+3. 在 Linux Wine 环境下自动对齐相同 WINEPREFIX，通过 `wine tasklist` 取得游戏真实 Windows PID。
+4. 以正确的 UTF-16LE 双位元组边界（b"\\n\\x00"）串流解析 TextractorCLI 输出，
+   对打字机逐字输出型引擎（如 KiriKiriZ）进行防抖拼接，并自动评分锁定主对话线程。
+5. 支援一键切换线程、注入自订 H-Code（特殊码），或一键以相同 WINEPREFIX 打开 Textractor GUI 扫描。
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ _TEXTRACTOR_LINE_RE = re.compile(
     r"^\[([^:]+):([^:]+):([^:]+):([^:]+):([^:]+):([^:]+):([^\]]+)\]\s?(.*)$"
 )
 
-# 優先給高分的常見 Galgame 引擎與繪字 Hook 名稱
+# 优先给高分的常见 Galgame 引擎与绘字 Hook 名称
 _PREFERRED_HOOK_KEYWORDS = (
     "kirikiri",
     "krkr",
@@ -104,7 +104,7 @@ ProgressCallback = Callable[[str, int], None]
 
 @dataclass
 class HookTargetProcess:
-    """可掛載的 Galgame 目標進程描述。"""
+    """可挂载的 Galgame 目标进程描述。"""
 
     name: str
     exe_name: str
@@ -151,7 +151,7 @@ class HookThreadInfo:
 
 
 def detect_pe_arch(exe_path: Path) -> str:
-    """直接讀取 Windows PE 檔頭判別 x86 (32-bit) 或 x64 (64-bit)，零外部依賴。"""
+    """直接读取 Windows PE 档头判别 x86 (32-bit) 或 x64 (64-bit)，零外部依赖。"""
     try:
         with exe_path.open("rb") as fh:
             if fh.read(2) != b"MZ":
@@ -173,7 +173,7 @@ def get_textractor_root() -> Path:
 
 
 def find_textractor_binary(arch: str = "x86", gui: bool = False) -> Path | None:
-    """尋找本機已下載的 TextractorCLI.exe 或 Textractor.exe。"""
+    """寻找本机已下载的 TextractorCLI.exe 或 Textractor.exe。"""
     root = get_textractor_root()
     if not root.exists():
         return None
@@ -197,16 +197,16 @@ def is_textractor_installed() -> bool:
 
 
 def ensure_textractor_installed(progress: ProgressCallback | None = None) -> Path:
-    """若尚未安裝內建 TextractorCLI，自動從 GitHub 下載並解壓至資料目錄。"""
+    """若尚未安装内建 TextractorCLI，自动从 GitHub 下载并解压至资料目录。"""
     if is_textractor_installed():
         if progress:
-            progress("內建 Textractor Hook 引擎已就緒", 100)
+            progress("内建 Textractor Hook 引擎已就绪", 100)
         return get_textractor_root()
 
     root = get_textractor_root()
     root.mkdir(parents=True, exist_ok=True)
     if progress:
-        progress("正在下載開源 Textractor 5.2.0 Hook 引擎 (~18 MB)...", 5)
+        progress("正在下载开源 Textractor 5.2.0 Hook 引擎 (~18 MB)...", 5)
 
     with tempfile.TemporaryDirectory(prefix="galanki_tr_") as tmpdir:
         zip_path = Path(tmpdir) / "textractor.zip"
@@ -222,24 +222,24 @@ def ensure_textractor_installed(progress: ProgressCallback | None = None) -> Pat
                         if progress and total > 0:
                             pct = 10 + int(downloaded * 75 / total)
                             progress(
-                                f"下載 Textractor ({downloaded / 1048576:.1f}/{total / 1048576:.1f} MB)...",
+                                f"下载 Textractor ({downloaded / 1048576:.1f}/{total / 1048576:.1f} MB)...",
                                 min(85, pct),
                             )
 
         if progress:
-            progress("正在解壓 Textractor (x86 / x64)...", 90)
+            progress("正在解压 Textractor (x86 / x64)...", 90)
         with zipfile.ZipFile(zip_path, "r") as zf:
             zf.extractall(root)
 
     if not is_textractor_installed():
-        raise RuntimeError("解壓完成但找不到 TextractorCLI.exe，請重試下載。")
+        raise RuntimeError("解压完成但找不到 TextractorCLI.exe，请重试下载。")
     if progress:
-        progress("✓ Textractor Hook 引擎安裝完成", 100)
+        progress("✓ Textractor Hook 引擎安装完成", 100)
     return root
 
 
 def parse_textractor_line(line: str) -> HookLineEvent | None:
-    """解析單行 TextractorCLI UTF-16LE 輸出。"""
+    """解析单行 TextractorCLI UTF-16LE 输出。"""
     cleaned = line.strip("\r\n")
     if not cleaned:
         return None
@@ -259,12 +259,12 @@ def parse_textractor_line(line: str) -> HookLineEvent | None:
 
 
 def merge_incremental_text(buffered: str, incoming: str) -> str:
-    """合併同線程快速連續到達的文本片段（自動折疊漸進前綴重繪與重疊拼接）。"""
+    """合并同线程快速连续到达的文本片段（自动折叠渐进前缀重绘与重叠拼接）。"""
     return merge_hook_stream_chunks(buffered, incoming, dedup=True)
 
 
 def score_hook_thread(hook_name: str, text: str, message_count: int) -> float:
-    """評分各 Hook 線程像「真實 Galgame 日語台詞」的機率，供自動鎖定主對話線程。"""
+    """评分各 Hook 线程像「真实 Galgame 日语台词」的机率，供自动锁定主对话线程。"""
     lower_name = hook_name.lower()
     if lower_name in _IGNORED_THREAD_NAMES:
         return -1000.0
@@ -288,7 +288,7 @@ def score_hook_thread(hook_name: str, text: str, message_count: int) -> float:
     else:
         jp_ratio = jp_chars / max(1, length)
         score += jp_ratio * 45.0
-        # 真實日語台詞通常含有平假名/片假名（而不只是選單漢字或檔案路徑）
+        # 真实日语台词通常含有平假名/片假名（而不只是菜单汉字或文件路径）
         if kana_chars >= 2:
             score += 20.0
 
@@ -299,11 +299,11 @@ def score_hook_thread(hook_name: str, text: str, message_count: int) -> float:
     elif length > 260:
         score -= 25.0
 
-    # 對話標點加分
+    # 对话标点加分
     if any(p in stripped for p in ("。", "、", "「", "」", "『", "』", "！", "？", "…")):
         score += 15.0
 
-    # 避免把檔案路徑 / DLL 名稱誤判為台詞
+    # 避免把文件路径 / DLL 名称误判为台词
     if re.search(r"\.(xp3|dll|exe|ks|tjs|png|ogg|wav|bmp)\b", stripped, re.IGNORECASE):
         score -= 60.0
 
@@ -334,7 +334,7 @@ def _split_wine_command(wine_command: str) -> list[str]:
 
 
 def _resolve_wine_exe_path(exe_arg: str, wine_prefix: str = "") -> str:
-    """將 Wine 命令列中的 Linux 路徑、Z:\\ 路徑或 C:\\ 路徑解析為實際 Linux 執行檔以偵測 PE 架構。"""
+    """将 Wine 命令列中的 Linux 路径、Z:\\ 路径或 C:\\ 路径解析为实际 Linux 执行档以检测 PE 架构。"""
     if not exe_arg:
         return ""
     if Path(exe_arg).exists():
@@ -358,7 +358,7 @@ def list_wine_tasklist(
     wine_command: str = "wine",
     wine_prefix: str = "",
 ) -> list[tuple[str, int]]:
-    """在指定 WINEPREFIX 執行 `wine tasklist /FO CSV /NH`，回傳 (exe_name, windows_pid) 清單。"""
+    """在指定 WINEPREFIX 执行 `wine tasklist /FO CSV /NH`，返回 (exe_name, windows_pid) 清单。"""
     wine_parts = _split_wine_command(wine_command)
     env = _build_wine_env(wine_prefix=wine_prefix)
     try:
@@ -393,7 +393,7 @@ def list_wine_tasklist(
 def discover_wine_game_targets(
     default_wine_command: str = "wine",
 ) -> list[HookTargetProcess]:
-    """掃描所有執行中的 Wine/Proton Galgame，自動推斷 WINEPREFIX、PE 架構與 Windows PID。"""
+    """扫描所有执行中的 Wine/Proton Galgame，自动推断 WINEPREFIX、PE 架构与 Windows PID。"""
     targets: list[HookTargetProcess] = []
     seen_prefixes: dict[str, list[dict[str, str | int]]] = {}
 
@@ -407,7 +407,7 @@ def discover_wine_game_targets(
             env = info.get("environ") or {}
 
             exe_arg = ""
-            # 跳過 explorer.exe /desktop=... 等系統包裝參數，優先取真正的遊戲 .exe
+            # 跳过 explorer.exe /desktop=... 等系统包装参数，优先取真正的游戏 .exe
             for arg in cmdline:
                 if arg.lower().endswith(".exe"):
                     cand_base = Path(arg.replace("\\", "/")).name.lower()
@@ -436,7 +436,7 @@ def discover_wine_game_targets(
     except Exception:
         pass
 
-    # 若系統目前沒有執行任何 Wine 遊戲，不主動啟動預設 ~/.wine 服務器
+    # 若系统目前没有执行任何 Wine 游戏，不主动启动默认 ~/.wine 服务器
     if not seen_prefixes:
         return []
 
@@ -467,15 +467,15 @@ def discover_wine_game_targets(
 
 
 class GameHookManager(QObject):
-    """管理 TextractorCLI 背景掛載、UTF-16LE 串流解析、防抖拼接與自動選線程。"""
+    """管理 TextractorCLI 背景挂载、UTF-16LE 串流解析、防抖拼接与自动选线程。"""
 
     dialogue_received = Signal(str, str)       # (cleaned_sentence, thread_key)
-    dialogue_extended = Signal(str, str)       # (extended_sentence, thread_key) 原地延長更新
+    dialogue_extended = Signal(str, str)       # (extended_sentence, thread_key) 原地延长更新
     threads_updated = Signal(list, str)        # (list[HookThreadInfo], selected_key_or_auto)
-    console_logged = Signal(str)               # Textractor 系統日誌
+    console_logged = Signal(str)               # Textractor 系统日志
     hook_state_changed = Signal(bool, str)     # (is_attached, status_label)
 
-    # 跨執行緒橋接用內部訊號
+    # 跨线程桥接用内部讯号
     _raw_event_signal = Signal(object, int)    # (HookLineEvent, generation)
     _process_exited_signal = Signal(int, int)  # (returncode, generation)
 
@@ -500,7 +500,7 @@ class GameHookManager(QObject):
         self._raw_event_signal.connect(self._on_hook_event_main_thread)
         self._process_exited_signal.connect(self._on_process_exited)
 
-        # 雙保險監控已掛載的遊戲進程是否已關閉（部分 Wine 遊戲退出時 TextractorCLI 不會立即結束）
+        # 双保险监控已挂载的游戏进程是否已关闭（部分 Wine 游戏退出时 TextractorCLI 不会立即结束）
         self._target_watch_timer = QTimer(self)
         self._target_watch_timer.setInterval(1500)
         self._target_watch_timer.timeout.connect(self._check_attached_target_alive)
@@ -518,7 +518,7 @@ class GameHookManager(QObject):
         return self._selected_thread_key
 
     def set_selected_thread(self, thread_key: str) -> None:
-        """設定指定 Hook 線程，或傳入 'auto' 恢復自動選擇最佳日語對話線程。"""
+        """设置指定 Hook 线程，或传入 'auto' 恢复自动选择最佳日语对话线程。"""
         self._selected_thread_key = thread_key or "auto"
         self._emit_threads_snapshot(force=True)
         if thread_key != "auto" and thread_key in self._threads:
@@ -527,13 +527,13 @@ class GameHookManager(QObject):
                 self.dialogue_received.emit(info.last_text, thread_key)
 
     def attach_target(self, target: HookTargetProcess) -> None:
-        """啟動對應架構的 TextractorCLI 並自動注入指定 Windows PID。"""
+        """启动对应架构的 TextractorCLI 并自动注入指定 Windows PID。"""
         self.detach()
 
         cli_path = find_textractor_binary(arch=target.arch, gui=False)
         if cli_path is None:
             raise FileNotFoundError(
-                f"找不到 {target.arch} 版 TextractorCLI.exe，請先點擊「安裝/初始化 Hook 引擎」。"
+                f"找不到 {target.arch} 版 TextractorCLI.exe，请先点击「安装/初始化 Hook 引擎」。"
             )
 
         if os.name == "nt":
@@ -573,9 +573,9 @@ class GameHookManager(QObject):
         if target.linux_pid is not None and os.name != "nt":
             self._target_watch_timer.start()
         self.console_logged.emit(
-            f"[GalAnki] 已啟動 {target.arch} TextractorCLI 並注入 {target.exe_name} (WinPID={target.win_pid})"
+            f"[GalAnki] 已启动 {target.arch} TextractorCLI 并注入 {target.exe_name} (WinPID={target.win_pid})"
         )
-        self.hook_state_changed.emit(True, f"已掛載：{target.name} ({target.arch})")
+        self.hook_state_changed.emit(True, f"已挂载：{target.name} ({target.arch})")
 
     @staticmethod
     def _is_linux_pid_alive(pid: int | None) -> bool:
@@ -601,10 +601,10 @@ class GameHookManager(QObject):
             self._target_watch_timer.stop()
             return
         if target.linux_pid is not None and not self._is_linux_pid_alive(target.linux_pid):
-            self._handle_target_closed(f"遊戲已關閉：{target.name}")
+            self._handle_target_closed(f"游戏已关闭：{target.name}")
             return
         if self._proc is not None and self._proc.poll() is not None:
-            self._handle_target_closed("遊戲已關閉")
+            self._handle_target_closed("游戏已关闭")
 
     def _handle_target_closed(self, reason: str) -> None:
         self._target_watch_timer.stop()
@@ -614,7 +614,7 @@ class GameHookManager(QObject):
         self.detach(reason=reason)
 
     def send_command(self, command: str) -> bool:
-        """向執行中的 TextractorCLI 發送指令（如 attach / detach / 自訂 H-Code）。"""
+        """向执行中的 TextractorCLI 发送指令（如 attach / detach / 自订 H-Code）。"""
         if self._proc is None or self._proc.poll() is not None or self._proc.stdin is None:
             return False
         try:
@@ -629,23 +629,23 @@ class GameHookManager(QObject):
             return False
 
     def inject_hook_code(self, hook_code: str) -> bool:
-        """向目前掛載的遊戲注入使用者提供的特殊碼（H-Code）。"""
+        """向目前挂载的游戏注入使用者提供的特殊码（H-Code）。"""
         code = hook_code.replace("\r", "").replace("\n", "").strip()
         if not code or self._attached_target is None:
             return False
         cmd = f"{code} -P{self._attached_target.win_pid}"
         ok = self.send_command(cmd)
         if ok:
-            self.console_logged.emit(f"[GalAnki] 已發送自訂 Hook 特殊碼：{cmd}")
+            self.console_logged.emit(f"[GalAnki] 已发送自订 Hook 特殊码：{cmd}")
         return ok
 
     def launch_textractor_gui(self, target: HookTargetProcess | None = None) -> None:
-        """進階備援：以相同 WINEPREFIX 開啟完整 Textractor.exe 視窗（可用於記憶體搜碼）。"""
+        """进阶备援：以相同 WINEPREFIX 打开完整 Textractor.exe 窗口（可用于内存搜码）。"""
         tgt = target or self._attached_target
         arch = tgt.arch if tgt else "x86"
         gui_path = find_textractor_binary(arch=arch, gui=True)
         if gui_path is None:
-            raise FileNotFoundError("尚未安裝 Textractor，請先點「一鍵安裝 Hook 引擎」。")
+            raise FileNotFoundError("尚未安装 Textractor，请先点「一键安装 Hook 引擎」。")
 
         if os.name == "nt":
             subprocess.Popen([str(gui_path)], cwd=str(gui_path.parent))
@@ -662,7 +662,7 @@ class GameHookManager(QObject):
                 start_new_session=True,
             )
 
-    def detach(self, reason: str = "未掛載遊戲") -> None:
+    def detach(self, reason: str = "未挂载游戏") -> None:
         self._target_watch_timer.stop()
         self._generation += 1
         self._stop_flag.set()
@@ -711,7 +711,7 @@ class GameHookManager(QObject):
             self.hook_state_changed.emit(False, reason)
 
     def _read_stdout_loop(self, proc: subprocess.Popen, generation: int) -> None:
-        """在背景執行緒安全讀取 UTF-16LE 位元組串流，嚴格以 b'\\n\\x00' 切行避免錯位。"""
+        """在背景线程安全读取 UTF-16LE 位元组串流，严格以 b'\\n\\x00' 切行避免错位。"""
         assert proc.stdout is not None
         buf = b""
         while not self._stop_flag.is_set() and generation == self._generation:
@@ -722,19 +722,19 @@ class GameHookManager(QObject):
             if not chunk:
                 break
             buf += chunk
-            # 防止 UTF-16LE 錯位或超長雜訊讓緩衝區無限膨脹
+            # 防止 UTF-16LE 错位或超长杂讯让缓冲区无限膨胀
             if len(buf) > 131072:
                 nl = buf.rfind(b"\n\x00")
                 buf = buf[nl + 2 :] if nl >= 0 else buf[-2048:]
 
-            # 以偶數位元組邊界尋找 UTF-16LE 換行符 (0x0A 0x00)
+            # 以偶数位元组边界寻找 UTF-16LE 换行符 (0x0A 0x00)
             while True:
                 sep_idx = _find_utf16le_newline(buf)
                 if sep_idx == -1:
                     break
                 raw_line = buf[:sep_idx]
                 buf = buf[sep_idx + 2 :]
-                # 剝離結尾 \r\x00
+                # 剥离结尾 \r\x00
                 if raw_line.endswith(b"\r\x00"):
                     raw_line = raw_line[:-2]
                 if len(raw_line) % 2 == 1:
@@ -746,7 +746,7 @@ class GameHookManager(QObject):
                 ev = parse_textractor_line(decoded)
                 if ev is None:
                     continue
-                # 直接在背景執行緒過濾超大腳本/資源雜訊，絕不灌爆主視窗 Qt 事件佇列！
+                # 直接在背景线程过滤超大脚本/资源杂讯，绝不灌爆主窗口 Qt 事件伫列！
                 name_low = ev.hook_name.lower()
                 if name_low == "clipboard":
                     continue
@@ -772,10 +772,10 @@ class GameHookManager(QObject):
         if generation is not None and generation != self._generation:
             return
         self._target_watch_timer.stop()
-        self.console_logged.emit(f"[GalAnki] TextractorCLI 已結束 (code={rc})")
+        self.console_logged.emit(f"[GalAnki] TextractorCLI 已结束 (code={rc})")
         self._attached_target = None
         self._proc = None
-        self.hook_state_changed.emit(False, "Hook 已中斷")
+        self.hook_state_changed.emit(False, "Hook 已中断")
 
     def _on_hook_event_main_thread(self, ev: HookLineEvent, generation: int | None = None) -> None:
         if generation is not None and generation != self._generation:
@@ -785,7 +785,7 @@ class GameHookManager(QObject):
             txt = ev.text.strip()
             if txt:
                 self.console_logged.emit(txt)
-                # 只在偵測到知名 VN 引擎 Hook（而非 40 個通用 Win32 API）時更新標題徽章，避免洗版卡頓
+                # 只在检测到知名 VN 引擎 Hook（而非 40 个通用 Win32 API）时更新标题徽章，避免洗版卡顿
                 low = txt.lower()
                 if self._attached_target and any(
                     kw in low
@@ -796,7 +796,7 @@ class GameHookManager(QObject):
                         "process terminated",
                     )
                 ):
-                    self._handle_target_closed(f"遊戲已關閉：{self._attached_target.name}")
+                    self._handle_target_closed(f"游戏已关闭：{self._attached_target.name}")
                     return
                 if "inserting hook:" in low and self._attached_target:
                     hook_label = txt.split(":", 2)[-1].strip()
@@ -811,7 +811,7 @@ class GameHookManager(QObject):
             return
 
         key = ev.thread_key
-        # 避免遊戲啟動瞬間產出數十條無關線程把記憶體、計時器與下拉選單灌爆
+        # 避免游戏启动瞬间产出数十条无关线程把内存、计时器与下拉菜单灌爆
         if key not in self._threads:
             if len(self._threads) >= 60:
                 return
@@ -849,12 +849,12 @@ class GameHookManager(QObject):
         last_sent = self._last_emitted_by_thread.get(thread_key, "")
         last_ts = self._last_emitted_ts.get(thread_key, 0.0)
 
-        # 若剛送出 3 秒內同一線程又補來更長的延伸（例如遊戲在「、」「……」停頓後繼續印字），
-        # 自動合併並觸發原地更新，徹底解決少字問題！
+        # 若刚送出 3 秒内同一线程又补来更长的延伸（例如游戏在「、」「……」停顿后继续印字），
+        # 自动合并并触发原地更新，彻底解决少字问题！
         is_extension = False
         if last_sent and (now - last_ts) <= 3.0:
             if cleaned == last_sent or last_sent.startswith(cleaned):
-                # 只是已顯示句子的殘影前綴，忽略即可
+                # 只是已显示句子的残影前缀，忽略即可
                 return
             merged_with_prev = merge_hook_stream_chunks(
                 last_sent, cleaned, dedup=self.dedup_repeated
@@ -903,7 +903,7 @@ class GameHookManager(QObject):
 
 
 def _find_utf16le_newline(buf: bytes) -> int:
-    """只在偶數位元組邊界尋找 UTF-16LE 換行符 b'\\n\\x00'，防止破壞漢字編碼。"""
+    """只在偶数位元组边界寻找 UTF-16LE 换行符 b'\\n\\x00'，防止破坏汉字编码。"""
     start = 0
     while True:
         idx = buf.find(b"\n\x00", start)

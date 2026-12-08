@@ -1,4 +1,4 @@
-"""按需在程式內閱讀線上詞條。コトバンク日中詞條可直接用純輕量 HTML 解析器閱讀。"""
+"""按需在程式内阅读线上词条。コトバンク日中词条可直接用纯轻量 HTML 解析器阅读。"""
 
 from __future__ import annotations
 
@@ -67,7 +67,7 @@ class WebDictionaryDialog(QDialog):
         self.view = None
         self.network = QNetworkAccessManager(self)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setWindowTitle(f"線上辭典 · {query}")
+        self.setWindowTitle(f"线上词典 · {query}")
         self.resize(880, 660)
         layout = QVBoxLayout(self)
         row = QHBoxLayout()
@@ -81,10 +81,10 @@ class WebDictionaryDialog(QDialog):
         idx = self.sources.findData((site_id or "kotobank").lower())
         self.sources.setCurrentIndex(idx if idx >= 0 else 0)
         row.addWidget(self.sources, 1)
-        self.original = QPushButton("閱讀原頁")
+        self.original = QPushButton("阅读原页")
         self.original.clicked.connect(self.show_original)
         row.addWidget(self.original)
-        retry = QPushButton("重試")
+        retry = QPushButton("重试")
         row.addWidget(retry)
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -130,7 +130,7 @@ class WebDictionaryDialog(QDialog):
         self.original.show()
         self.reader.clear()
         self.reader.show()
-        self.status.setText("正在讀取小學館《日中辭典》…")
+        self.status.setText("正在读取小学馆《日中词典》…")
         request = QNetworkRequest(self.url())
         request.setTransferTimeout(15000)
         request.setAttribute(QNetworkRequest.Attribute.RedirectPolicyAttribute,
@@ -146,18 +146,18 @@ class WebDictionaryDialog(QDialog):
         self.reply = None
         if reply.error() != QNetworkReply.NetworkError.NoError:
             code = reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute)
-            detail = "查無此詞條" if code == 404 else reply.errorString()
-            self.status.setText(f"コトバンク：{detail}。可切換時雨或日英辭典，也可重試。")
+            detail = "查无此词条" if code == 404 else reply.errorString()
+            self.status.setText(f"コトバンク：{detail}。可切换时雨或日英词典，也可重试。")
             return
         if hasattr(reply, "url"):
             final_host = (reply.url().host() or "").lower()
             if final_host and not (final_host == "kotobank.jp" or final_host.endswith(".kotobank.jp")):
-                self.status.setText("來源網域異常，已停止讀取。")
+                self.status.setText("来源网域异常，已停止读取。")
                 return
         entry = kotobank_entry(bytes(reply.readAll()).decode("utf-8", errors="replace"))
         self.reader.setPlainText(entry)
-        self.status.setText("小學館《日中辭典》第 3 版" if entry else
-                            "此頁未辨認到日中詞條。可閱讀原頁，或切換上方辭典。")
+        self.status.setText("小学馆《日中词典》第 3 版" if entry else
+                            "此页未辨认到日中词条。可阅读原页，或切换上方词典。")
 
     def show_original(self) -> None:
         self.cancel_request()
@@ -166,14 +166,14 @@ class WebDictionaryDialog(QDialog):
                 from PySide6.QtWebEngineCore import QWebEnginePage
                 from PySide6.QtWebEngineWidgets import QWebEngineView
             except ImportError:
-                self.status.setText("顯示原頁需要 Qt WebEngine。可切換到コトバンク日中直接閱讀。")
+                self.status.setText("显示原页需要 Qt WebEngine。可切换到コトバンク日中直接阅读。")
                 return
             class DictionaryPage(QWebEnginePage):
                 def acceptNavigationRequest(page, target, navigation_type, is_main_frame):
                     host = self.url().host().lower().removeprefix("www.")
                     target_host = target.host().lower()
                     allowed_host = target_host in {host, "www." + host}
-                    # 主框架與內嵌 iframe 一律嚴格限制為 HTTPS + 目標詞典網域，封鎖第三方廣告／追蹤框架
+                    # 主框架与内嵌 iframe 一律严格限制为 HTTPS + 目标词典网域，封锁第三方广告／追踪框架
                     if target.scheme() != "https" or not allowed_host:
                         return False
                     return True
@@ -188,12 +188,12 @@ class WebDictionaryDialog(QDialog):
         self.original.hide()
         self.reader.hide()
         self.view.show()
-        self.status.setText("正在查詢…")
+        self.status.setText("正在查询…")
         self.view.load(self.url())
 
     def page_loaded(self, ok: bool) -> None:
         if self.view is not None and not self.view.isHidden():
-            self.status.setText("" if ok else "未能載入這個詞條。可切換上方辭典查同一個詞，或重試。")
+            self.status.setText("" if ok else "未能加载这个词条。可切换上方词典查同一个词，或重试。")
 
 
 def show_web_dictionary(query: str, parent: QWidget | None, site_id: str) -> None:

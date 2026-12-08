@@ -1,4 +1,4 @@
-"""台詞拆解、句型地圖、離線速查與日本官方教材導讀。"""
+"""台词拆解、句型地图、离线速查与日本官方教材导读。"""
 
 from __future__ import annotations
 
@@ -33,9 +33,9 @@ from galgame_anki.ui.theme import apply_soft_bold_document, get_palette, soften_
 
 
 class LearningBlueprintDialog(QDialog):
-    """非模態 3 視圖日語系統學習工作台（與主視窗／覆蓋層並排，絕不凍結主程式）。"""
+    """非模态 4 视图日语系统学习工作台（与主窗口／覆盖层并排，绝不冻结主程序）。"""
 
-    mine_grammar_requested = Signal(dict, str, str)  # 句型、日文例句、對應譯文
+    mine_grammar_requested = Signal(dict, str, str)  # 句型、日文例句、对应译文
     audio_preview_requested = Signal(str)       # sentence
     mine_sentence_requested = Signal(str, str)  # (sentence, lemma)
     queue_sentence_selected = Signal(str, str)  # (sentence, focus_surface)
@@ -51,7 +51,7 @@ class LearningBlueprintDialog(QDialog):
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Amber.L 日語系統微課與地圖")
+        self.setWindowTitle("Amber.L 日语系统微课与地图")
         self.resize(960, 660)
         self.setModal(False)
 
@@ -72,7 +72,7 @@ class LearningBlueprintDialog(QDialog):
         known_words_count: int | None = None,
         stage_mode: str | None = None,
     ) -> None:
-        """非模態重開或背景進度更新時，即時刷新統計列、句型進度與待拆解隊列。"""
+        """非模态重开或背景进度更新时，即时刷新统计列、句型进度与待拆解队列。"""
         if known_words_count is not None:
             self.known_words_count = known_words_count
         if stage_mode is not None:
@@ -86,7 +86,7 @@ class LearningBlueprintDialog(QDialog):
             self.grammar_list.setCurrentRow(cur_row)
 
     def select_pattern(self, pattern_id: str) -> bool:
-        """跳轉並選取指定語法句型（從「句型拆解」卡片或工作台點擊進入時使用）。"""
+        """跳转并选取指定语法句型（从「句型拆解」卡片或工作台点击进入时使用）。"""
         if not pattern_id:
             return False
         self.tabs.setCurrentWidget(self.grammar_tab)
@@ -109,9 +109,9 @@ class LearningBlueprintDialog(QDialog):
 
         self.tabs = QTabWidget()
 
-        # 視圖 1：Amber.L 六階系統微課工作台（6 階 26 關闖關 ＋ 待拆解隊列 ＋ 預設展開 3 秒互動測驗與單變因實驗室）
+        # 视图 1：Amber.L 六阶系统微课工作台（6 阶 26 关闯关 ＋ 待拆解队列 ＋ 默认展开 3 秒互动测验与单变因实验室）
         self.study_map = LogicWorkbench(self.progress_store, self.theme_name, grammar=self.grammar)
-        self.tabs.addTab(self.study_map, "Amber.L 系統微課")
+        self.tabs.addTab(self.study_map, "Amber.L 系统微课")
         self.study_map.pattern_requested.connect(self.select_pattern)
         self.study_map.reference_requested.connect(self.find_reference)
         self.study_map.audio_requested.connect(self.audio_preview_requested.emit)
@@ -119,18 +119,18 @@ class LearningBlueprintDialog(QDialog):
         self.study_map.queue_sentence_selected.connect(self.queue_sentence_selected.emit)
         self.study_map.progress_updated.connect(self.concept_progress_changed.emit)
 
-        # 視圖 2：N5→N1 系統圖譜（整合原「句型索引」＋ 頂部精簡進度總覽列）
+        # 视图 2：N5→N1 系统图谱（整合原「句型索引」＋ 顶部精简进度总览列）
         self.grammar_tab = self._build_grammar_tab()
-        self.tabs.addTab(self.grammar_tab, "N5→N1 系統圖譜")
+        self.tabs.addTab(self.grammar_tab, "N5→N1 系统图谱")
 
-        # 視圖 3：離線速查表（整合原「日語總索引」＋「上手與速查」＋ 羅馬音五十音表）
+        # 视图 3：离线速查表（整合原「日语总索引」＋「上手与速查」＋ 罗马音五十音表）
         self.reference = JapaneseReference(self.grammar, self.theme_name)
-        self.tabs.addTab(self.reference, "離線速查表")
+        self.tabs.addTab(self.reference, "离线速查表")
         self.reference.pattern_requested.connect(self.select_pattern)
         self.reference.lesson_requested.connect(self._open_concept)
 
         self.official = JapaneseReference(self.grammar, self.theme_name, course_only=True)
-        self.tabs.addTab(self.official, "日本官方課程")
+        self.tabs.addTab(self.official, "日本官方课程")
         self.official.lesson_requested.connect(self._open_concept)
         self.study_map.course_requested.connect(self._open_official)
 
@@ -140,15 +140,15 @@ class LearningBlueprintDialog(QDialog):
         layout.addWidget(self.tabs, 1)
 
         bottom = QHBoxLayout()
-        hint_lbl = QLabel("看影片時可以把這個視窗留在旁邊。按 Ctrl+F 查日語用法。")
+        hint_lbl = QLabel("看视频时可以把这个窗口留在旁边。按 Ctrl+F 查日语用法。")
         hint_lbl.setObjectName("MutedLabel")
         bottom.addWidget(hint_lbl)
         bottom.addStretch()
-        close_btn = QPushButton("關閉")
+        close_btn = QPushButton("关闭")
         close_btn.setObjectName("PrimaryBtn")
         close_btn.clicked.connect(self.close)
         bottom.addWidget(close_btn)
-        beginner = QPushButton("日語從零開始")
+        beginner = QPushButton("日语从零开始")
         beginner.clicked.connect(self._open_beginner_guide)
         bottom.insertWidget(0, beginner)
         layout.addLayout(bottom)
@@ -168,6 +168,15 @@ class LearningBlueprintDialog(QDialog):
         self.official.open_topic(key)
         self.tabs.setCurrentWidget(self.official)
 
+    def open_official_lesson(self, lesson_id: str) -> None:
+        """跳转到指定日本官方课程单元（供思维导图右侧抽屉点击进入）。"""
+        self._open_official(lesson_id)
+
+    def open_reference_topic(self, topic_key: str) -> None:
+        """跳转到指定离线速查主题（供思维导图右侧抽屉点击进入）。"""
+        self.reference.open_topic(topic_key)
+        self.tabs.setCurrentWidget(self.reference)
+
     def _open_concept(self, key: str) -> None:
         self.study_map.select(key)
         self.tabs.setCurrentWidget(self.study_map)
@@ -178,7 +187,7 @@ class LearningBlueprintDialog(QDialog):
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(8)
 
-        # 頂部精簡進度總覽列（取代獨立的「學習總覽」分頁，進度與句型學習合一）
+        # 顶部精简进度总览列（取代独立的「学习总览」分页，进度与句型学习合一）
         overview_box = QFrame()
         overview_box.setObjectName("CardPanel")
         ol = QVBoxLayout(overview_box)
@@ -202,7 +211,7 @@ class LearningBlueprintDialog(QDialog):
         bars_row = QHBoxLayout()
         bars_row.setSpacing(8)
         self.level_bars: dict[str, tuple[QLabel, QProgressBar]] = {}
-        for lv in ("N5", "N4", "N3", "N2", "N1", "口語"):
+        for lv in ("N5", "N4", "N3", "N2", "N1", "口语"):
             cell = QVBoxLayout()
             cell.setSpacing(2)
             top = QHBoxLayout()
@@ -225,28 +234,28 @@ class LearningBlueprintDialog(QDialog):
         ol.addLayout(bars_row)
         layout.addWidget(overview_box)
 
-        # 篩選列
+        # 筛选列
         filter_row = QHBoxLayout()
         filter_row.setSpacing(6)
 
         self.level_filter = QComboBox()
-        self.level_filter.addItem("全部等級", "ALL")
-        for lv in ("N5", "N4", "N3", "N2", "N1", "口語"):
+        self.level_filter.addItem("全部等级", "ALL")
+        for lv in ("N5", "N4", "N3", "N2", "N1", "口语"):
             self.level_filter.addItem(lv, lv)
-        self.level_filter.addItem("已遇見", "SEEN")
+        self.level_filter.addItem("已遇见", "SEEN")
         self.level_filter.addItem("未掌握", "UNMASTERED")
         self.level_filter.currentIndexChanged.connect(self._refresh_grammar_list)
         filter_row.addWidget(self.level_filter)
 
         self.domain_filter = QComboBox()
-        self.domain_filter.addItem("全部領域", "ALL")
+        self.domain_filter.addItem("全部领域", "ALL")
         for dom in self.grammar.domains:
             self.domain_filter.addItem(dom, dom)
         self.domain_filter.currentIndexChanged.connect(self._refresh_grammar_list)
         filter_row.addWidget(self.domain_filter)
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("搜尋句型、接續或中文關鍵字…")
+        self.search_edit.setPlaceholderText("搜索句型、接续或中文关键字…")
         self.search_edit.textChanged.connect(self._refresh_grammar_list)
         filter_row.addWidget(self.search_edit, 1)
 
@@ -274,18 +283,18 @@ class LearningBlueprintDialog(QDialog):
         dl.addWidget(self.grammar_detail, 1)
 
         act_row = QHBoxLayout()
-        self.mark_mastered_btn = QPushButton("標記已掌握")
+        self.mark_mastered_btn = QPushButton("标记已掌握")
         self.mark_mastered_btn.setEnabled(False)
         self.mark_mastered_btn.clicked.connect(self._toggle_mastered)
         act_row.addWidget(self.mark_mastered_btn)
 
-        self.mine_grammar_btn = QPushButton("收錄語法卡")
+        self.mine_grammar_btn = QPushButton("收录语法卡")
         self.mine_grammar_btn.setObjectName("MineBtn")
         self.mine_grammar_btn.setEnabled(False)
         self.mine_grammar_btn.clicked.connect(self._mine_selected_grammar)
         act_row.addWidget(self.mine_grammar_btn)
-        official_exam = QPushButton("JLPT 官方試題")
-        official_exam.setToolTip("連線開啟 N5 到 N1 的官方問題集與聽力")
+        official_exam = QPushButton("JLPT 官方试题")
+        official_exam.setToolTip("连线打开 N5 到 N1 的官方问题集与听力")
         official_exam.clicked.connect(lambda: QDesktopServices.openUrl(
             QUrl("https://www.jlpt.jp/samples/sampleindex.html")))
         act_row.addWidget(official_exam)
@@ -304,14 +313,14 @@ class LearningBlueprintDialog(QDialog):
         mastered_grammar = sum(1 for v in self._progress_map.values() if v.get("status") == "mastered")
         total_grammar = len(self.grammar.patterns)
 
-        self.lbl_vocab.setText(soften_rich_html(f"Anki 已知詞：<b>{self.known_words_count:,}</b>"))
-        self.lbl_sentences.setText(soften_rich_html(f"已讀台詞：<b>{sentences_read:,}</b> 句"))
-        self.lbl_grammar_total.setText(soften_rich_html(f"語法進度：<b>{seen_grammar}/{total_grammar}</b>（掌握 {mastered_grammar}）"))
+        self.lbl_vocab.setText(soften_rich_html(f"Anki 已知词：<b>{self.known_words_count:,}</b>"))
+        self.lbl_sentences.setText(soften_rich_html(f"已读台词：<b>{sentences_read:,}</b> 句"))
+        self.lbl_grammar_total.setText(soften_rich_html(f"语法进度：<b>{seen_grammar}/{total_grammar}</b>（掌握 {mastered_grammar}）"))
 
         stage_short = {
-            "lv1": "Lv.1 破冰期：主攻 N5＋口語縮略",
+            "lv1": "Lv.1 破冰期：主攻 N5＋口语缩略",
             "lv2": "Lv.2 沉浸期：主攻 1T 句卡＋N4/N3",
-            "lv3": "Lv.3 單語期：主攻日日釋義＋N2/N1",
+            "lv3": "Lv.3 单语期：主攻日日释义＋N2/N1",
         }
         self.lbl_stage_tip.setText(stage_short.get(self.stage_mode, stage_short["lv2"]))
 
@@ -346,7 +355,7 @@ class LearningBlueprintDialog(QDialog):
                 continue
             if lv_filt == "UNMASTERED" and status == "mastered":
                 continue
-            if lv_filt in ("N5", "N4", "N3", "N2", "N1", "口語") and pat["level"] != lv_filt:
+            if lv_filt in ("N5", "N4", "N3", "N2", "N1", "口语") and pat["level"] != lv_filt:
                 continue
             if dom_filt != "ALL" and pat.get("category") != dom_filt:
                 continue
@@ -394,7 +403,7 @@ class LearningBlueprintDialog(QDialog):
         last_ex = str(prog.get("last_example") or "")
         last_src = str(prog.get("last_source") or "")
 
-        self.mark_mastered_btn.setText("取消已掌握" if status == "mastered" else "標記已掌握")
+        self.mark_mastered_btn.setText("取消已掌握" if status == "mastered" else "标记已掌握")
 
         p = get_palette(self.theme_name)
         seen_html = ""
@@ -403,7 +412,7 @@ class LearningBlueprintDialog(QDialog):
             seen_html = (
                 f'<div style="margin-top:10px; padding:9px 12px; background:{p.pill_ok_bg}; '
                 f'color:{p.pill_ok_fg}; border-radius:8px;">'
-                f'<div style="font-size:12px; font-weight:500; margin-bottom:2px;">實戰遇見 {seen_cnt} 次{src_txt}</div>'
+                f'<div style="font-size:12px; font-weight:500; margin-bottom:2px;">实战遇见 {seen_cnt} 次{src_txt}</div>'
                 f'<div style="font-size:14.5px;">{html.escape(last_ex)}</div>'
                 f"</div>"
             )
@@ -413,7 +422,7 @@ class LearningBlueprintDialog(QDialog):
             f'<div style="font-size:12px; color:{p.text_muted}; margin-bottom:10px;">{html.escape(pat["category"])}</div>'
             f'<p><big>{html.escape(pat["example"])}</big></p>'
             f'<p>{html.escape(pat["meaning"])}</p>'
-            f'<p><b>前面怎麼接</b><br>{html.escape(pat["formula"])}</p>'
+            f'<p><b>前面怎么接</b><br>{html.escape(pat["formula"])}</p>'
             f"{seen_html}"
         )
 
@@ -438,7 +447,7 @@ class LearningBlueprintDialog(QDialog):
         example = prog.get("last_example")
         translation = ""
         if not example:
-            # 內建例句將中譯附於全形括號中。遊戲實句的括號屬於原文。
+            # 内建例句将中译附于全形括号中。游戏实句的括号属于原文。
             example, _, gloss = self._selected_pattern["example"].partition("（")
             translation = gloss.removesuffix("）")
         self.mine_grammar_requested.emit(self._selected_pattern, example, translation)

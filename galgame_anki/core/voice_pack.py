@@ -1,15 +1,15 @@
-"""解包遊戲劇本↔純淨聲優人聲對照引擎（0% BGM、0% 音效、支援 Kirikiri XP3 直讀與已解包資料夾）。
+"""解包游戏剧本↔纯净声优人声对照引擎（0% BGM、0% 音效、支援 Kirikiri XP3 直读与已解包文件夹）。
 
 核心能力：
-1. **Kirikiri XP3 (.xp3 + CxDec + PSB .scn) 免拆滿硬碟直讀索引**：
-   直接掃描遊戲目錄中的 `.xp3` 封包建立 SQLite 對照索引（僅佔約 2 MB），
-   製卡或試聽時即時從封包抽出單一 `.opus` / `.ogg` / `.wav` 聲優原聲並轉成乾淨 `.mp3`。
-2. **通用已解包資料夾掛載**：
-   支援透過 GARbro / FreeMote / KrkrExtract 解包後的目錄（`.scn.json`、`.scn`、`.ks` 與 `.ogg`/`.opus`/`.wav`/`.mp3`）。
-3. **劇情進度游標追蹤防撞車**：
-   遇到「……うん」「はい」等重複短句時，優先比對距離目前遊玩進度最近的那一句，避免配錯音檔。
-4. **區分旁白與未配音句子**：
-   命中劇本但該句為旁白無語音時，明確回報 `has_voice=False`（避免誤錄純 BGM）。
+1. **Kirikiri XP3 (.xp3 + CxDec + PSB .scn) 免拆满硬碟直读索引**：
+   直接扫描游戏目录中的 `.xp3` 封包建立 SQLite 对照索引（仅占约 2 MB），
+   制卡或试听时即时从封包抽出单一 `.opus` / `.ogg` / `.wav` 声优原声并转成干净 `.mp3`。
+2. **通用已解包文件夹挂载**：
+   支援通过 GARbro / FreeMote / KrkrExtract 解包后的目录（`.scn.json`、`.scn`、`.ks` 与 `.ogg`/`.opus`/`.wav`/`.mp3`）。
+3. **剧情进度光标追踪防撞车**：
+   遇到「……うん」「はい」等重复短句时，优先比对距离目前游玩进度最近的那一句，避免配错音档。
+4. **区分旁白与未配音句子**：
+   命中剧本但该句为旁白无语音时，明确回报 `has_voice=False`（避免误录纯 BGM）。
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ _GENERIC_VOICE_PREFIXES = frozenset(
     {"vo", "voice", "cv", "se", "sys", "bgm", "track", "snd", "audio", "line", "msg", "snd"}
 )
 _VOICE_CHAR_PREFIX_RE = re.compile(r"^([A-Za-z]{2,6})[_-]")
-_MYSTERY_SPEAKERS = frozenset({"", "？？？", "???", "？", "?", "みんな", "全員", "一同", "声"})
+_MYSTERY_SPEAKERS = frozenset({"", "？？？", "???", "？", "?", "みんな", "全员", "一同", "声"})
 _STRIP_RUBY_KS_RE = re.compile(r"\[[^\]]*\]")
 _WS_RE = re.compile(r"[\s\u3000・]+")
 _OUTER_QUOTE_RE = re.compile(r"^[「『（(【\[]+|[」』）)】\]]+$")
@@ -65,13 +65,13 @@ def default_voice_packs_db_path() -> Path:
 
 
 def normalize_dialogue_for_match(text: str) -> tuple[str, str]:
-    """回傳 `(norm_exact, norm_core)` 以兼容有／無書名號、換行、說話者前綴與注音標記的台詞比對。"""
+    """返回 `(norm_exact, norm_core)` 以兼容有／无书名号、换行、说话者前缀与注音标记的台词比对。"""
     cleaned = clean_psb_dialogue_text(text)
     cleaned = _WS_RE.sub("", cleaned)
     if not cleaned:
         return "", ""
 
-    # 若 Hook 連帶抓到「キャサリン「起きた？」」形式，抽取引號主體作為核心比對鍵
+    # 若 Hook 连带抓到「キャサリン「起きた？」」形式，抽取引号主体作为核心比对键
     core = cleaned
     for q_open, q_close in (("「", "」"), ("『", "』"), ("（", "）")):
         qi = core.find(q_open)
@@ -96,7 +96,7 @@ class VoicePackSummary:
 
 @dataclass
 class VoiceCharacterGroup:
-    """單一角色的純人聲分類（嚴格僅含單人獨白，不混入多人合聲或其他角色）。"""
+    """单一角色的纯人声分类（严格仅含单人独白，不混入多人合声或其他角色）。"""
 
     char_key: str
     display_name: str
@@ -106,7 +106,7 @@ class VoiceCharacterGroup:
 
 
 def classify_solo_line_character(speaker: str, voice_id: str) -> tuple[str, str]:
-    """依語音檔前綴或說話者名稱歸類單人台詞，回傳 `(char_key, voice_prefix)`。"""
+    """依语音档前缀或说话者名称归类单人台词，返回 `(char_key, voice_prefix)`。"""
     stem = Path(voice_id).stem
     m = _VOICE_CHAR_PREFIX_RE.match(stem)
     if m:
@@ -116,14 +116,14 @@ def classify_solo_line_character(speaker: str, voice_id: str) -> tuple[str, str]
     spk = (speaker or "").strip()
     if spk and spk not in _MYSTERY_SPEAKERS:
         return f"spk:{spk}", ""
-    return "spk:未標記角色", ""
+    return "spk:未标记角色", ""
 
 
 _KS_BREAK_RE = re.compile(r"\[(?:p|l|plc)(?:\b|\])", re.IGNORECASE)
 
 
 def _decode_ks_bytes(raw: bytes) -> str:
-    """依序以 UTF-16LE BOM、UTF-8、CP932 (Shift-JIS) 解碼 Kirikiri `.ks` 腳本。"""
+    """依序以 UTF-16LE BOM、UTF-8、CP932 (Shift-JIS) 解码 Kirikiri `.ks` 脚本。"""
     if raw.startswith(b"\xff\xfe"):
         return raw.decode("utf-16le", errors="ignore")
     if raw.startswith(b"\xef\xbb\xbf"):
@@ -139,7 +139,7 @@ def _escape_sql_like(text: str) -> str:
 
 
 def _decode_audio_bytes_to_pcm24k(audio_bytes: bytes, ext: str = ".ogg") -> bytes:
-    """將單一語音位元組解碼為 24kHz mono s16le PCM（供無縫拼接濃縮聽力與計算精確 LRC 時間戳）。"""
+    """将单一语音位元组解码为 24kHz mono s16le PCM（供无缝拼接浓缩听力与计算精确 LRC 时间戳）。"""
     if not audio_bytes:
         return b""
     suffix = ext.lower() if ext.startswith(".") else f".{ext.lower()}"
@@ -203,7 +203,7 @@ class MatchedVoiceResult:
 
 
 def _encode_audio_bytes_to_mp3(audio_bytes: bytes, ext: str = ".ogg") -> bytes | None:
-    """將單一或串流語音位元組轉為 24kHz mono 64kbps MP3（支援 Opus/Ogg/WAV）。"""
+    """将单一或串流语音位元组转为 24kHz mono 64kbps MP3（支援 Opus/Ogg/WAV）。"""
     if not audio_bytes:
         return None
     suffix = ext.lower() if ext.startswith(".") else f".{ext.lower()}"
@@ -242,7 +242,7 @@ def _encode_audio_bytes_to_mp3(audio_bytes: bytes, ext: str = ".ogg") -> bytes |
 
 
 def _mix_multi_audio_to_mp3(items: list[tuple[bytes, str]]) -> bytes | None:
-    """合聲台詞專用：把多個角色純人聲混音為單一 24kHz mono MP3。"""
+    """合声台词专用：把多个角色纯人声混音为单一 24kHz mono MP3。"""
     if not items:
         return None
     if len(items) == 1:
@@ -287,7 +287,7 @@ def _mix_multi_audio_to_mp3(items: list[tuple[bytes, str]]) -> bytes | None:
 
 
 def _extract_dialogues_from_ks(text: str, scene_file: str, start_seq: int = 0) -> list[PsbDialogueEntry]:
-    """從明文 Kirikiri `.ks` 腳本解析台詞與緊鄰的語音標籤。"""
+    """从明文 Kirikiri `.ks` 脚本解析台词与紧邻的语音标签。"""
     entries: list[PsbDialogueEntry] = []
     seq = start_seq
     pending_voices: list[str] = []
@@ -327,7 +327,7 @@ def _extract_dialogues_from_ks(text: str, scene_file: str, start_seq: int = 0) -
                     pending_voices.append(vid)
         if ln.startswith("*") or ln.startswith("@"):
             continue
-        # 移除行內標籤後檢查是否剩餘台詞文字（以獨立標籤界定 [p]/[l]/[plc]，避免誤切 [playse]/[layer]）
+        # 移除行内标签后检查是否剩余台词文字（以独立标签界定 [p]/[l]/[plc]，避免误切 [playse]/[layer]）
         stripped = _STRIP_RUBY_KS_RE.sub("", ln).strip()
         has_break = bool(_KS_BREAK_RE.search(ln))
         if stripped:
@@ -341,7 +341,7 @@ def _extract_dialogues_from_ks(text: str, scene_file: str, start_seq: int = 0) -
 
 
 class VoicePackManager:
-    """管理所有遊戲的純淨人聲索引（SQLite 持久化）＋ 執行期語音配對與擷取。"""
+    """管理所有游戏的纯净人声索引（SQLite 持久化）＋ 执行期语音配对与截取。"""
 
     def __init__(self, db_path: Path | None = None) -> None:
         self.db_path = db_path or default_voice_packs_db_path()
@@ -449,7 +449,7 @@ class VoicePackManager:
         game_name: str = "",
         exe_path: str = "",
     ) -> VoicePackSummary | None:
-        """根據當前遊戲名稱或執行檔路徑自動配對已建立的純人聲索引包。"""
+        """根据当前游戏名称或执行档路径自动配对已建立的纯人声索引包。"""
         packs = self.list_packs()
         if not packs:
             return None
@@ -471,7 +471,7 @@ class VoicePackManager:
         self._cursors[pack_id] = 0
 
     def detect_game_dir_capabilities(self, game_dir: Path) -> dict[str, Any]:
-        """檢查資料夾是否包含 Kirikiri `.xp3` 封包或已解包劇本與語音。"""
+        """检查文件夹是否包含 Kirikiri `.xp3` 封包或已解包剧本与语音。"""
         xp3_files = sorted(game_dir.glob("*.xp3")) if game_dir.is_dir() else []
         loose_scripts = []
         loose_audio_cnt = 0
@@ -499,10 +499,10 @@ class VoicePackManager:
         formats_dat_path: Path | None = None,
         progress_cb: Callable[[str], None] | None = None,
     ) -> VoicePackSummary:
-        """一鍵對遊戲目錄建立「劇本台詞 ↔ 純淨人聲」索引（支援 XP3 直讀與已解包目錄）。"""
+        """一键对游戏目录建立「剧本台词 ↔ 纯净人声」索引（支援 XP3 直读与已解包目录）。"""
         game_dir = game_dir.resolve()
         if not game_dir.is_dir():
-            raise FileNotFoundError(f"找不到遊戲目錄：{game_dir}")
+            raise FileNotFoundError(f"找不到游戏目录：{game_dir}")
 
         xp3_files = sorted(game_dir.glob("*.xp3"))
         if xp3_files:
@@ -522,7 +522,7 @@ class VoicePackManager:
 
         for xp3 in xp3_files:
             if progress_cb:
-                progress_cb(f"正在掃描封包索引：{xp3.name}...")
+                progress_cb(f"正在扫描封包索引：{xp3.name}...")
             try:
                 entries = list_xp3_entries(xp3)
             except Exception:
@@ -547,17 +547,17 @@ class VoicePackManager:
                     script_metas.append(m)
 
         if not script_metas:
-            # 若 .xp3 內無劇本（例如加密或外部腳本），嘗試回退掃描目錄下已解包檔案
+            # 若 .xp3 内无剧本（例如加密或外部脚本），尝试回退扫描目录下已解包文件
             return self._index_unpacked_dir(game_dir, progress_cb)
 
-        # 優先讀取 .scn (PSB 完整劇情腳本)，若全遊戲無 .scn 再讀取 .ks
+        # 优先读取 .scn (PSB 完整剧情脚本)，若全游戏无 .scn 再读取 .ks
         scn_metas = sorted((m for m in script_metas if m.internal_name.lower().endswith(".scn")), key=lambda x: x.internal_name)
         chosen_metas = scn_metas if scn_metas else sorted(script_metas, key=lambda x: x.internal_name)
 
         scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=formats_dat_path)
         if scheme is None and (has_protected_audio or any(meta.flags for meta in chosen_metas)):
             if progress_cb:
-                progress_cb("尚未在本機找到該遊戲的解密參數，嘗試檢查／下載 Formats.dat...")
+                progress_cb("尚未在本机找到该游戏的解密参数，尝试检查／下载 Formats.dat...")
             dat_file = ensure_formats_dat(formats_dat_path, progress_cb=progress_cb)
             scheme = find_cx_scheme_for_game(game_dir, formats_dat_path=dat_file)
 
@@ -581,7 +581,7 @@ class VoicePackManager:
         seq_cursor = 0
         for idx, sm in enumerate(chosen_metas, start=1):
             if progress_cb and (idx == 1 or idx % 5 == 0 or idx == len(chosen_metas)):
-                progress_cb(f"正在解析劇本與語音關聯 ({idx}/{len(chosen_metas)})：{sm.internal_name}")
+                progress_cb(f"正在解析剧本与语音关联 ({idx}/{len(chosen_metas)})：{sm.internal_name}")
             raw_bytes = read_xp3_entry_bytes(sm, decryptor=decryptor)
             if sm.internal_name.lower().endswith(".scn"):
                 try:
@@ -599,7 +599,7 @@ class VoicePackManager:
 
         if not lines:
             raise RuntimeError(
-                f"在 {game_dir.name} 的 XP3 中無法解析到日文劇本（可能需要其他解密外掛，或請改用 GARbro/FreeMote 解包資料夾）。"
+                f"在 {game_dir.name} 的 XP3 中无法解析到日文剧本（可能需要其他解密插件，或请改用 GARbro/FreeMote 解包文件夹）。"
             )
 
         game_name = scheme.title if scheme else game_dir.name
@@ -618,7 +618,7 @@ class VoicePackManager:
         progress_cb: Callable[[str], None] | None,
     ) -> VoicePackSummary:
         if progress_cb:
-            progress_cb(f"正在掃描已解包資料夾：{game_dir.name}...")
+            progress_cb(f"正在扫描已解包文件夹：{game_dir.name}...")
 
         assets: list[tuple[str, str, str, str, int, int, int, str]] = []
         scn_json_files: list[Path] = []
@@ -673,8 +673,8 @@ class VoicePackManager:
 
         if not lines or not assets:
             raise RuntimeError(
-                f"資料夾內缺少可用的劇本或語音檔（找到劇本句 {len(lines)} 筆、語音檔 {len(assets)} 筆）。\n"
-                "請選擇包含 `.xp3` 封包的遊戲本體目錄，或已解包出 `.scn` / `.scn.json` / `.ks` ＋ `.ogg`/`.opus` 的資料夾。"
+                f"文件夹内缺少可用的剧本或语音档（找到剧本句 {len(lines)} 笔、语音档 {len(assets)} 笔）。\n"
+                "请选择包含 `.xp3` 封包的游戏本体目录，或已解包出 `.scn` / `.scn.json` / `.ks` ＋ `.ogg`/`.opus` 的文件夹。"
             )
 
         return self._save_pack(
@@ -860,7 +860,7 @@ class VoicePackManager:
         game_name: str = "",
         exe_path: str = "",
     ) -> MatchedVoiceResult:
-        """比對台詞並從遊戲本體／解包資源即時抽出純淨聲優原聲 MP3（0% BGM）。"""
+        """比对台词并从游戏本体／解包资源即时抽出纯净声优原声 MP3（0% BGM）。"""
         if not text or not text.strip():
             return MatchedVoiceResult(matched_line=False)
 
@@ -892,7 +892,7 @@ class VoicePackManager:
                     (pack.pack_id, n_core),
                 ).fetchall()
             if not rows and len(n_core) >= 8:
-                # 備援子字串比對：容許 Hook 前後多夾雜少許符號或局部行斷開（跳脫 LIKE 萬用字元）
+                # 备援子字串比对：容许 Hook 前后多夹杂少许符号或局部行断开（跳脱 LIKE 万用字元）
                 rows = self._conn.execute(
                     "SELECT seq_index, speaker, voice_ids_json, translation FROM dialogue_lines "
                     "WHERE pack_id = ? AND norm_core LIKE ? ESCAPE '\\' LIMIT 10",
@@ -905,7 +905,7 @@ class VoicePackManager:
         best = self._pick_best_candidate(pack.pack_id, rows)
         seq = int(best["seq_index"])
         cur = self._cursors.get(pack.pack_id, 0)
-        # 只有單一命中或與當前遊玩游標距離合理時推進游標，防止極短詞跳走章節
+        # 只有单一命中或与当前游玩光标距离合理时推进光标，防止极短词跳走章节
         if len(rows) == 1 or abs(seq - cur) <= 150 or cur == 0:
             self._cursors[pack.pack_id] = seq
 
@@ -992,7 +992,7 @@ class VoicePackManager:
         output_dir: Path,
         progress_cb: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
-        """將該索引包的純淨語音原檔與台詞對照 JSON 實體匯出至指定資料夾。"""
+        """将该索引包的纯净语音原档与台词对照 JSON 实体导出至指定文件夹。"""
         output_dir.mkdir(parents=True, exist_ok=True)
         voice_dir = output_dir / "voice"
         voice_dir.mkdir(parents=True, exist_ok=True)
@@ -1013,7 +1013,7 @@ class VoicePackManager:
         exported_voices = 0
         for idx, row in enumerate(assets, start=1):
             if progress_cb and (idx == 1 or idx % 200 == 0 or idx == len(assets)):
-                progress_cb(f"正在匯出純淨語音檔 ({idx}/{len(assets)})...")
+                progress_cb(f"正在导出纯净语音档 ({idx}/{len(assets)})...")
             iname = Path(str(row["internal_name"] or f"{row['stem_lower']}{row['ext']}")).name
             dest = voice_dir / iname
             if row["disk_path"]:
@@ -1054,7 +1054,7 @@ class VoicePackManager:
         }
 
     def list_pack_scenes(self, pack_id: str) -> list[str]:
-        """依劇情先後順序列出該遊戲索引中的所有章節／劇本檔名。"""
+        """依剧情先后顺序列出该游戏索引中的所有章节／剧本档名。"""
         with self._lock:
             rows = self._conn.execute(
                 "SELECT scene_file FROM dialogue_lines "
@@ -1070,7 +1070,7 @@ class VoicePackManager:
         lemma: str,
         limit: int = 8,
     ) -> list[dict[str, str]]:
-        """執行緒安全地查詢同作品進度以內包含指定詞彙的防劇透例句（供聯想記憶樹呼叫）。"""
+        """线程安全地查询同作品进度以内包含指定词汇的防剧透例句（供联想记忆树呼叫）。"""
         if not pack_id or not lemma or len(lemma) < 2:
             return []
         like_arg = f"%{_escape_sql_like(lemma)}%"
@@ -1148,7 +1148,7 @@ class VoicePackManager:
         start_scene: str = "",
         end_scene: str = "",
     ) -> list[VoiceCharacterGroup]:
-        """統計該遊戲（或指定章節範圍）內各角色的純獨白配音數量（嚴格排除多人合聲，絕不混音）。"""
+        """统计该游戏（或指定章节范围）内各角色的纯独白配音数量（严格排除多人合声，绝不混音）。"""
         min_seq, max_seq = self._scene_seq_bounds(pack_id, start_scene, end_scene)
         sql = (
             "SELECT scene_file, speaker, voice_ids_json FROM dialogue_lines "
@@ -1180,7 +1180,7 @@ class VoicePackManager:
 
         for r in rows:
             vids = [str(v) for v in (json.loads(r["voice_ids_json"] or "[]")) if v]
-            # 嚴格只取單人獨白：絕不把 2 位以上角色的合聲混入個人角色音軌！
+            # 严格只取单人独白：绝不把 2 位以上角色的合声混入个人角色音轨！
             if len(vids) != 1:
                 continue
             vid = vids[0]
@@ -1224,7 +1224,7 @@ class VoicePackManager:
         voiced_only: bool = True,
         char_key: str = "",
     ) -> list[dict[str, Any]]:
-        """讀取遊戲劇本台詞（支援章節防劇透篩選、只看有純人聲、只看指定角色）。"""
+        """读取游戏剧本台词（支援章节防剧透筛选、只看有纯人声、只看指定角色）。"""
         min_seq, max_seq = self._scene_seq_bounds(pack_id, start_scene, end_scene)
         sql = (
             "SELECT seq_index, scene_file, speaker, clean_text, voice_ids_json, translation "
@@ -1265,7 +1265,7 @@ class VoicePackManager:
             if len(vids) == 1:
                 line_ckey, _ = classify_solo_line_character(spk, vids[0])
             if char_key:
-                # 若指定特定角色，嚴格僅回傳該角色的單人獨白，不混入他人
+                # 若指定特定角色，严格仅返回该角色的单人独白，不混入他人
                 if len(vids) != 1 or line_ckey != char_key:
                     continue
             out.append(
@@ -1286,7 +1286,7 @@ class VoicePackManager:
         pack_id: str,
         voice_ids: list[str],
     ) -> tuple[bytes, str] | None:
-        """依指定的 voice_ids 直接從封包／解包目錄抽出乾淨 MP3（供 1T 句庫即時試聽與製卡使用）。"""
+        """依指定的 voice_ids 直接从封包／解包目录抽出干净 MP3（供 1T 句库即时试听与制卡使用）。"""
         raw_assets: list[tuple[bytes, str]] = []
         for vid in voice_ids:
             loaded = self._load_asset_bytes(pack_id, vid)
@@ -1312,16 +1312,16 @@ class VoicePackManager:
         write_lrc: bool = True,
         progress_cb: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
-        """按人物獨立匯出「濃縮純人聲被動聽力 MP3」（絕不將不同角色的聲音混在同一個音檔裡！）。
+        """按人物独立导出「浓缩纯人声被动听力 MP3」（绝不将不同角色的声音混在同一个音档里！）。
 
-        若勾選多位角色，會於 `output_dir` 中為每位角色各自輸出獨立的 `.mp3` 與同步 `.lrc` 台詞字幕。
+        若勾选多位角色，会于 `output_dir` 中为每位角色各自输出独立的 `.mp3` 与同步 `.lrc` 台词字幕。
         """
         if not char_keys:
-            raise ValueError("請至少選擇 1 位角色進行匯出。")
+            raise ValueError("请至少选择 1 位角色进行导出。")
 
         packs = [p for p in self.list_packs() if p.pack_id == pack_id]
         if not packs:
-            raise ValueError(f"找不到指定的純人聲索引包：{pack_id}")
+            raise ValueError(f"找不到指定的纯人声索引包：{pack_id}")
         pack = packs[0]
 
         all_chars = {
@@ -1353,15 +1353,15 @@ class VoicePackManager:
             if not lines:
                 continue
 
-            base_name = f"{_safe_filename_part(pack.game_name)}_{_safe_filename_part(char_name)}{scene_suffix}_純人聲"
+            base_name = f"{_safe_filename_part(pack.game_name)}_{_safe_filename_part(char_name)}{scene_suffix}_纯人声"
             mp3_path = output_dir / f"{base_name}.mp3"
             lrc_path = output_dir / f"{base_name}.lrc"
-            txt_path = output_dir / f"{base_name}_台詞清單.txt"
+            txt_path = output_dir / f"{base_name}_台词清单.txt"
 
             if progress_cb:
-                progress_cb(f"[{char_idx}/{len(char_keys)}] 正在解碼「{char_name}」的 {len(lines)} 句純人聲...")
+                progress_cb(f"[{char_idx}/{len(char_keys)}] 正在解码「{char_name}」的 {len(lines)} 句纯人声...")
 
-            # 以暫存檔接收 stderr，防止長匯出過程 FFmpeg stderr 管線寫滿 64 KB 造成死鎖
+            # 以暂存档接收 stderr，防止长导出过程 FFmpeg stderr 管线写满 64 KB 造成死锁
             stderr_fd, stderr_str = tempfile.mkstemp(prefix="galanki_fferr_", suffix=".log")
             stderr_path = Path(stderr_str)
             stderr_fh = open(stderr_fd, "wb")
@@ -1390,11 +1390,11 @@ class VoicePackManager:
             )
 
             lrc_lines: list[str] = [
-                f"[ti:{pack.game_name} - {char_name} 純人聲濃縮聽力]",
+                f"[ti:{pack.game_name} - {char_name} 纯人声浓缩听力]",
                 f"[ar:{char_name}]",
                 f"[al:{pack.game_name}]",
             ]
-            txt_lines: list[str] = [f"# {pack.game_name} — {char_name} 純人聲濃縮聽力 ({len(lines)} 句)\n"]
+            txt_lines: list[str] = [f"# {pack.game_name} — {char_name} 纯人声浓缩听力 ({len(lines)} 句)\n"]
 
             elapsed_sec = 0.0
             written_lines = 0
@@ -1438,14 +1438,14 @@ class VoicePackManager:
                         if progress_cb:
                             done = min(b_start + len(batch), len(lines))
                             progress_cb(
-                                f"[{char_idx}/{len(char_keys)}] 「{char_name}」進度 {done}/{len(lines)} 句 ({elapsed_sec / 60:.1f} 分鐘)..."
+                                f"[{char_idx}/{len(char_keys)}] 「{char_name}」进度 {done}/{len(lines)} 句 ({elapsed_sec / 60:.1f} 分钟)..."
                             )
                 enc.stdin.close()
                 rc = enc.wait(timeout=60)
                 stderr_fh.close()
                 stderr_txt = stderr_path.read_text(encoding="utf-8", errors="ignore").strip() if stderr_path.exists() else ""
                 if rc != 0:
-                    raise RuntimeError(f"FFmpeg 編碼「{char_name}」失敗：{stderr_txt}")
+                    raise RuntimeError(f"FFmpeg 编码「{char_name}」失败：{stderr_txt}")
             except Exception:
                 try:
                     if enc.stdin and not enc.stdin.closed:
@@ -1494,7 +1494,7 @@ class VoicePackManager:
             )
 
         if not exported_files:
-            raise RuntimeError("所選角色在指定章節範圍內沒有可匯出的純人聲。")
+            raise RuntimeError("所选角色在指定章节范围内没有可导出的纯人声。")
 
         return {
             "output_dir": str(output_dir),

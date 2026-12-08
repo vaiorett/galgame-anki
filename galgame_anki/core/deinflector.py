@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from galgame_anki.core.zh_convert import to_simplified_zh_preserving_jp
+
 # 詞性規則位元旗標
 RULE_NONE = 0
 RULE_V1 = 1 << 0        # 一段動詞 (る結尾)
@@ -46,7 +48,7 @@ def _build_rules() -> list[DeinflectRule]:
     rules: list[DeinflectRule] = []
 
     def add(kana_in: str, kana_out: str, r_in: int, r_out: int, reason: str) -> None:
-        rules.append(DeinflectRule(kana_in, kana_out, r_in, r_out, reason))
+        rules.append(DeinflectRule(kana_in, kana_out, r_in, r_out, to_simplified_zh_preserving_jp(reason)))
 
     # --- 1. 丁寧形 (〜ます體系) ---
     polite_suffixes = [

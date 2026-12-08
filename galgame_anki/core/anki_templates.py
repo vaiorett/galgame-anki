@@ -1,10 +1,10 @@
-"""Refold 三階段「登樓撤梯」習得型 Anki 卡片模板（嚴格沿用 Anki 原生默認日間/夜間主題）。
+"""Refold 三阶段「登楼撤梯」习得型 Anki 卡片模板（严格沿用 Anki 原生默认日间/夜间主题）。
 
-嚴格還原 galgame.dev/topic/639 方法論與 SuperMemo 最小資訊原則：
-- 音畫情景優先（聲優原聲 + 當下遊戲/動畫 CG 截圖直接喚醒劇情記憶）
-- Lv.1 五十音與讀音破冰：正面先自己念 → 背面超大平假名讀音 + 極簡 1 行核心意思 + 原聲跟讀
-- Lv.2 精細沉浸 1T 句卡：正面純粹原句【焦點詞】→ 背面音畫 + 精煉 1 條本句釋義 + 本句語境理解 + 語序句型骨架
-- Lv.3 登樓撤梯單語思維：背面以精煉日日單語釋義為主，雙語與整句理解自動收進安全網折疊區
+严格还原 galgame.dev/topic/639 方法论与 SuperMemo 最小信息原则：
+- 音画情景优先（声优原声 + 当下游戏/动画 CG 截图直接唤醒剧情记忆）
+- Lv.1 五十音与读音破冰：正面先自己念 → 背面超大平假名读音 + 极简 1 行核心意思 + 原声跟读
+- Lv.2 精细沉浸 1T 句卡：正面纯粹原句【焦点词】→ 背面音画 + 精炼 1 条本句释义 + 本句语境理解 + 语序句型骨架
+- Lv.3 登楼撤梯单语思维：背面以精炼日日单语释义为主，双语与整句理解自动收进安全网折叠区
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ NOTE_FIELDS: list[str] = [
     "WordUsage",
 ]
 
-# 嚴格繼承 Anki 原生默認底色與文字色（日間/夜間模式自動融合，絕不硬寫突兀色塊）
+# 严格继承 Anki 原生默认底色与文字色（日间/夜间模式自动融合，绝不硬写突兀色块）
 CARD_CSS = """
 .card {
   font-family: "Noto Sans CJK JP", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
@@ -104,7 +104,7 @@ ruby rt {
   margin: 14px 0;
 }
 
-/* Lv.1 破冰超大讀音焦點 */
+/* Lv.1 破冰超大读音焦点 */
 .lv1-reading-hero {
   font-size: 32px;
   font-weight: 500;
@@ -138,7 +138,7 @@ ruby rt {
   opacity: 0.78;
 }
 
-/* AJATT 風格高低音調視覺曲線與四型語義色（嚴格相容 Anki 原生日間／夜間主題） */
+/* AJATT 风格高低音调视觉曲线与四型语义色（严格相容 Anki 原生日间／夜间主题） */
 .pitch-graph-row {
   display: flex;
   flex-wrap: wrap;
@@ -272,7 +272,7 @@ details.fold-box summary {
   margin: 2px 0;
 }
 
-/* 三階段精準分層（登樓撤梯） */
+/* 三阶段精准分层（登楼撤梯） */
 .stage-lv1 .lv23-only { display: none; }
 .stage-lv2 .lv1-only, .stage-lv3 .lv1-only { display: none; }
 .stage-lv1 .primary-mono, .stage-lv2 .primary-mono { display: none; }
@@ -295,7 +295,7 @@ FRONT_TEMPLATE = """
   {{#SentenceFurigana}}
   <div class="lv1-only">
     <details class="fold-box">
-      <summary>先自己念念看，卡住再展開假名提示（Lv.1）</summary>
+      <summary>先自己念念看，卡住再展开假名提示（Lv.1）</summary>
       <div class="furigana-hint">{{SentenceFurigana}}</div>
     </details>
   </div>
@@ -318,13 +318,13 @@ BACK_TEMPLATE = r"""
     <span>{{StageMode}}</span>
   </div>
 
-  <!-- 原句與精準假名讀音 -->
+  <!-- 原句与精准假名读音 -->
   <div class="sentence-box" id="gal-sentence-back">{{Sentence}}</div>
   {{#SentenceFurigana}}
   <div class="furigana-hint">{{SentenceFurigana}}</div>
   {{/SentenceFurigana}}
 
-  <!-- 音畫情景記憶核心（聲優原聲 + 當下遊戲/動畫畫面 CG） -->
+  <!-- 音画情景记忆核心（声优原声 + 当下游戏/动画画面 CG） -->
   {{#SentenceAudio}}
   <div class="audio-row">{{SentenceAudio}}</div>
   {{/SentenceAudio}}
@@ -335,7 +335,7 @@ BACK_TEMPLATE = r"""
 
   <hr class="divider">
 
-  <!-- Lv.1 專屬：超大平假名讀音焦點（對應攻略階段一） -->
+  <!-- Lv.1 专属：超大平假名读音焦点（对应攻略阶段一） -->
   <div class="lv1-only">
     {{#TargetReading}}<div class="lv1-reading-hero">{{TargetReading}}</div>{{/TargetReading}}
     <div class="word-header">
@@ -344,58 +344,58 @@ BACK_TEMPLATE = r"""
     </div>
   </div>
 
-  <!-- Lv.2 / Lv.3 詞頭 -->
+  <!-- Lv.2 / Lv.3 词头 -->
   <div class="lv23-only word-header">
     <span class="target-word">{{TargetWord}}</span>
     {{#TargetReading}}<span class="target-reading">「{{TargetReading}}」</span>{{/TargetReading}}
     {{#PitchAccent}}<span class="pitch-badge">[{{PitchAccent}}]</span>{{/PitchAccent}}
   </div>
 
-  <!-- AJATT 風格高低音調視覺曲線（支援既有舊卡自動於瀏覽器即時渲染 SVG） -->
+  <!-- AJATT 风格高低音调视觉曲线（支持既有旧卡自动在浏览器实时渲染 SVG） -->
   <div class="pitch-graph-row" id="gal-pitch-graph" data-reading="{{TargetReading}}" data-pitch="{{PitchAccent}}">{{PitchGraph}}</div>
 
   {{#DefinitionBilingual}}
   <div class="core-meaning primary-bi">
-    <div class="meaning-label">本句義</div>
+    <div class="meaning-label">本句义</div>
     <div>{{DefinitionBilingual}}</div>
   </div>
   {{/DefinitionBilingual}}
 
   {{#DefinitionMonolingual}}
   <div class="core-meaning primary-mono">
-    <div class="meaning-label">單語釋義</div>
+    <div class="meaning-label">单语释义</div>
     <div>{{DefinitionMonolingual}}</div>
   </div>
   {{/DefinitionMonolingual}}
 
   {{#SentenceTranslation}}
   <div class="context-quote context-primary">
-    <div class="meaning-label">整句譯文</div>
+    <div class="meaning-label">整句译文</div>
     <div>{{SentenceTranslation}}</div>
   </div>
   <details class="fold-box context-fold">
-    <summary>整句譯文</summary>
+    <summary>整句译文</summary>
     <div style="margin-top:6px;">{{SentenceTranslation}}</div>
   </details>
   {{/SentenceTranslation}}
 
   {{#DefinitionMonolingual}}
   <details class="fold-box secondary-mono">
-    <summary>單語釋義</summary>
+    <summary>单语释义</summary>
     <div style="margin-top:8px; white-space:pre-wrap;">{{DefinitionMonolingual}}</div>
   </details>
   {{/DefinitionMonolingual}}
 
   {{#DefinitionBilingual}}
   <details class="fold-box secondary-bi">
-    <summary>雙語釋義</summary>
+    <summary>双语释义</summary>
     <div style="margin-top:8px; white-space:pre-wrap;">{{DefinitionBilingual}}</div>
   </details>
   {{/DefinitionBilingual}}
 
   {{#WordUsage}}
   <details class="fold-box">
-    <summary>這個詞還能怎麼用？</summary>
+    <summary>这个词还能怎么用？</summary>
     <div class="grammar-body">{{WordUsage}}</div>
   </details>
   {{/WordUsage}}
@@ -409,7 +409,7 @@ BACK_TEMPLATE = r"""
 
   {{#RelatedWords}}
   <details class="fold-box">
-    <summary>關聯詞</summary>
+    <summary>关联词</summary>
     <div class="grammar-body">{{RelatedWords}}</div>
   </details>
   {{/RelatedWords}}
@@ -421,7 +421,7 @@ BACK_TEMPLATE = r"""
   if (el) {
     el.innerHTML = el.innerHTML.replace(/【([^】]+)】/g, '<span class="focus-word">【$1】</span>');
   }
-  // 舊卡自動補繪 SVG 高低音調曲線
+  // 旧卡自动补绘 SVG 高低音调曲线
   var pg = document.getElementById("gal-pitch-graph");
   if (!pg || pg.innerHTML.trim() !== "") return;
   var reading = (pg.getAttribute("data-reading") || "").replace(/[^ぁ-んァ-ヶー]/g, "");
@@ -467,7 +467,7 @@ BACK_TEMPLATE = r"""
 
 
 def build_model_payload(note_type: str = NOTE_TYPE_NAME) -> dict:
-    """組裝 AnkiConnect createModel 所需參數。"""
+    """组装 AnkiConnect createModel 所需参数。"""
     return {
         "modelName": note_type,
         "inOrderFields": NOTE_FIELDS,
@@ -475,7 +475,7 @@ def build_model_payload(note_type: str = NOTE_TYPE_NAME) -> dict:
         "isCloze": False,
         "cardTemplates": [
             {
-                "Name": "Galgame 語境卡",
+                "Name": "Galgame 语境卡",
                 "Front": FRONT_TEMPLATE,
                 "Back": BACK_TEMPLATE,
             }

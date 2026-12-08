@@ -1,4 +1,4 @@
-"""GalAnki 命令列與 GUI 主入口點。"""
+"""GalAnki 命令列与 GUI 主入口点。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from galgame_anki.core.anki_client import AnkiConnectClient
 def _run_cli_diagnose() -> int:
     adapter = create_platform_adapter()
     diag = adapter.diagnose_environment()
-    print(f"平台：{diag.platform_name}（工作階段：{diag.session_type}）")
+    print(f"平台：{diag.platform_name}（工作阶段：{diag.session_type}）")
     for name, ok in diag.tools.items():
         print(f"  [{'OK' if ok else '--'}] {name}")
     for note in diag.notes:
@@ -32,27 +32,27 @@ def _run_cli_init_anki(config: AppConfig) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="galgame-anki",
-        description="GalAnki — 邊玩 Galgame 邊學日語的一鍵 Anki 製卡工具",
+        description="GalAnki — 边玩 Galgame 边学日语的一键 Anki 制卡工具",
     )
     parser.add_argument(
         "--init-anki",
         action="store_true",
-        help="不開啟視窗，直接於終端機執行一鍵 Anki 初始化（建立牌組、三階段模板與 FSRS 檢查）",
+        help="不打开窗口，直接于终端机执行一键 Anki 初始化（建立牌组、三阶段模板与 FSRS 检查）",
     )
     parser.add_argument(
         "--diagnose",
         action="store_true",
-        help="檢查目前系統環境（Wayland / Wine / Anki / FFmpeg）",
+        help="检查目前系统环境（Wayland / Wine / Anki / FFmpeg）",
     )
     parser.add_argument(
         "--demo",
         action="store_true",
-        help="啟動 GUI 並載入原攻略經典範例句",
+        help="启动 GUI 并加载原攻略经典示例句",
     )
     parser.add_argument(
         "--window",
         action="store_true",
-        help="啟動時直接開啟主控制台視窗（預設即開啟主視窗，覆蓋層需手動開啟）",
+        help="启动时直接打开主控制台窗口（默认即打开主窗口，覆盖层需手动打开）",
     )
     args = parser.parse_args(argv)
     config = AppConfig.load()
@@ -85,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         app.setQuitOnLastWindowClosed(False)
         window.show_overlay_only_mode()
         window.undo_toast.show_info(
-            "GalAnki 已在系統匣待命 · 懸停查詞，左鍵直寫 Anki",
+            "GalAnki 已在系统托盘待命 · 悬停查词，左键直写 Anki",
             duration_ms=4000,
         )
     else:
