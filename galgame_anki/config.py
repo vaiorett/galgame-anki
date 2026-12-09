@@ -1,19 +1,48 @@
-"""应用程式设置管理模组。"""
+"""应用程式设置管理模组（支持测试沙箱隔离、绑定保存路径、自动备份与损坏自恢复）。"""
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
+import shutil
+import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+_TEST_SANDBOX_ROOT: Path | None = None
+
+
+def _is_isolated_test_context() -> bool:
+    """检测是否运行于单元测试或无头离屏渲染环境中，避免测试覆盖真实用户配置与资料库。"""
+    if os.environ.get("GALANKI_ALLOW_REAL_CONFIG") == "1":
+        return False
+    if "unittest" in sys.modules or "pytest" in sys.modules:
+        return True
+    if os.environ.get("QT_QPA_PLATFORM", "").lower() in ("offscreen", "minimal"):
+        return True
+    return False
+
+
+def _get_test_sandbox_root() -> Path:
+    """为当前测试/离屏进程懒创建一个独立临时沙箱目录，进程退出时自动清理。"""
+    global _TEST_SANDBOX_ROOT
+    if _TEST_SANDBOX_ROOT is None or not _TEST_SANDBOX_ROOT.exists():
+        root = Path(tempfile.mkdtemp(prefix="galanki-sandbox-"))
+        _TEST_SANDBOX_ROOT = root
+        atexit.register(lambda p=root: shutil.rmtree(p, ignore_errors=True))
+    return _TEST_SANDBOX_ROOT
+
 
 def get_config_dir() -> Path:
-    """返回跨平台设置目录。"""
+    """返回跨平台设置目录（测试与离屏环境未显式指定 XDG_CONFIG_HOME 时自动隔离至沙箱）。"""
     xdg_config = os.environ.get("XDG_CONFIG_HOME")
     if xdg_config:
         base = Path(xdg_config)
+    elif _is_isolated_test_context():
+        base = _get_test_sandbox_root() / "config"
     elif os.name == "nt":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
     else:
@@ -24,10 +53,12 @@ def get_config_dir() -> Path:
 
 
 def get_data_dir() -> Path:
-    """返回跨平台资料目录（存放词典 SQLite 与暂存媒体）。"""
+    """返回跨平台资料目录（存放词典 SQLite 与暂存媒体；测试与离屏环境自动隔离至沙箱）。"""
     xdg_data = os.environ.get("XDG_DATA_HOME")
     if xdg_data:
         base = Path(xdg_data)
+    elif _is_isolated_test_context():
+        base = _get_test_sandbox_root() / "data"
     elif os.name == "nt":
         base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
     else:
@@ -82,7 +113,7 @@ class AppConfig:
 
     # 启动默认直接显示主窗口，覆盖层仅在手动打开时显示（勾选后才启动即收进系统匣）
     start_in_tray_overlay: bool = False
-    ui_theme: str = "sakura"  # sakura (樱雾轻透) | starlight (星夜琉璃)
+    ui_theme: str = "sakura"  # sakura (暖纸护眼) | starlight (暮夜护眼)
     overlay_opacity: float = 0.90
     overlay_font_size: int = 23
     overlay_furigana_in_lv1: bool = True
@@ -94,7 +125,7 @@ class AppConfig:
     overlay_hover_lookup: bool = True
     overlay_always_on_top: bool = True     # 默认真实置顶（于 KDE Wayland 通过 KWin 原生 keepAbove 确保永不掉到游戏／mpv 后方）
     overlay_replace_mode: bool = True      # 默认打开「遮盖替换模式」：不透明盖住游戏原对话文字，不看 2 份字幕！
-    overlay_backdrop: str = "vn_dark"      # vn_dark (深黑对话框) | vn_paper (暖白对话框) | cinema_black (纯黑字幕条)
+    overlay_backdrop: str = "vn_dark"      # transparent | vn_dark | vn_paper | cinema_black
     overlay_text_align: str = "left"       # left (左对齐) | center (居中对齐)
     overlay_mpv_auto_fit: bool = True      # mpv 播放时依每句字幕长度自动调整覆盖层宽高（不覆写 Galgame 固定尺寸）
     overlay_auto_hide_on_source_close: bool = True  # Galgame 或 mpv 关闭时自动隐藏覆盖层
@@ -108,29 +139,76 @@ class AppConfig:
     overlay_guide_dismissed: bool = False
     first_run_completed: bool = False
 
+    # 内部运行态元数据（不写入 config.json）：记住来源路径与未知扩展字段，避免误写全局配置或丢失旧版自定义键
+    _source_path: Path | None = field(default=None, repr=False, compare=False)
+    _extra_fields: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+
     @classmethod
     def config_path(cls) -> Path:
         return get_config_dir() / "config.json"
 
+    @staticmethod
+    def _backup_path_for(target: Path) -> Path:
+        return target.with_name(f"{target.name}.bak")
+
+    @classmethod
+    def _read_json_dict(cls, path: Path) -> dict[str, Any] | None:
+        if not path.exists():
+            return None
+        try:
+            raw: Any = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        return raw if isinstance(raw, dict) else None
+
     @classmethod
     def load(cls, path: Path | None = None) -> "AppConfig":
-        target = path or cls.config_path()
-        if not target.exists():
-            return cls()
-        try:
-            raw: Any = json.loads(target.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return cls()
-        if not isinstance(raw, dict):
-            return cls()
-        valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
+        target = Path(path) if path is not None else cls.config_path()
+        raw = cls._read_json_dict(target)
+        if raw is None:
+            # 主配置文件缺失或意外损坏时，自动尝试从滚动备份 config.json.bak 无损恢复
+            raw = cls._read_json_dict(cls._backup_path_for(target))
+        if raw is None:
+            cfg = cls()
+            cfg._source_path = target
+            return cfg
+        valid_fields = {
+            name for name in cls.__dataclass_fields__ if not name.startswith("_")
+        }
         filtered = {k: v for k, v in raw.items() if k in valid_fields}
-        return cls(**filtered)
+        extras = {k: v for k, v in raw.items() if k not in valid_fields and not str(k).startswith("_")}
+        cfg = cls(**filtered)
+        cfg._source_path = target
+        cfg._extra_fields = extras
+        return cfg
 
     def save(self, path: Path | None = None) -> Path:
-        target = path or self.config_path()
+        target = Path(path) if path is not None else (self._source_path or self.config_path())
+        self._source_path = target
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(asdict(self), ensure_ascii=False, indent=2)
+
+        # 覆盖前为既有有效配置文件留存一份滚动备份（config.json.bak）
+        if target.exists():
+            existing = self._read_json_dict(target)
+            if existing is not None:
+                bak = self._backup_path_for(target)
+                bak_tmp = bak.with_name(f".{bak.name}.{os.getpid()}.tmp")
+                try:
+                    bak_tmp.write_text(target.read_text(encoding="utf-8"), encoding="utf-8")
+                    os.replace(bak_tmp, bak)
+                except OSError:
+                    try:
+                        bak_tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+
+        data = {k: v for k, v in asdict(self).items() if not k.startswith("_")}
+        if self._extra_fields:
+            merged = dict(self._extra_fields)
+            merged.update(data)
+            data = merged
+
+        payload = json.dumps(data, ensure_ascii=False, indent=2)
         tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
         tmp.write_text(payload, encoding="utf-8")
         os.replace(tmp, target)

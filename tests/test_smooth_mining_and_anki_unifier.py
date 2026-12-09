@@ -601,6 +601,47 @@ class TestSmoothMiningAndAnkiUnifier(unittest.TestCase):
             self.assertRegex(SIZE_DIALOG_TITLE, re.compile(tuner["title"]))
             self.assertRegex(SETTINGS_DIALOG_TITLE, re.compile(tuner["title"]))
 
+    def test_config_sandbox_isolation_bound_path_and_backup_recovery(self) -> None:
+        """测试沙箱隔离、AppConfig 绑定路径防误写、未知键保留及 config.json.bak 损坏自恢复。"""
+        from galgame_anki.config import get_config_dir, get_data_dir
+
+        real_home_cfg = Path.home() / ".config" / "galgame-anki"
+        real_home_data = Path.home() / ".local" / "share" / "galgame-anki"
+        self.assertNotEqual(get_config_dir().resolve(), real_home_cfg.resolve())
+        self.assertNotEqual(get_data_dir().resolve(), real_home_data.resolve())
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "custom_config.json"
+            cfg = AppConfig(
+                overlay_font_size=34,
+                overlay_width=920,
+                overlay_height=184,
+                overlay_font_family="Droid Sans Japanese",
+            )
+            cfg.save(p)
+            # 无参再次 save() 必须写回已绑定的 custom_config.json，绝不写到默认全局路径
+            cfg.overlay_font_size = 36
+            out = cfg.save()
+            self.assertEqual(out.resolve(), p.resolve())
+
+            # 自动生成 config.json.bak；即使主文件损坏，load() 也能从备份 100% 恢复
+            bak = p.with_name("custom_config.json.bak")
+            self.assertTrue(bak.exists())
+            # 再写一次让 bak 同步为 36，并测试未知字段保留
+            raw_json = p.read_text(encoding="utf-8")
+            p.write_text(raw_json[:-1] + ',\n  "future_user_pref": "keep_me"\n}', encoding="utf-8")
+            reloaded = AppConfig.load(p)
+            self.assertEqual(reloaded.overlay_font_size, 36)
+            reloaded.save()
+            self.assertIn("future_user_pref", p.read_text(encoding="utf-8"))
+
+            # 破坏主文件，验证 load() 自动从 .bak 恢复而非重置默认
+            p.write_text("{broken json!!!", encoding="utf-8")
+            recovered = AppConfig.load(p)
+            self.assertEqual(recovered.overlay_font_size, 36)
+            self.assertEqual(recovered.overlay_width, 920)
+            self.assertEqual(recovered.overlay_font_family, "Droid Sans Japanese")
+
 
 if __name__ == "__main__":
     unittest.main()
