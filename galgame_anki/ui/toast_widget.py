@@ -50,23 +50,23 @@ class FloatingUndoToast(QWidget):
         self.card = QFrame()
         self.card.setObjectName("UndoToastCard")
         row = QHBoxLayout(self.card)
-        row.setContentsMargins(14, 9, 10, 9)
-        row.setSpacing(10)
+        row.setContentsMargins(10, 4, 8, 4)
+        row.setSpacing(7)
 
         self.msg_label = QLabel("")
         self.msg_label.setWordWrap(False)
         row.addWidget(self.msg_label)
 
-        self.undo_btn = QPushButton("撤销")
+        self.undo_btn = QPushButton("↩ 撤销")
         self.undo_btn.setObjectName("UndoToastBtn")
-        self.undo_btn.setFixedHeight(24)
+        self.undo_btn.setFixedHeight(20)
         self.undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.undo_btn.clicked.connect(self._on_undo_clicked)
         row.addWidget(self.undo_btn)
 
         self.close_btn = QPushButton("✕")
         self.close_btn.setObjectName("UndoToastClose")
-        self.close_btn.setFixedSize(22, 22)
+        self.close_btn.setFixedSize(18, 18)
         self.close_btn.clicked.connect(self.hide)
         row.addWidget(self.close_btn)
 
@@ -76,44 +76,44 @@ class FloatingUndoToast(QWidget):
         self._theme_name = theme_name
         p = get_palette(theme_name)
         dark = theme_name == "starlight"
-        bg = "rgba(27, 31, 38, 0.96)" if dark else "rgba(244, 240, 231, 0.97)"
-        border = "#4c566a" if dark else "#c8bfaf"
-        btn_bg = "#8f5967" if dark else "#9c5a69"
-        btn_hover = "#a26776" if dark else "#864b59"
-        btn_fg = "#f2eee6" if dark else "#f7f4ec"
+        bg = "rgba(26, 30, 36, 0.78)" if dark else "rgba(244, 240, 231, 0.88)"
+        border = "rgba(125, 181, 155, 0.30)" if dark else "rgba(150, 142, 128, 0.42)"
+        txt_fg = "#c9c4b8" if dark else "#565047"
+        undo_fg = "#98a4b5" if dark else "#7d7468"
         self.card.setStyleSheet(
             f"""
             QFrame#UndoToastCard {{
                 background-color: {bg};
-                border: 1.2px solid {border};
-                border-radius: 13px;
+                border: 1px solid {border};
+                border-radius: 12px;
             }}
             QLabel {{
-                color: {p.text_primary};
-                font-size: 13px;
-                font-weight: 500;
+                color: {txt_fg};
+                font-size: 11.5px;
+                font-weight: 400;
                 background: transparent;
             }}
             QPushButton#UndoToastBtn {{
-                background-color: {btn_bg};
-                color: {btn_fg};
+                background: transparent;
+                color: {undo_fg};
                 border: none;
-                border-radius: 8px;
-                padding: 0px 10px;
-                font-size: 12px;
+                border-radius: 6px;
+                padding: 0px 5px;
+                font-size: 11px;
                 font-weight: 500;
             }}
             QPushButton#UndoToastBtn:hover {{
-                background-color: {btn_hover};
+                color: {p.accent_pink};
+                background-color: rgba(156, 90, 105, 0.12);
             }}
             QPushButton#UndoToastClose {{
                 background: transparent;
                 color: {p.text_muted};
                 border: none;
                 padding: 0px;
-                min-width: 20px;
-                font-size: 12px;
-                font-weight: 500;
+                min-width: 16px;
+                font-size: 11px;
+                font-weight: 400;
             }}
             QPushButton#UndoToastClose:hover {{
                 color: {p.accent_pink};
@@ -121,8 +121,8 @@ class FloatingUndoToast(QWidget):
             """
         )
 
-    def show_mined(self, message: str, note_id: int = 0, lemma: str = "", duration_ms: int = 6000) -> None:
-        """显示收录成功通知并附带「↩ 撤销」按钮（duration_ms 后自动收起）。"""
+    def show_mined(self, message: str, note_id: int = 0, lemma: str = "", duration_ms: int = 3000) -> None:
+        """以低调细长轻语胶囊显示收录通知（duration_ms 后静默收起）。"""
         self._pending_note_id = int(note_id or 0)
         self._pending_lemma = lemma
         self.msg_label.setText(message)
@@ -134,8 +134,8 @@ class FloatingUndoToast(QWidget):
         self.raise_()
         self._hide_timer.start(duration_ms)
 
-    def show_info(self, message: str, duration_ms: int = 3500) -> None:
-        """显示简短状态讯息（不含撤销按钮）。"""
+    def show_info(self, message: str, duration_ms: int = 2400) -> None:
+        """显示简短低调状态讯息（不含撤销按钮）。"""
         self.show_mined(message, note_id=0, lemma="", duration_ms=duration_ms)
 
     def _position_bottom_right(self) -> None:
@@ -143,11 +143,11 @@ class FloatingUndoToast(QWidget):
         if screen is None:
             return
         area = screen.availableGeometry()
-        w = max(self.sizeHint().width(), 220)
-        h = max(self.sizeHint().height(), 42)
+        w = max(self.sizeHint().width(), 160)
+        h = max(self.sizeHint().height(), 28)
         self.resize(w, h)
-        x = area.x() + area.width() - w - 18
-        y = area.y() + area.height() - h - 22
+        x = area.x() + area.width() - w - 16
+        y = area.y() + area.height() - h - 18
         self.move(max(area.x() + 8, x), max(area.y() + 8, y))
 
     def _on_undo_clicked(self) -> None:

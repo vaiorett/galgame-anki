@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -213,6 +216,25 @@ class AmberStartHomeWidget(QWidget):
         rl.setSpacing(8)
 
         r_top = QHBoxLayout()
+        r_top.setSpacing(7)
+        self.brand_icon_label = QLabel()
+        self.brand_icon_label.setFixedSize(22, 22)
+        self.brand_icon_label.setStyleSheet("background:transparent; border:none;")
+        logo_path = Path(__file__).resolve().parent.parent / "data" / "galanki.png"
+        if not logo_path.exists():
+            logo_path = Path(__file__).resolve().parent.parent / "data" / "galanki.svg"
+        if logo_path.exists():
+            pix = QPixmap(str(logo_path))
+            if not pix.isNull():
+                self.brand_icon_label.setPixmap(
+                    pix.scaled(
+                        22,
+                        22,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+        r_top.addWidget(self.brand_icon_label)
         self.roadmap_title = QLabel("Amber.L 日语系统自学路线（零基础 → 母语语感）")
         r_top.addWidget(self.roadmap_title)
         r_top.addStretch()

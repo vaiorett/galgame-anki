@@ -436,7 +436,7 @@ BACK_TEMPLATE = r"""
     else moras.push(ch);
   }
   var n = moras.length;
-  var labels = { heiban: "平板", atamadaka: "頭高", nakadaka: "中高", odaka: "尾高" };
+  var labels = { heiban: "平板", atamadaka: "头高", nakadaka: "中高", odaka: "尾高" };
   var out = [];
   nums.slice(0, 2).forEach(function (ns) {
     var ds = Math.min(Math.max(parseInt(ns, 10) || 0, 0), n);

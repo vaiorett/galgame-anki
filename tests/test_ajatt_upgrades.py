@@ -95,7 +95,7 @@ class TestAjattUpgrades(unittest.TestCase):
         self.assertIn("pt-particle", svg)
 
         html_out = render_pitch_graphs_html("はし", ["1", "2"], use_css_colors=True)
-        self.assertIn("頭高 [1]", html_out)
+        self.assertIn("头高 [1]", html_out)
         self.assertIn("尾高 [2]", html_out)
 
         # 驗證 AnkiConnectClient.add_card 自動填入 PitchGraph SVG 欄位

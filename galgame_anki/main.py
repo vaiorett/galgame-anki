@@ -75,7 +75,10 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("GalAnki")
     app.setDesktopFileName("galanki")
-    icon_path = Path(__file__).resolve().parent / "data" / "galanki.svg"
+    data_dir = Path(__file__).resolve().parent / "data"
+    icon_path = data_dir / "galanki.png"
+    if not icon_path.exists():
+        icon_path = data_dir / "galanki.svg"
     if icon_path.exists():
         app.setWindowIcon(QIcon(str(icon_path)))
     app.setStyleSheet(build_stylesheet(config.ui_theme))

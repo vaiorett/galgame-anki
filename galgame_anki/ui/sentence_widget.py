@@ -619,6 +619,38 @@ class InteractiveSentenceWidget(QWidget):
         self.updateGeometry()
         self.update()
 
+    def update_known_word(self, lemma: str, is_known: bool = True) -> bool:
+        """O(1) 原地刷新单个词的熟词/生词样式，不销毁按钮、不触发布局重排、不打断悬停浮窗。"""
+        if not lemma or self._sentence is None or not self._buttons:
+            return False
+        changed = False
+        for _btn, tok in self._buttons:
+            if tok.lemma == lemma or tok.surface == lemma:
+                if tok.is_known != is_known:
+                    tok.is_known = is_known
+                    changed = True
+        if not changed:
+            return False
+
+        # 重新同步本句的 1T（i+1）高亮标记，完全无需重跑分词与词典查询
+        unknown_content = [
+            tok for _btn, tok in self._buttons
+            if tok.is_content_word and not tok.is_known
+        ]
+        unknown_lemmas = {tok.lemma for tok in unknown_content}
+        is_1t = len(unknown_lemmas) == 1
+        self._sentence.unknown_count = len(unknown_lemmas)
+        self._sentence.is_1t_sentence = is_1t
+        for idx, (btn, tok) in enumerate(self._buttons):
+            want_1t = is_1t and tok.is_content_word and not tok.is_known
+            if tok.is_1t_candidate != want_1t or tok.lemma == lemma or tok.surface == lemma:
+                tok.is_1t_candidate = want_1t
+                self._apply_button_visuals(btn, tok, selected=(idx == self._selected_index))
+
+        self._outline_cache_pixmap = None
+        self.update()
+        return True
+
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
         outlined = [b for b, _t in self._buttons if isinstance(b, _OutlinedTokenButton) and b._parent_painted and b.isVisible()]

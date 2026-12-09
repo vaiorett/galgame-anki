@@ -7,10 +7,12 @@ from pathlib import Path
 
 from PySide6.QtCore import Qt, QThreadPool, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QListWidget,
@@ -23,10 +25,19 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from galgame_anki.core.anki_client import AnkiConnectClient
+from galgame_anki.core.anki_templates import NOTE_TYPE_NAME
+from galgame_anki.core.anki_unifier import AnkiUnifier, UnifyExecutionResult, UnifyPlanReport
 from galgame_anki.core.dictionary import FREE_DICTIONARY_CATALOG, DictionaryEngine
+from galgame_anki.core.grammar_engine import OfflineGrammarEngine
 from galgame_anki.core.sentence_store import load_difficulty_guide
 from galgame_anki.ui.theme import apply_soft_bold_document, get_palette, soften_rich_html
-from galgame_anki.ui.workers import DictBundleDownloadWorker, DictDownloadWorker, DictImportWorker
+from galgame_anki.ui.workers import (
+    DictBundleDownloadWorker,
+    DictDownloadWorker,
+    DictImportWorker,
+    FunctionWorker,
+)
 
 
 class DictionaryManagerDialog(QDialog):
@@ -403,3 +414,310 @@ class DifficultyGuideDialog(QDialog):
         btn.clicked.connect(self.accept)
         row.addWidget(btn)
         layout.addLayout(row)
+
+
+class AnkiUnifyDialog(QDialog):
+    """既有 Anki 卡片一键安全整理统一窗口（干跑扫描 → 无损归并 → 补简体中文 → 安全去重）。"""
+
+    unify_completed = Signal(object)  # UnifyExecutionResult
+    _progress_signal = Signal(int, int, str)
+
+    def __init__(
+        self,
+        anki: AnkiConnectClient,
+        dictionary: DictionaryEngine,
+        grammar: OfflineGrammarEngine,
+        thread_pool: QThreadPool,
+        *,
+        target_deck: str = "Galgame日语",
+        note_type: str = NOTE_TYPE_NAME,
+        legacy_deck_aliases: tuple[str, ...] = ("Galgame日語",),
+        theme_name: str = "sakura",
+        auto_scan: bool = True,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("整理统一 Anki 卡片（100% 保留 FSRS 复习历史）")
+        self.resize(650, 560)
+        self.anki = anki
+        self.dictionary = dictionary
+        self.grammar = grammar
+        self.thread_pool = thread_pool
+        self.theme_name = theme_name
+        self.unifier = AnkiUnifier(
+            anki,
+            dictionary,
+            grammar,
+            target_deck=target_deck,
+            note_type=note_type,
+            legacy_deck_aliases=legacy_deck_aliases,
+        )
+        self._workers: list[object] = []
+        self._last_report: UnifyPlanReport | None = None
+        self._progress_signal.connect(self._on_progress)
+
+        self._build_ui()
+        if auto_scan:
+            self.start_scan()
+
+    def _build_ui(self) -> None:
+        p = get_palette(self.theme_name)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.setSpacing(10)
+
+        header = QLabel("既有 Anki 卡片一键整理统一")
+        header.setStyleSheet(f"font-size:16px; font-weight:500; color:{p.text_primary};")
+        layout.addWidget(header)
+
+        subtitle = QLabel(
+            "全程仅更新牌组归属与中文释义／解说字段，绝不改动日语原句、原声、截图与 FSRS 复习进度。"
+        )
+        subtitle.setObjectName("MutedLabel")
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
+
+        # 2×3 扫描统计卡片区
+        grid_wrap = QFrame()
+        grid_wrap.setObjectName("CardPanel")
+        grid = QGridLayout(grid_wrap)
+        grid.setContentsMargins(12, 12, 12, 12)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(10)
+
+        self._metric_values: dict[str, QLabel] = {}
+        self._metric_subs: dict[str, QLabel] = {}
+        cards_spec = [
+            ("merge", "牌组无损归并", "旧牌组 → 主牌组"),
+            ("en_only", "纯英 / 空释义补中文", "自动补全简体中文并缓存"),
+            ("fallback", "清除冗余备援标注", "移除「（日英备援）」等"),
+            ("trad", "中文字段统一简中", "严格保护日语原句汉字"),
+            ("backfill", "补齐用法与音调图", "WordUsage / PitchGraph"),
+            ("dups", "完全重复卡片组", "优先保留复习最丰富那张"),
+        ]
+        for idx, (key, title_txt, sub_txt) in enumerate(cards_spec):
+            box = QFrame()
+            box.setStyleSheet(
+                f"QFrame {{ background:{p.bg_input}; border:1px solid {p.border}; border-radius:9px; }}"
+            )
+            bl = QVBoxLayout(box)
+            bl.setContentsMargins(11, 9, 11, 9)
+            bl.setSpacing(2)
+            t_lbl = QLabel(title_txt)
+            t_lbl.setStyleSheet(f"font-size:11.5px; color:{p.text_secondary}; background:transparent; border:none;")
+            v_lbl = QLabel("—")
+            v_lbl.setStyleSheet(f"font-size:18px; font-weight:500; color:{p.text_primary}; background:transparent; border:none;")
+            s_lbl = QLabel(sub_txt)
+            s_lbl.setStyleSheet(f"font-size:10.5px; color:{p.text_muted}; background:transparent; border:none;")
+            bl.addWidget(t_lbl)
+            bl.addWidget(v_lbl)
+            bl.addWidget(s_lbl)
+            self._metric_values[key] = v_lbl
+            self._metric_subs[key] = s_lbl
+            grid.addWidget(box, idx // 3, idx % 3)
+
+        layout.addWidget(grid_wrap)
+
+        # 详细扫描摘要与安全选项
+        opt_panel = QFrame()
+        opt_panel.setObjectName("CardPanel")
+        ol = QVBoxLayout(opt_panel)
+        ol.setContentsMargins(12, 10, 12, 10)
+        ol.setSpacing(7)
+
+        self.summary_label = QLabel("正在只读扫描 Anki 牌组，请稍候…")
+        self.summary_label.setWordWrap(True)
+        self.summary_label.setStyleSheet(f"font-size:12.5px; color:{p.text_primary};")
+        ol.addWidget(self.summary_label)
+
+        self.translate_checkbox = QCheckBox("自动为纯英文或空释义卡片补全简体中文（译文永久写入本地词库缓存）")
+        self.translate_checkbox.setChecked(True)
+        ol.addWidget(self.translate_checkbox)
+
+        self.dedup_checkbox = QCheckBox("安全去重完全重复的卡片（同一词＋同一句，保留复习记录更丰富的那张）")
+        self.dedup_checkbox.setChecked(True)
+        ol.addWidget(self.dedup_checkbox)
+
+        self.dup_preview = QLabel("")
+        self.dup_preview.setWordWrap(True)
+        self.dup_preview.setStyleSheet(f"font-size:11.5px; color:{p.text_muted};")
+        self.dup_preview.hide()
+        ol.addWidget(self.dup_preview)
+
+        layout.addWidget(opt_panel)
+
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        layout.addWidget(self.progress)
+
+        self.status_label = QLabel("就绪")
+        self.status_label.setObjectName("MutedLabel")
+        layout.addWidget(self.status_label)
+
+        btn_row = QHBoxLayout()
+        self.rescan_btn = QPushButton("重新扫描")
+        self.rescan_btn.clicked.connect(self.start_scan)
+        btn_row.addWidget(self.rescan_btn)
+        btn_row.addStretch()
+
+        self.run_btn = QPushButton("一键安全整理")
+        self.run_btn.setObjectName("PrimaryBtn")
+        self.run_btn.setEnabled(False)
+        self.run_btn.clicked.connect(self.start_unify)
+        btn_row.addWidget(self.run_btn)
+
+        self.close_btn = QPushButton("关闭")
+        self.close_btn.clicked.connect(self.accept)
+        btn_row.addWidget(self.close_btn)
+        layout.addLayout(btn_row)
+
+    def _set_busy(self, busy: bool) -> None:
+        self.rescan_btn.setEnabled(not busy)
+        self.run_btn.setEnabled((not busy) and (self._last_report is not None) and (self._last_report.total_notes > 0))
+        self.dedup_checkbox.setEnabled(not busy)
+        self.translate_checkbox.setEnabled(not busy)
+
+    def start_scan(self) -> None:
+        self._set_busy(True)
+        self.progress.setRange(0, 0)
+        self.status_label.setText("正在只读扫描 Anki 牌组…")
+        worker = FunctionWorker(self.unifier.scan)
+        worker.signals.finished.connect(self._on_scan_done)
+        worker.signals.failed.connect(self._on_worker_failed)
+        self._workers.append(worker)
+        self.thread_pool.start(worker)
+
+    def apply_report(self, report: UnifyPlanReport) -> None:
+        """将扫描报告渲染到 6 格卡片与摘要区（亦可用于单元测试与界面预览）。"""
+        self._last_report = report
+        p = get_palette(self.theme_name)
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+
+        self._metric_values["merge"].setText(f"{report.cards_to_move} 张")
+        if report.legacy_decks:
+            self._metric_subs["merge"].setText(f"{' / '.join(report.legacy_decks)} → {report.target_deck}")
+        else:
+            self._metric_subs["merge"].setText(f"已全部归并至 {report.target_deck}")
+
+        self._metric_values["en_only"].setText(f"{report.en_only_or_empty_notes} 张")
+        self._metric_values["fallback"].setText(f"{report.fallback_tag_notes} 张")
+        self._metric_values["trad"].setText(f"{report.trad_cn_notes} 张")
+        backfill_total = report.missing_usage_notes + report.missing_pitch_graph_notes
+        self._metric_values["backfill"].setText(f"{backfill_total} 项")
+        self._metric_subs["backfill"].setText(
+            f"缺用法 {report.missing_usage_notes} · 缺音调图 {report.missing_pitch_graph_notes}"
+        )
+        dup_del_cnt = sum(len(g.delete_note_ids) for g in report.duplicate_groups)
+        self._metric_values["dups"].setText(f"{len(report.duplicate_groups)} 组")
+        self._metric_subs["dups"].setText(
+            f"可安全清理 {dup_del_cnt} 张重复卡" if dup_del_cnt else "无完全重复卡片"
+        )
+
+        # 对需处理的数字用主题柔粉高亮，已清零用护眼绿
+        for key, count in (
+            ("merge", report.cards_to_move),
+            ("en_only", report.en_only_or_empty_notes),
+            ("fallback", report.fallback_tag_notes),
+            ("trad", report.trad_cn_notes),
+            ("backfill", backfill_total),
+            ("dups", len(report.duplicate_groups)),
+        ):
+            fg = p.accent_pink if count > 0 else p.pill_ok_fg
+            self._metric_values[key].setStyleSheet(
+                f"font-size:18px; font-weight:500; color:{fg}; background:transparent; border:none;"
+            )
+
+        need_work = any(
+            (
+                report.cards_to_move,
+                report.en_only_or_empty_notes,
+                report.fallback_tag_notes,
+                report.trad_cn_notes,
+                backfill_total,
+                len(report.duplicate_groups),
+                report.wty_junk_notes,
+            )
+        )
+        if report.total_notes == 0:
+            self.summary_label.setText(f"未在「{report.target_deck}」找到可整理的卡片，请确认 Anki 已打开。")
+        elif need_work:
+            self.summary_label.setText(
+                f"共扫描 {report.total_notes} 张卡片，检测到可一键规范化的项目。"
+                "点击右下角「一键安全整理」即可无损同步最新护眼简中模板并完成整理。"
+            )
+        else:
+            self.summary_label.setText(
+                f"太棒了！{report.total_notes} 张卡片已全部处于统一简体中文、无冗余标注与零重复的健康状态。"
+            )
+
+        if report.duplicate_groups:
+            sample = "、".join(g.target_word for g in report.duplicate_groups[:8])
+            more = f" 等 {len(report.duplicate_groups)} 组" if len(report.duplicate_groups) > 8 else ""
+            self.dup_preview.setText(f"检测到的重复词条：{sample}{more}")
+            self.dup_preview.show()
+        else:
+            self.dup_preview.hide()
+
+        self._set_busy(False)
+        self.status_label.setText(f"扫描完成：共 {report.total_notes} 张卡片")
+
+    def _on_scan_done(self, report: UnifyPlanReport) -> None:
+        self.apply_report(report)
+
+    def start_unify(self) -> None:
+        if self._last_report is None:
+            return
+        self._set_busy(True)
+        self.progress.setRange(0, max(1, self._last_report.total_notes))
+        self.progress.setValue(0)
+        self.status_label.setText("正在执行安全整理，请勿关闭 Anki…")
+
+        report = self._last_report
+        dedup = self.dedup_checkbox.isChecked()
+        translate_en = self.translate_checkbox.isChecked()
+
+        def _run() -> UnifyExecutionResult:
+            return self.unifier.execute(
+                report,
+                deduplicate=dedup,
+                translate_en=translate_en,
+                progress_cb=lambda cur, tot, msg: self._progress_signal.emit(cur, tot, msg),
+            )
+
+        worker = FunctionWorker(_run)
+        worker.signals.finished.connect(self._on_unify_done)
+        worker.signals.failed.connect(self._on_worker_failed)
+        self._workers.append(worker)
+        self.thread_pool.start(worker)
+
+    def _on_progress(self, current: int, total: int, message: str) -> None:
+        self.progress.setRange(0, max(1, total))
+        self.progress.setValue(current)
+        self.status_label.setText(message)
+
+    def _on_unify_done(self, result: UnifyExecutionResult) -> None:
+        self.progress.setRange(0, 100)
+        self.progress.setValue(100)
+        parts = [f"更新 {result.updated_notes} 张卡"]
+        if result.moved_cards:
+            parts.append(f"归并 {result.moved_cards} 张旧牌组卡")
+        if result.translated_en_notes:
+            parts.append(f"补译中文 {result.translated_en_notes} 张")
+        if result.stripped_fallback_notes:
+            parts.append(f"去除备援标注 {result.stripped_fallback_notes} 张")
+        if result.backfilled_usage_notes or result.backfilled_pitch_notes:
+            parts.append(f"补齐用法 {result.backfilled_usage_notes} / 音调图 {result.backfilled_pitch_notes}")
+        if result.deleted_duplicates:
+            parts.append(f"安全去重 {result.deleted_duplicates} 张")
+        self.status_label.setText("✓ 整理完成：" + "，".join(parts))
+        self.unify_completed.emit(result)
+        self.start_scan()
+
+    def _on_worker_failed(self, err: str) -> None:
+        self.progress.setRange(0, 100)
+        self.progress.setValue(0)
+        self._set_busy(False)
+        self.status_label.setText(f"无法连接 Anki 或整理失败：{err}")
+        self.summary_label.setText("请先确认桌面版 Anki 已启动且 AnkiConnect 插件正常在线，再点击「重新扫描」。")

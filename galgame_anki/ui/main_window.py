@@ -65,6 +65,7 @@ from galgame_anki.core.grammar_engine import (
     OfflineGrammarEngine,
     build_web_ai_prompt,
     split_modifier_and_head,
+    translate_gloss_to_zh_cn,
     translate_sentence_free,
 )
 from galgame_anki.core.learning_progress import LearningProgressStore
@@ -83,7 +84,11 @@ from galgame_anki.ui.amber_home_widget import AmberStartHomeWidget
 from galgame_anki.ui.mind_map_widget import LogicalMindMapWidget
 from galgame_anki.ui.blueprint_dialog import LearningBlueprintDialog
 from galgame_anki.ui.card_forge_dialog import CardForgeDialog, ForgedCardData
-from galgame_anki.ui.extra_dialogs import DifficultyGuideDialog, DictionaryManagerDialog
+from galgame_anki.ui.extra_dialogs import (
+    AnkiUnifyDialog,
+    DifficultyGuideDialog,
+    DictionaryManagerDialog,
+)
 from galgame_anki.ui.hook_dialog import HookManagerDialog
 from galgame_anki.ui.lookup_popup import LookupDetailPanel
 from galgame_anki.ui.media_bridge_dialog import MediaBridgeDialog
@@ -117,6 +122,9 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.preview_failed.connect(self._report_preview_failure)
         self.setWindowTitle("GalAnki")
+        app_icon = self._load_app_icon()
+        if not app_icon.isNull():
+            self.setWindowIcon(app_icon)
         self.resize(960, 620)
         self.setMinimumSize(680, 440)
 
@@ -198,6 +206,7 @@ class MainWindow(QMainWindow):
         self.overlay.audio_preview_requested.connect(self._preview_current_audio)
         self.overlay.workbench_requested.connect(self._open_study_workbench)
         self.overlay.queue_study_requested.connect(self._enqueue_study_sentence)
+        self.overlay.undo_mine_requested.connect(self._undo_mined_note)
         self.overlay.visibility_changed.connect(self._on_overlay_visibility_changed)
         self.overlay.freeflow_mode_changed.connect(self._on_overlay_freeflow_changed)
         self.overlay.replace_mode_changed.connect(self._on_overlay_replace_mode_changed)
@@ -600,6 +609,10 @@ class MainWindow(QMainWindow):
         repair.setToolTip("在 mpv 重播原句，再点击原先收录的词，补上缺少的原声和用法。")
         repair.triggered.connect(self._repair_current_note)
 
+        act_unify = self.more_menu.addAction("整理Anki卡")
+        act_unify.setToolTip("一键无损归并牌组、补全纯英文卡简体中文、清除备援标注并安全去重")
+        act_unify.triggered.connect(self.open_anki_unifier)
+
         self.more_menu.addSeparator()
 
         # 系统
@@ -633,6 +646,18 @@ class MainWindow(QMainWindow):
         act_quit.triggered.connect(self.quit_application)
         self.more_menu.addAction(act_quit)
 
+    @staticmethod
+    def _load_app_icon() -> QIcon:
+        """优先加载高清 512px 暮樱夜色 PNG 图标，回退至同源 SVG。"""
+        data_dir = Path(__file__).resolve().parent.parent / "data"
+        for name in ("galanki.png", "galanki.svg"):
+            cand = data_dir / name
+            if cand.exists():
+                icon = QIcon(str(cand))
+                if not icon.isNull():
+                    return icon
+        return QIcon()
+
     def _setup_system_tray(self) -> None:
         """建立系统匣图示（单屏幕隐形伴读核心入口；无系统匣环境安全略过）。"""
         import os
@@ -644,8 +669,9 @@ class MainWindow(QMainWindow):
             self._tray_available = False
             return
 
-        icon_path = Path(__file__).resolve().parent.parent / "data" / "galanki.svg"
-        icon = QIcon(str(icon_path)) if icon_path.exists() else self.windowIcon()
+        icon = self._load_app_icon()
+        if icon.isNull():
+            icon = self.windowIcon()
         self.tray_icon = QSystemTrayIcon(icon, self)
         self.tray_icon.setToolTip("GalAnki（左键开关控制台，右键菜单）")
         self._tray_menu = QMenu(self)
@@ -711,6 +737,7 @@ class MainWindow(QMainWindow):
             ("1T 句库挖矿", self.open_sentence_bank),
             ("纯人声解包", lambda: self.open_voice_pack_manager(initial_tab=0)),
             ("角色听力导出", lambda: self.open_voice_pack_manager(initial_tab=1)),
+            ("整理Anki卡", self.open_anki_unifier),
             ("词典管理", self.open_dictionary_manager),
             ("设置", self.open_settings),
         ]:
@@ -1058,6 +1085,11 @@ class MainWindow(QMainWindow):
 
     def _toggle_history_drawer(self, checked: bool) -> None:
         self.history_drawer.setVisible(checked)
+        if checked and getattr(self, "_history_dirty", False):
+            self._history_dirty = False
+            self._refresh_history_list(
+                select_record_id=self._current_record.record_id if self._current_record else None
+            )
 
     # === 游戏纯净人声抽取、mpv 无损切片与试听 ===
     def _current_game_exe_path(self) -> str:
@@ -1379,6 +1411,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"{label}已关闭，已自动隐藏覆盖层", 4500)
 
     def _on_mpv_state_changed(self, connected: bool, msg: str) -> None:
+        if self._closing:
+            return
         was_connected = self._active_mpv_connected
         self._active_mpv_connected = bool(connected)
         self.overlay.set_mpv_connected(connected)
@@ -2015,12 +2049,9 @@ class MainWindow(QMainWindow):
             if (match and base_bi)
             else base_bi
         )
-        # 若无可信简中义项但有日英／日日备援，清楚标注备援语言供收录或 Shift 精炼确认
-        if default_bi and not by_lang["zh"] and not context_gloss_is_chinese(default_bi):
-            if by_lang["en"]:
-                default_bi = f"（日英备援）{default_bi}"
-        elif not default_bi and by_lang["ja"]:
-            default_bi = f"（日日备援）{by_lang['ja'][0].text}"
+        # 去除冗余「（日英备援）／（日日备援）」标签；若只有英文或为空，后台线程会自动补译简中并写入本地缓存
+        if not default_bi and by_lang["ja"]:
+            default_bi = by_lang["ja"][0].text
         default_mono = mono_senses[0] if mono_senses else (match.best_concise_meaning("monolingual", strict=True) if match else "")
 
         if default_bi and default_bi not in bi_senses:
@@ -2137,26 +2168,53 @@ class MainWindow(QMainWindow):
             )
 
         target_final = forged.target_word or lemma
-        grammar_html = analysis.to_compact_html(accent_color="#d9468f", muted_color="#7a7a8c", focus_word=target_final)
-        guide_token = token
-        if target_final != token.lemma:
-            selected_match = next((m for m in ([match] + match.alt_matches if match else [])
-                                   if m.lemma == target_final), None)
-            if selected_match is None:
-                selected_match = self.dictionary.lookup_exact_or_deinflect(target_final, lemma_hint=target_final)
-                if selected_match and selected_match.lemma != target_final:
-                    selected_match = None
-            guide_token = replace(token, lemma=target_final, lookup=selected_match, verb_type="", part_of_speech="")
-        usage_html = word_usage_html(
-            guide_token,
-            forged.definition_bilingual,
-            particle if target_final == lemma else None,
-            sentence=record.raw_text,
-            tokens=record.tokenized.tokens,
-        )
         was_known_before = target_final in self.store.known_words
+        particle_for_guide = particle if target_final == lemma else None
 
         def _do_mine() -> dict:
+            # 1) 后台线程补全简体中文释义：彻底杜绝收录卡「只有英文没有中文」
+            def_bi_local = (forged.definition_bilingual or "").strip()
+            if not context_gloss_is_chinese(def_bi_local):
+                cached_zh = self.dictionary.get_cached_zh_gloss(target_final)
+                if not cached_zh:
+                    cached_zh = translate_gloss_to_zh_cn(target_final, def_bi_local)
+                    if cached_zh:
+                        self.dictionary.save_cached_zh_gloss(
+                            target_final,
+                            cached_zh,
+                            reading=forged.target_reading,
+                            source_text=def_bi_local,
+                        )
+                if cached_zh:
+                    def_bi_local = (
+                        format_contextual_meaning(token.surface, target_final, cached_zh, match.reasons)
+                        if (match and match.reasons and token.surface != target_final)
+                        else cached_zh
+                    )
+
+            # 2) 将语法拆解与词形用法 HTML 移入后台线程构建，主线程点击收录耗时 < 1ms
+            grammar_html_local = analysis.to_compact_html(
+                accent_color="#d9468f", muted_color="#7a7a8c", focus_word=target_final
+            )
+            guide_token = token
+            if target_final != token.lemma:
+                selected_match = next(
+                    (m for m in ([match] + match.alt_matches if match else []) if m.lemma == target_final),
+                    None,
+                )
+                if selected_match is None:
+                    selected_match = self.dictionary.lookup_exact_or_deinflect(target_final, lemma_hint=target_final)
+                    if selected_match and selected_match.lemma != target_final:
+                        selected_match = None
+                guide_token = replace(token, lemma=target_final, lookup=selected_match, verb_type="", part_of_speech="")
+            usage_html_local = word_usage_html(
+                guide_token,
+                def_bi_local,
+                particle_for_guide,
+                sentence=record.raw_text,
+                tokens=record.tokenized.tokens,
+            )
+
             self.anki.ensure_deck(self.config.deck_name)
             self.anki.ensure_note_type(self.config.note_type)
 
@@ -2200,13 +2258,13 @@ class MainWindow(QMainWindow):
                 sentence=forged.sentence,
                 sentence_furigana=record.tokenized.furigana_html,
                 sentence_translation=forged.sentence_translation,
-                definition_bilingual=forged.definition_bilingual,
+                definition_bilingual=def_bi_local,
                 definition_monolingual=forged.definition_monolingual,
                 source_game=source_name,
                 stage_mode=forged.stage_mode,
-                ai_grammar_notes=grammar_html,
+                ai_grammar_notes=grammar_html_local,
                 related_words_html=related_html_local,
-                word_usage_html=usage_html,
+                word_usage_html=usage_html_local,
                 audio_bytes=audio_bytes,
                 audio_filename=audio_name,
                 screenshot_bytes=screenshot_bytes,
@@ -2233,6 +2291,20 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(self._on_mine_failed)
         self._start_worker(worker)
 
+    def _update_known_word_inplace(self, lemma: str, *, is_known: bool) -> None:
+        """O(1) 原地刷新已收录/撤销词样式，彻底避免全句重分词与强制关闭覆盖层悬停浮窗导致的卡顿。"""
+        self.word_associations.invalidate_cache()
+        if self._current_record is not None:
+            for tok in self._current_record.tokenized.tokens:
+                if tok.lemma == lemma or tok.surface == lemma:
+                    tok.is_known = is_known
+            if self.overlay.isVisible():
+                self.overlay.update_known_word(lemma, is_known=is_known)
+            if self._should_defer_main_panel_render():
+                self._main_panel_dirty = True
+            else:
+                self.sentence_widget.update_known_word(lemma, is_known=is_known)
+
     def _on_mine_success(self, res: dict) -> None:
         if self._closing:
             return
@@ -2245,22 +2317,21 @@ class MainWindow(QMainWindow):
                 oldest = next(iter(self._last_mined_meta))
                 self._last_mined_meta.pop(oldest, None)
 
-        badges: list[str] = []
-        if res.get("has_audio"):
-            badges.append("原声")
-        if res.get("has_shot"):
-            badges.append("画面")
-        media_tag = f"（{'＋'.join(badges)}）" if badges else ""
-
         self.store.mark_mined(rec, lemma)
         self._update_budget_pill()
-        self._refresh_history_list(select_record_id=rec.record_id)
-        if self._current_record is not None:
-            self._retokenize_current()
+        if self.history_drawer.isVisible():
+            self._refresh_history_list(select_record_id=rec.record_id)
+        else:
+            self._history_dirty = True
+        self._update_known_word_inplace(lemma, is_known=True)
 
-        msg = f"已收录「{lemma}」{media_tag} · {self.store.today_mined_count}/{self.config.daily_card_limit}"
-        self.statusBar().showMessage(msg, 5500)
-        self.undo_toast.show_mined(msg, note_id=note_id, lemma=lemma, duration_ms=6000)
+        msg = f"✓ 已收「{lemma}」· {self.store.today_mined_count}/{self.config.daily_card_limit}"
+        self.statusBar().showMessage(msg, 4000)
+        if self.overlay.isVisible():
+            # 覆盖层打开时使用内嵌轻语胶囊：零新 Wayland 窗、零 KWin 重排、绝不打断正在悬停的其他字幕！
+            self.overlay.show_mine_whisper(lemma, note_id=note_id, duration_ms=2400)
+        else:
+            self.undo_toast.show_mined(msg, note_id=note_id, lemma=lemma, duration_ms=3000)
 
     def _undo_mined_note(self, note_id: int, lemma: str) -> None:
         """一键撤销刚刚直写入 Anki 的卡片并还原今日计数与熟词状态。"""
@@ -2289,14 +2360,19 @@ class MainWindow(QMainWindow):
                 self.store.known_words.discard(lemma)
             self.store.today_mined_count = max(0, self.store.today_mined_count - 1)
         self._update_budget_pill()
-        self._refresh_history_list(
-            select_record_id=self._current_record.record_id if self._current_record else None
-        )
-        if self._current_record is not None:
-            self._retokenize_current()
+        if self.history_drawer.isVisible():
+            self._refresh_history_list(
+                select_record_id=self._current_record.record_id if self._current_record else None
+            )
+        else:
+            self._history_dirty = True
+        self._update_known_word_inplace(lemma, is_known=was_known)
         msg = f"已撤销「{lemma}」"
-        self.statusBar().showMessage(msg, 4000)
-        self.undo_toast.show_info(msg, duration_ms=2600)
+        self.statusBar().showMessage(msg, 3200)
+        if self.overlay.isVisible():
+            self.overlay.show_mine_whisper(lemma, note_id=0, duration_ms=1800, text=f"↩ {msg}")
+        else:
+            self.undo_toast.show_info(msg, duration_ms=2200)
 
     def _on_undo_failed(self, err: str) -> None:
         msg = f"⚠ 撤销失败：{err}"
@@ -2970,6 +3046,23 @@ class MainWindow(QMainWindow):
     def open_dictionary_manager(self) -> None:
         dlg = DictionaryManagerDialog(self.dictionary, self.thread_pool, self)
         dlg.dictionary_updated.connect(self._retokenize_current)
+        try:
+            dlg.exec()
+        finally:
+            dlg.deleteLater()
+
+    def open_anki_unifier(self) -> None:
+        dlg = AnkiUnifyDialog(
+            anki=self.anki,
+            dictionary=self.dictionary,
+            grammar=self.grammar_engine,
+            thread_pool=self.thread_pool,
+            target_deck=self.config.deck_name,
+            note_type=self.config.note_type,
+            theme_name=self.config.ui_theme,
+            parent=self,
+        )
+        dlg.unify_completed.connect(lambda _res: self._background_sync_anki())
         try:
             dlg.exec()
         finally:

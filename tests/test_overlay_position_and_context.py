@@ -322,7 +322,8 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         popup = OverlayLookupPopup()
         self.addCleanup(popup.close)
         popup.popup_for_token(tok, "bilingual", False, sentence="粗塩をまぶした。")
-        self.assertIn("日英备援", popup.def_label.text())
+        self.assertNotIn("日英备援", popup.def_label.text())
+        self.assertIn("to cover (with)", popup.def_label.text())
         self.assertEqual(_strip_jitendex_pos_prefix("5-dan (spec.)intransitiveto go"), "to go")
 
     def test_kwin_does_not_reanchor_during_interactive_resize(self):

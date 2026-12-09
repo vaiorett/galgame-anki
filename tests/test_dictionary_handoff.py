@@ -382,12 +382,12 @@ class TestDictionaryHandoff(unittest.TestCase):
         self.assertTrue(pm.lookup.senses_by_language()["ja"])
         self.assertTrue(pm.lookup.senses_by_language()["en"])
 
-        # 純日日條目（無中文、無英文）在雙語模式下須清楚標記「日日備援」
+        # 纯日日条目（无中文、无英文）在双语模式下直接显示释义，不再拼接多余的「日日备援」标签
         m_ja = self.engine.lookup_exact_or_deinflect("純日詞")
         self.assertIsNotNone(m_ja)
         assert m_ja is not None
         txt_ja, lang_ja, fb_ja = m_ja.best_sense_with_fallback("bilingual", strict=False)
-        self.assertEqual((lang_ja, fb_ja), ("ja", "日日备援"))
+        self.assertEqual((lang_ja, fb_ja), ("ja", ""))
         self.assertIn("日本語辞典", txt_ja)
 
         popup = OverlayLookupPopup()
@@ -396,14 +396,15 @@ class TestDictionaryHandoff(unittest.TestCase):
 
         tok_ja = Token("純日詞", "純日詞", "じゅんにちし", 0, 3, has_dict_entry=True, lookup=m_ja)
         popup.popup_for_token(tok_ja, "bilingual", False)
-        self.assertIn("日日备援", popup.def_label.text())
+        self.assertNotIn("日日备援", popup.def_label.text())
+        self.assertIn("日本語辞典", popup.def_label.text())
 
-        # 純日英條目（無中文）在雙語模式下須清楚標記「日英備援」
+        # 纯日英条目（无中文）在双语模式下干净显示释义，不再显示冗余的「日英备援」标签
         m_en = self.engine.lookup_exact_or_deinflect("純英詞")
         self.assertIsNotNone(m_en)
         tok_en = Token("純英詞", "純英詞", "じゅんえいし", 0, 3, has_dict_entry=True, lookup=m_en)
         popup.popup_for_token(tok_en, "bilingual", False)
-        self.assertIn("日英备援", popup.def_label.text())
+        self.assertNotIn("日英备援", popup.def_label.text())
         self.assertIn("english-only fallback", popup.def_label.text())
 
     def test_jitendex_structured_boundaries_and_legacy_compat(self) -> None:

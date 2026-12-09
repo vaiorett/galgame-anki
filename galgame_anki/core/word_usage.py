@@ -82,7 +82,7 @@ def _verb_guide(lemma, group, surface):
                 (te.surface + "もいい", "可以做。句尾上扬时可以用来问可不可以。"),
                 (te.surface + "はいけない", "规定或提醒对方不可以做。"),
                 (te.surface + "みる", "试着做一次，看看结果。"),
-                (te.surface + "おく", "先做好准备，或让结果保持著。")]
+                (te.surface + "おく", "先做好准备，或让结果保持着。")]
         if lemma in ("ある", "有る", "在る"):
             more = more[:1]
         cause = build_lesson(lemma, group, "causative")

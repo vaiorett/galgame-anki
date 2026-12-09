@@ -231,6 +231,63 @@ class SentenceGrammarAnalysis:
         return "".join(blocks)
 
 
+def translate_text_free(
+    text: str,
+    *,
+    source_lang: str = "en",
+    target_lang: str = "zh-CN",
+    timeout: float = 5.0,
+) -> str:
+    """按需调用免费免密钥翻译端点，将英文释义或日文词头转为自然简体中文（零付费 API）。"""
+    clean = (text or "").strip()
+    if not clean:
+        return ""
+    resp = httpx.get(
+        "https://translate.googleapis.com/translate_a/single",
+        params={"client": "gtx", "sl": source_lang, "tl": target_lang, "dt": "t", "q": clean},
+        timeout=timeout,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    if isinstance(data, list) and data and isinstance(data[0], list):
+        parts = [str(seg[0]) for seg in data[0] if isinstance(seg, list) and seg and seg[0]]
+        return "".join(parts).strip()
+    return ""
+
+
+def translate_gloss_to_zh_cn(term: str, fallback_gloss: str = "", *, timeout: float = 4.5) -> str:
+    """将仅有英文（或仅日文）的词典短释义转为干净自然的简体中文；失败返回空串不阻断主流程。"""
+    import os
+
+    if os.environ.get("GALANKI_DISABLE_ONLINE_TRANSLATE") == "1":
+        return ""
+    from galgame_anki.core.zh_convert import to_simplified_zh
+
+    raw_gloss = re.sub(r"（[^）]*[备備]援[^）]*）|[日双雙][英日语語][备備]援", "", fallback_gloss or "").strip()
+    # 剥离尾端「（句中活用：…）」以免混入英文翻译
+    raw_gloss = re.sub(r"（句中活用[：:][^）]*）\s*$", "", raw_gloss).strip()
+    is_meta_en = bool(re.match(r"^(?:usu\.|forms|esp\.|arch\.|abbr\.|oft\.|lit\.)", raw_gloss, re.IGNORECASE))
+    # 剔除英文义项里容易直译失真的词典元括号，保留主干意思
+    has_ascii = bool(re.search(r"[A-Za-z]{2,}", raw_gloss))
+    has_cjk = bool(re.search(r"[\u4e00-\u9fff]", raw_gloss))
+    zh = ""
+    try:
+        if raw_gloss and has_ascii and not has_cjk and not is_meta_en:
+            # 若英文过长，仅取前两条短义项避免翻译冗余
+            concise_en = raw_gloss.splitlines()[0].strip()
+            zh = translate_text_free(concise_en, source_lang="en", target_lang="zh-CN", timeout=timeout)
+        if (not zh or not re.search(r"[\u4e00-\u9fff]", zh)) and term:
+            zh = translate_text_free(term.strip(), source_lang="ja", target_lang="zh-CN", timeout=timeout)
+    except Exception:
+        return ""
+    zh = to_simplified_zh(zh).strip(" 。.;；")
+    if zh and re.search(r"[\u4e00-\u9fff]", zh):
+        return zh
+    if term and ("１００％" in term or "100%" in term):
+        return "百分之百；完全（100%）"
+    return ""
+
+
 def translate_sentence_free(sentence: str, target_lang: str = "zh-CN") -> str:
     """按需呼叫免费免金钥翻译端点核对整句自然意思（仅在使用者主动点击时触发，零付费 API）。"""
     text = sentence.strip()

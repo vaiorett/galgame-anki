@@ -417,6 +417,60 @@ class AnkiConnectClient:
             },
         )
 
+    def update_note_fields(self, note_id: int, fields: dict[str, str]) -> None:
+        """批量更新单张 Anki 卡片的指定字段（完全保留既有 FSRS 复习进度与到期时间）。"""
+        if not fields:
+            return
+        self.invoke("updateNoteFields", note={"id": int(note_id), "fields": fields})
+
+    def deck_names(self) -> list[str]:
+        res = self.invoke("deckNames")
+        return list(res) if isinstance(res, list) else []
+
+    def find_notes(self, query: str) -> list[int]:
+        res = self.invoke("findNotes", query=query)
+        return [int(x) for x in res] if isinstance(res, list) else []
+
+    def find_cards(self, query: str) -> list[int]:
+        res = self.invoke("findCards", query=query)
+        return [int(x) for x in res] if isinstance(res, list) else []
+
+    def notes_info(self, note_ids: list[int]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for start in range(0, len(note_ids), 200):
+            batch = [int(x) for x in note_ids[start : start + 200]]
+            if not batch:
+                continue
+            res = self.invoke("notesInfo", notes=batch)
+            if isinstance(res, list):
+                out.extend(res)
+        return out
+
+    def cards_info(self, card_ids: list[int]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for start in range(0, len(card_ids), 200):
+            batch = [int(x) for x in card_ids[start : start + 200]]
+            if not batch:
+                continue
+            res = self.invoke("cardsInfo", cards=batch)
+            if isinstance(res, list):
+                out.extend(res)
+        return out
+
+    def change_deck(self, card_ids: list[int], deck_name: str) -> None:
+        """无损移动卡片到目标牌组（100% 保留复习记录与 FSRS 间隔）。"""
+        ids = [int(c) for c in card_ids if int(c) > 0]
+        if not ids:
+            return
+        self.ensure_deck(deck_name)
+        for start in range(0, len(ids), 200):
+            self.invoke("changeDeck", cards=ids[start : start + 200], deck=deck_name)
+
+    def delete_decks(self, decks: list[str], *, cards_too: bool = False) -> None:
+        clean = [d for d in decks if d]
+        if clean:
+            self.invoke("deleteDecks", decks=clean, cardsToo=cards_too)
+
     def delete_notes(self, note_ids: list[int]) -> None:
         """删除刚写入的 Anki 卡片（供「一键直写 → ↩ 撤销」功能使用）。"""
         ids = [int(nid) for nid in note_ids if int(nid) > 0]

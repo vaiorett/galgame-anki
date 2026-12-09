@@ -42,7 +42,7 @@ class TestUISmoke(unittest.TestCase):
         match.monolingual_entries.clear()
         match.bilingual_entries.append(DictEntry("走る", "はしる", "", ["奔跑"], "日中", "bilingual"))
         popup.popup_for_token(token, "monolingual", False)
-        self.assertIn("双语备援", popup.def_label.text())
+        self.assertNotIn("双语备援", popup.def_label.text())
         self.assertIn("奔跑", popup.def_label.text())
 
     def test_main_window_overlay_blueprint_media_and_dialogs(self) -> None:

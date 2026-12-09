@@ -181,23 +181,23 @@ class LookupMatch:
         convert_tw: bool = False,
         convert_sc: bool = True,
     ) -> tuple[str, str, str]:
-        """依偏好返回 (主释义, 实际语言, 备援标签)；无可信中文时明确标记「日英备援」或「日日备援」。"""
+        """依偏好返回 (主释义, 实际语言, 备援标签)；备援标签保持留白，界面干净不冗余。"""
         by_lang = self.senses_by_language(max_per_lang=4, convert_tw=convert_tw, convert_sc=convert_sc)
         if preference == "monolingual":
             if by_lang["ja"]:
                 return by_lang["ja"][0].text, "ja", ""
             if not strict:
                 if by_lang["zh"]:
-                    return by_lang["zh"][0].text, "zh", "简中备援"
+                    return by_lang["zh"][0].text, "zh", ""
                 if by_lang["en"]:
-                    return by_lang["en"][0].text, "en", "日英备援"
+                    return by_lang["en"][0].text, "en", ""
             return "", "", ""
         if by_lang["zh"]:
             return by_lang["zh"][0].text, "zh", ""
         if by_lang["en"]:
-            return by_lang["en"][0].text, "en", "日英备援"
+            return by_lang["en"][0].text, "en", ""
         if not strict and by_lang["ja"]:
-            return by_lang["ja"][0].text, "ja", "日日备援"
+            return by_lang["ja"][0].text, "ja", ""
         return "", "", ""
 
     def concise_senses(
@@ -264,7 +264,7 @@ _INFLECTION_STUB_RE = re.compile(
 )
 
 _SKIP_SENSE_LINE_RE = re.compile(
-    r"^(?:例：|　例：|see:|see also|cf\.|compare|\d{4}[，,年]|Wiktionary|JMdict\b|Tatoeba|forms\b|Note$|"
+    r"^(?:例：|　例：|see:|see also|cf\.|compare|\d{4}[，,年]|Wiktionary|JMdict\b|Tatoeba|forms(?:\b|[\u3040-\u9fff])|Note$|"
     r"redirected from|.*redirected from|最早[见見][于於]|最早引文|可考[于於]|原[为為]\s*[\u3040-\u9fff]|"
     r".*alternative kanji|.*alternative spelling|.*alt-of$|.*alternative$|.*transliteration\b|"
     r"⟶.*|（[^）]+）「[^」]+」を参照|「[^」]+」を参照|同上[。.]?$|略$|解剖[学學]$|"
@@ -943,6 +943,14 @@ class DictionaryEngine:
                 FOREIGN KEY (dict_id) REFERENCES dictionaries(id) ON DELETE CASCADE
             );
 
+            CREATE TABLE IF NOT EXISTS zh_gloss_cache (
+                term TEXT PRIMARY KEY,
+                reading TEXT NOT NULL DEFAULT '',
+                zh_gloss TEXT NOT NULL,
+                source_text TEXT NOT NULL DEFAULT '',
+                updated_at REAL NOT NULL DEFAULT 0
+            );
+
             CREATE INDEX IF NOT EXISTS idx_terms_term ON terms(term);
             CREATE INDEX IF NOT EXISTS idx_terms_reading ON terms(reading);
             CREATE INDEX IF NOT EXISTS idx_terms_dict ON terms(dict_id);
@@ -964,7 +972,45 @@ class DictionaryEngine:
             cols.add("license")
         self._has_source_col = "source_id" in cols
         self._has_lic_col = "license" in cols
+        self._zh_cache_mem: dict[str, str] = {}
+        try:
+            for r in cur.execute("SELECT term, zh_gloss FROM zh_gloss_cache").fetchall():
+                if r["term"] and r["zh_gloss"]:
+                    self._zh_cache_mem[r["term"]] = r["zh_gloss"]
+        except Exception:
+            pass
         self._conn.commit()
+
+    def get_cached_zh_gloss(self, term: str) -> str:
+        """从内存/SQLite 永久简中缓存瞬取译文（0ms）。"""
+        t = (term or "").strip()
+        if not t:
+            return ""
+        return self._zh_cache_mem.get(t, "")
+
+    def save_cached_zh_gloss(
+        self,
+        term: str,
+        zh_gloss: str,
+        *,
+        reading: str = "",
+        source_text: str = "",
+    ) -> None:
+        """将补译得到的简体中文释义永久写入本地 SQLite，后续悬停与收录 0ms 瞬出。"""
+        t = (term or "").strip()
+        zh = normalize_zh_cn((zh_gloss or "").strip())
+        if not t or not zh or not _HAS_KANJI_RE.search(zh):
+            return
+        self._zh_cache_mem[t] = zh
+        with self._lock:
+            self._conn.execute(
+                "INSERT INTO zh_gloss_cache(term, reading, zh_gloss, source_text, updated_at) "
+                "VALUES (?, ?, ?, ?, strftime('%s','now')) "
+                "ON CONFLICT(term) DO UPDATE SET reading=excluded.reading, zh_gloss=excluded.zh_gloss, "
+                "source_text=excluded.source_text, updated_at=excluded.updated_at",
+                (t, reading, zh, source_text[:200]),
+            )
+            self._conn.commit()
 
     def list_dictionaries(self) -> list[dict[str, Any]]:
         extra_sel = ""
@@ -1135,19 +1181,38 @@ class DictionaryEngine:
             self._conn.commit()
 
     def ensure_starter_loaded(self) -> None:
-        """确保内建口语核心词库（优先序 #1）与攻略精选词库已加载。"""
+        """确保内建口语核心词库（优先序 #1）与攻略精选词库已加载，并清理旧繁体重复内置词库。"""
+        legacy_builtin_names = (
+            "內建口語核心詞庫（雙語）",
+            "內建口語核心詞庫（單語）",
+            "內建精選雙語詞庫",
+            "內建精選單語詞庫",
+            "内建精菜单语词库",
+        )
+        with self._lock:
+            for old_name in legacy_builtin_names:
+                row = self._conn.execute(
+                    "SELECT id FROM dictionaries WHERE name = ?", (old_name,)
+                ).fetchone()
+                if row:
+                    did = row["id"]
+                    self._conn.execute("DELETE FROM terms WHERE dict_id = ?", (did,))
+                    self._conn.execute("DELETE FROM term_meta WHERE dict_id = ?", (did,))
+                    self._conn.execute("DELETE FROM dictionaries WHERE id = ?", (did,))
+            self._conn.commit()
+
         self._load_builtin_json_dict(
             json_name="core_spoken_dict.json",
             bi_name="内建口语核心词库（双语）",
             mono_name="内建口语核心词库（单语）",
-            revision="core-spoken-1",
+            revision="core-spoken-2",
             bi_priority=1,
             mono_priority=2,
         )
         self._load_builtin_json_dict(
             json_name="starter_dict.json",
             bi_name="内建精选双语词库",
-            mono_name="内建精菜单语词库",
+            mono_name="内建精选单语词库",
             revision="starter-1",
             bi_priority=900,
             mono_priority=901,
@@ -1163,10 +1228,22 @@ class DictionaryEngine:
         mono_priority: int,
     ) -> None:
         existing = self._conn.execute(
-            "SELECT id FROM dictionaries WHERE name = ?", (bi_name,)
+            "SELECT id, revision FROM dictionaries WHERE name = ?", (bi_name,)
         ).fetchone()
-        if existing:
+        existing_mono = self._conn.execute(
+            "SELECT id FROM dictionaries WHERE name = ?", (mono_name,)
+        ).fetchone()
+        if existing and existing_mono and existing["revision"] == revision:
             return
+        with self._lock:
+            for nm in (bi_name, mono_name):
+                r = self._conn.execute("SELECT id FROM dictionaries WHERE name = ?", (nm,)).fetchone()
+                if r:
+                    did = r["id"]
+                    self._conn.execute("DELETE FROM terms WHERE dict_id = ?", (did,))
+                    self._conn.execute("DELETE FROM term_meta WHERE dict_id = ?", (did,))
+                    self._conn.execute("DELETE FROM dictionaries WHERE id = ?", (did,))
+            self._conn.commit()
 
         data_path = Path(__file__).resolve().parent.parent / "data" / json_name
         if not data_path.exists():
@@ -1837,14 +1914,20 @@ class DictionaryEngine:
         return [e for _, e in sorted(enumerate(grp_entries), key=_sort_key)]
 
     def _extract_alt_redirect_targets(self, entries: list[DictEntry]) -> list[str]:
-        """从 Wiktionary non-lemma 转址条目（如 さすがalt-of / 流石alternative）抽出目标词头。"""
+        """从 Wiktionary 转址占位条目（如 いきalternative kanji / ではないinformal alternative / さすがalt-of）抽出目标词头。"""
         targets: list[str] = []
         for e in entries:
-            if "non-lemma" not in e.pos.lower():
+            low_name = (e.dict_name or "").lower()
+            is_wty_or_nonlemma = ("non-lemma" in e.pos.lower()) or ("wty" in low_name) or ("wiktionary" in low_name)
+            if not is_wty_or_nonlemma:
                 continue
             for g in e.glosses[:2]:
                 for ln in g.splitlines():
-                    m = re.match(r"^([\u3040-\u9fff々ー]{2,10})\s*(?:alt-of|alternative)\b", ln.strip(), re.IGNORECASE)
+                    m = re.match(
+                        r"^([\u3040-\u9fff々ー]{1,10})\s*(?:(?:rare|informal|archaic|dated|obsolete|common)\s+)?(?:alt-of|alternative)\b",
+                        ln.strip(),
+                        re.IGNORECASE,
+                    )
                     if m and m.group(1) not in targets:
                         targets.append(m.group(1))
         return targets
@@ -2015,22 +2098,55 @@ class DictionaryEngine:
                                 existing_mn_keys.add(ek)
                 best.bilingual_entries = self._order_group_entries(best.bilingual_entries, pos_hint=pos_hint)
 
-            # 若仍无中文义项，检查 non-lemma 转址目标（如 さすがに -> 流石 / さすが）
-            if not best.senses_by_language(max_per_lang=1, convert_tw=False)["zh"]:
-                targets = self._extract_alt_redirect_targets(best.bilingual_entries)
-                for tgt in targets[:2]:
-                    for re_entry in self._query_exact(tgt):
-                        if re_entry.dict_kind != "bilingual" or classify_entry_language(re_entry) != "zh":
-                            continue
-                        if _is_inflection_stub_entries([re_entry]):
-                            continue
-                        if re_entry.reading and not (
-                            re_entry.reading == best.reading
-                            or best.reading.startswith(re_entry.reading)
-                        ):
-                            continue
+        # 对所有缺失本地中文义项的词条：追踪 wty-ja-zh 显式转址占位条（如 息→いき / さすがに→流石）
+        if not best.senses_by_language(max_per_lang=1, convert_tw=False)["zh"]:
+            probe_entries = list(best.bilingual_entries)
+            for raw_e in self._query_exact(best.lemma):
+                if raw_e.dict_kind == "bilingual" and "wty" in (raw_e.dict_name or "").lower():
+                    probe_entries.append(raw_e)
+            targets = self._extract_alt_redirect_targets(probe_entries)
+            existing_bi_ids = {(e.dict_name, e.term, e.reading, e.pos) for e in best.bilingual_entries}
+            added_redir = False
+            for tgt in targets[:3]:
+                for re_entry in self._query_exact(tgt):
+                    if re_entry.dict_kind != "bilingual" or classify_entry_language(re_entry) != "zh":
+                        continue
+                    if _is_inflection_stub_entries([re_entry]):
+                        continue
+                    if re_entry.reading and best.reading and not (
+                        re_entry.reading == best.reading
+                        or best.reading.startswith(re_entry.reading)
+                        or re_entry.reading.startswith(best.reading)
+                    ):
+                        continue
+                    ek = (re_entry.dict_name, re_entry.term, re_entry.reading, re_entry.pos)
+                    if ek not in existing_bi_ids:
                         best.bilingual_entries.append(re_entry)
+                        existing_bi_ids.add(ek)
+                        added_redir = True
+            if added_redir:
                 best.bilingual_entries = self._order_group_entries(best.bilingual_entries, pos_hint=pos_hint)
+
+        # 若仍无本地中文义项，检查永久简中翻译缓存（zh_gloss_cache）实现 0ms 瞬出
+        if not best.senses_by_language(max_per_lang=1, convert_tw=False)["zh"]:
+            cached_zh = self.get_cached_zh_gloss(best.lemma) or (
+                self.get_cached_zh_gloss(surface) if surface != best.lemma else ""
+            )
+            if cached_zh:
+                best.bilingual_entries.insert(
+                    0,
+                    DictEntry(
+                        term=best.lemma,
+                        reading=best.reading,
+                        pos=best.bilingual_entries[0].pos if best.bilingual_entries else "",
+                        glosses=[cached_zh],
+                        dict_name="简中释义缓存",
+                        dict_kind="bilingual",
+                        score=100,
+                        pitches=best.pitches,
+                        frequency=best.frequency,
+                    ),
+                )
 
         # 保留最多 3 个不同原形且非空存根的备选词
         alts: list[LookupMatch] = []

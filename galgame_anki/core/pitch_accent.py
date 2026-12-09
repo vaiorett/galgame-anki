@@ -27,7 +27,7 @@ PITCH_TYPE_META: dict[str, dict[str, str]] = {
         "bg_dark": "rgba(96, 165, 250, 0.16)",
     },
     "atamadaka": {
-        "label_zh": "頭高",
+        "label_zh": "头高",
         "color_light": "#dc2626",
         "color_dark": "#f87171",
         "bg_light": "rgba(220, 38, 38, 0.10)",

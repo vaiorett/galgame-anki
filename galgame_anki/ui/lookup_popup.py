@@ -1360,15 +1360,12 @@ class LookupDetailPanel(QFrame):
             zh_items = by_lang["zh"]
             ja_items = by_lang["ja"]
             en_items = by_lang["en"]
-            fallback_label = ""
             bi_display_items = zh_items
             if not zh_items and not context_gloss_is_chinese(ctx_meaning):
                 if en_items:
                     bi_display_items = en_items
-                    fallback_label = "日英备援"
                 elif ja_items:
                     bi_display_items = ja_items
-                    fallback_label = "日日备援"
                     if not ctx_meaning:
                         ctx_meaning = ja_items[0].text
 
@@ -1392,7 +1389,7 @@ class LookupDetailPanel(QFrame):
                 lesson=lesson,
                 preview=token.surface == token.lemma,
                 senses_items=bi_display_items,
-                fallback_label=fallback_label,
+                fallback_label="",
                 collapsible_more=True,
             )
             self._populate_entries_view(
@@ -2052,7 +2049,6 @@ class OverlayLookupPopup(QFrame):
                 else:
                     fb = ctx_meaning or (by_lang["zh"][0].text if by_lang["zh"] else (by_lang["en"][0].text if by_lang["en"] else ""))
                     if fb:
-                        parts.append("双语备援")
                         parts.append(fb)
             else:
                 if ctx_basis:
@@ -2061,10 +2057,8 @@ class OverlayLookupPopup(QFrame):
                 if has_zh_meaning:
                     parts.append(ctx_meaning or by_lang["zh"][0].text)
                 elif by_lang["en"]:
-                    parts.append("日英备援")
                     parts.append(ctx_meaning or by_lang["en"][0].text)
                 elif by_lang["ja"]:
-                    parts.append("日日备援")
                     parts.append(by_lang["ja"][0].text)
                 elif base:
                     parts.append(base)

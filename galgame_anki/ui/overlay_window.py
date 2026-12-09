@@ -348,6 +348,7 @@ class OverlayWindow(QWidget):
     audio_preview_requested = Signal()
     workbench_requested = Signal(object, str, str, object, object)
     queue_study_requested = Signal(str, str, str)
+    undo_mine_requested = Signal("qint64", str)      # (note_id, lemma)
     visibility_changed = Signal(bool)
     freeflow_mode_changed = Signal(bool)
     replace_mode_changed = Signal(bool)
@@ -589,9 +590,36 @@ class OverlayWindow(QWidget):
         self.toast_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
         self.toast_label.hide()
 
+        # 极简低调内嵌「收录轻语胶囊」：复用覆盖层自身窗口，不弹独立 Wayland 窗、不打断悬停浮窗
+        self._whisper_note_id: int = 0
+        self._whisper_lemma: str = ""
+        self._whisper_timer = QTimer(self)
+        self._whisper_timer.setSingleShot(True)
+        self._whisper_timer.timeout.connect(self._clear_mine_whisper)
+
+        self.mine_whisper = QFrame(self.container)
+        self.mine_whisper.setObjectName("OverlayMineWhisper")
+        self.mine_whisper.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        wl = QHBoxLayout(self.mine_whisper)
+        wl.setContentsMargins(7, 2, 5, 2)
+        wl.setSpacing(4)
+        self.whisper_label = QLabel("", self.mine_whisper)
+        self.whisper_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        wl.addWidget(self.whisper_label)
+        self.whisper_undo_btn = QPushButton("↩", self.mine_whisper)
+        self.whisper_undo_btn.setObjectName("WhisperUndoBtn")
+        self.whisper_undo_btn.setToolTip("撤销刚收录的这张卡")
+        self.whisper_undo_btn.setFixedSize(18, 18)
+        self.whisper_undo_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.whisper_undo_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.whisper_undo_btn.clicked.connect(self._on_whisper_undo_clicked)
+        wl.addWidget(self.whisper_undo_btn)
+        self.mine_whisper.hide()
+
         self.corner_controls.raise_()
         self.corner_mark.raise_()
         self.toast_label.raise_()
+        self.mine_whisper.raise_()
 
         self._options_menu = self._build_options_menu()
         self._options_menu.aboutToHide.connect(self._on_options_menu_hidden)
@@ -1136,6 +1164,10 @@ class OverlayWindow(QWidget):
         )
         self.toast_label.adjustSize()
         self.toast_label.move(12, max(4, self.container.height() - self.toast_label.height() - 6))
+        if hasattr(self, "mine_whisper"):
+            self.mine_whisper.adjustSize()
+            self.mine_whisper.move(12, max(4, self.container.height() - self.mine_whisper.height() - 5))
+            self.mine_whisper.raise_()
         self.corner_controls.raise_()
         self.corner_mark.raise_()
         self.toast_label.raise_()
@@ -1352,11 +1384,24 @@ class OverlayWindow(QWidget):
         self.capsule_label.setStyleSheet(
             f"font-size: 12px; color: {p.accent_pink}; font-weight: 500; border: none; background: transparent;"
         )
-        toast_bg = "rgba(15, 23, 42, 0.78)" if eff_theme == "starlight" else "rgba(255, 250, 253, 0.92)"
+        toast_bg = "rgba(22, 26, 33, 0.56)" if eff_theme == "starlight" else "rgba(244, 240, 231, 0.76)"
+        toast_fg = "#9ac5b0" if eff_theme == "starlight" else "#487460"
         self.toast_label.setStyleSheet(
-            f"font-size: 11px; color: {p.accent_mint}; font-weight: 500; "
-            f"background: {toast_bg}; border-radius: 6px; padding: 2px 7px; border: none;"
+            f"font-size: 10.5px; color: {toast_fg}; font-weight: 400; "
+            f"background: {toast_bg}; border-radius: 9px; padding: 2px 8px; border: none;"
         )
+        if hasattr(self, "mine_whisper"):
+            w_bg = "rgba(24, 30, 32, 0.58)" if eff_theme == "starlight" else "rgba(244, 240, 231, 0.78)"
+            w_bd = "rgba(125, 181, 155, 0.28)" if eff_theme == "starlight" else "rgba(96, 138, 118, 0.30)"
+            w_fg = "#9ec4b2" if eff_theme == "starlight" else "#456e5c"
+            u_fg = "#8b93a0" if eff_theme == "starlight" else "#837b70"
+            self.mine_whisper.setStyleSheet(
+                f"QFrame#OverlayMineWhisper {{ background: {w_bg}; border: 1px solid {w_bd}; border-radius: 10px; }}"
+                f"QLabel {{ font-size: 10.5px; color: {w_fg}; font-weight: 400; background: transparent; border: none; }}"
+                f"QPushButton#WhisperUndoBtn {{ background: transparent; color: {u_fg}; border: none; "
+                f"border-radius: 6px; padding: 0px; font-size: 11px; font-weight: 400; }}"
+                f"QPushButton#WhisperUndoBtn:hover {{ color: {p.accent_pink}; background: rgba(156, 90, 105, 0.14); }}"
+            )
         self.inline_trans_label.setStyleSheet(
             f"font-size: 13.5px; color: {p.text_secondary}; background: transparent; padding: 2px 4px;"
         )
@@ -1814,7 +1859,9 @@ class OverlayWindow(QWidget):
     def is_freeflow_mode(self) -> bool:
         return self._freeflow_mode
 
-    def show_toast(self, message: str, ms: int = 3000) -> None:
+    def show_toast(self, message: str, ms: int = 2400) -> None:
+        if hasattr(self, "mine_whisper"):
+            self.mine_whisper.hide()
         self.toast_label.setText(message)
         if not self._freeflow_mode:
             self.toast_label.show()
@@ -1824,6 +1871,52 @@ class OverlayWindow(QWidget):
     def _clear_toast(self) -> None:
         self.toast_label.hide()
         self.toast_label.clear()
+
+    def show_mine_whisper(self, lemma: str, note_id: int = 0, duration_ms: int = 2400, *, text: str = "") -> None:
+        """在覆盖层角落以微透明小胶囊静默提示已收录，绝不弹新窗口或打断当前悬停查词。"""
+        self._whisper_note_id = int(note_id or 0)
+        self._whisper_lemma = lemma
+        self.toast_label.hide()
+        short_lemma = lemma if len(lemma) <= 10 else lemma[:9] + "…"
+        self.whisper_label.setText(text or f"✓ 已收「{short_lemma}」")
+        self.whisper_undo_btn.setVisible(self._whisper_note_id > 0)
+        self.whisper_undo_btn.setEnabled(True)
+        if not self._freeflow_mode:
+            self.mine_whisper.adjustSize()
+            self.mine_whisper.move(12, max(4, self.container.height() - self.mine_whisper.height() - 5))
+            self.mine_whisper.show()
+            self.mine_whisper.raise_()
+        self._whisper_timer.start(duration_ms)
+
+    def _clear_mine_whisper(self) -> None:
+        self.mine_whisper.hide()
+        self.whisper_label.clear()
+
+    def _on_whisper_undo_clicked(self) -> None:
+        if self._whisper_note_id <= 0:
+            self._clear_mine_whisper()
+            return
+        nid = self._whisper_note_id
+        lemma = self._whisper_lemma
+        self._whisper_note_id = 0
+        self.whisper_undo_btn.hide()
+        self.whisper_label.setText(f"↩ 撤销「{lemma}」…")
+        self.mine_whisper.adjustSize()
+        self.undo_mine_requested.emit(nid, lemma)
+
+    def update_known_word(self, lemma: str, is_known: bool = True) -> None:
+        """就地更新已收录词样式，绝不重建按钮、绝不关闭当前正在查看其他词的悬停浮窗。"""
+        if is_known:
+            self._known_words.add(lemma)
+        else:
+            self._known_words.discard(lemma)
+        self.sentence_widget.update_known_word(lemma, is_known=is_known)
+        # 仅当浮窗当前恰好停在刚收录/撤销的同一个词上时，静默刷新按钮文字
+        if self.popup.isVisible() and self.popup._token is not None:
+            cur_tok = self.popup._token
+            cur_lemma = cur_tok.lookup.lemma if cur_tok.lookup else cur_tok.lemma
+            if cur_lemma == lemma or cur_tok.surface == lemma:
+                self.popup.mine_btn.setText("追加例句" if is_known else "一键收录")
 
     def _position_and_show_popup(self, token: Token, anchor_top: QPoint) -> None:
         record = self._current_record
