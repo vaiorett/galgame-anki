@@ -315,12 +315,42 @@ QTabBar::tab:selected {{
     font-weight: 500;
 }}
 
-QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QComboBox {{
+QLineEdit, QTextEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background-color: {p.bg_input};
     color: {p.text_primary};
     border: 1px solid {p.border};
     border-radius: 9px;
     padding: 5px 9px;
+}}
+
+QSlider::groove:horizontal {{
+    border: none;
+    height: 5px;
+    background: {p.border};
+    border-radius: 2.5px;
+}}
+
+QSlider::sub-page:horizontal {{
+    background: {p.accent_pink};
+    border-radius: 2.5px;
+}}
+
+QSlider::add-page:horizontal {{
+    background: {p.border};
+    border-radius: 2.5px;
+}}
+
+QSlider::handle:horizontal {{
+    background: {p.bg_card};
+    border: 2px solid {p.accent_pink};
+    width: 13px;
+    height: 13px;
+    margin: -5px 0;
+    border-radius: 7px;
+}}
+
+QSlider::handle:horizontal:hover {{
+    background: {p.accent_pink};
 }}
 
 QLineEdit:focus, QTextEdit:focus, QComboBox:focus {{

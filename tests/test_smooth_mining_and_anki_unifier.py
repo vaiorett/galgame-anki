@@ -453,6 +453,154 @@ class TestSmoothMiningAndAnkiUnifier(unittest.TestCase):
         self.assertFalse(icon.isNull())
         self.assertIsInstance(icon, QIcon)
 
+    def test_settings_dialog_sliders_swatches_and_live_apply_button(self) -> None:
+        """GalAnki 设置窗口：全滑杆双向同步、色块一键切换、即时「应用」不关窗且立即持久化。"""
+        from galgame_anki.ui.settings_dialog import SettingsDialog
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(
+                overlay_font_size=22,
+                overlay_width=820,
+                overlay_height=128,
+                overlay_opacity=0.90,
+                overlay_stroke_width=2.0,
+                overlay_mpv_auto_fit=True,
+                daily_card_limit=20,
+            )
+            with patch.object(AppConfig, "config_path", return_value=Path(tmp) / "config.json"):
+                dlg = SettingsDialog(cfg, QThreadPool.globalInstance())
+                self.addCleanup(dlg.close)
+                dlg.show()
+
+                applied_count = 0
+
+                def _on_apply() -> None:
+                    nonlocal applied_count
+                    applied_count += 1
+
+                dlg.settings_applied.connect(_on_apply)
+
+                # 拖动滑杆自动同步数值框并自动关闭 mpv 自动适应，保证自定义宽高生效
+                from galgame_anki.ui.sentence_widget import SUBTITLE_COLOR_PRESETS
+
+                picked_hex = SUBTITLE_COLOR_PRESETS[-1][1].upper()
+                dlg.overlay_font_size_slider.setValue(27)
+                dlg.overlay_width_slider.setValue(980)
+                dlg.overlay_height_slider.setValue(164)
+                dlg.overlay_opacity_slider.setValue(84)
+                dlg.overlay_stroke_slider.setValue(28)
+                dlg.daily_limit_slider.setValue(35)
+                dlg._color_swatch_btns[picked_hex].click()
+
+                self.assertEqual(dlg.overlay_font_size_spin.value(), 27)
+                self.assertEqual(dlg.overlay_width_spin.value(), 980)
+                self.assertEqual(dlg.overlay_height_spin.value(), 164)
+                self.assertEqual(dlg.overlay_opacity_spin.value(), 84)
+                self.assertAlmostEqual(dlg.overlay_stroke_width_spin.value(), 2.8, places=1)
+                self.assertEqual(dlg.daily_limit_spin.value(), 35)
+                self.assertFalse(dlg.overlay_mpv_auto_fit_chk.isChecked())
+
+                # 点「应用」：写入配置、发出 settings_applied，且窗口继续保持打开
+                dlg.apply_btn.click()
+                self.assertEqual(applied_count, 1)
+                self.assertTrue(dlg.isVisible())
+                self.assertEqual(cfg.overlay_font_size, 27)
+                self.assertEqual((cfg.overlay_width, cfg.overlay_height), (980, 164))
+                self.assertAlmostEqual(cfg.overlay_opacity, 0.84, places=2)
+                self.assertAlmostEqual(cfg.overlay_stroke_width, 2.8, places=1)
+                self.assertEqual(cfg.overlay_text_color, picked_hex)
+                self.assertFalse(cfg.overlay_mpv_auto_fit)
+                self.assertEqual(cfg.daily_card_limit, 35)
+
+    def test_overlay_rightclick_quick_tuner_and_custom_size_sticks_over_mpv(self) -> None:
+        """覆盖层右键内嵌滑杆与自订窗口大小：mpv 连线时手动调尺寸自动暂停自适应且下一句不被冲掉。"""
+        from PySide6.QtCore import QSize
+        from PySide6.QtWidgets import QDialog
+
+        from galgame_anki.core.tokenizer import TokenizedSentence
+        from galgame_anki.ui.overlay_window import OverlaySizeDialog
+
+        overlay = OverlayWindow(theme_name="starlight")
+        self.addCleanup(overlay.close)
+        overlay.restore_saved_state(
+            100, 300, 820, 128, False, True, True, mpv_auto_fit=True, font_size=23
+        )
+        overlay.set_backdrop("transparent", save=False)
+        overlay.set_mpv_connected(True)
+        overlay.show()
+
+        # 1) 右键内嵌快捷面板：调字号、调宽高、切底色与护眼色
+        overlay._sync_quick_tuner_ui()
+        overlay._qt_font_slider.setValue(28)
+        self.assertEqual(overlay._font_size, 28)
+
+        overlay._qt_width_slider.setValue(720)
+        overlay._qt_height_slider.setValue(168)
+        self.assertEqual(overlay.size(), QSize(720, 168))
+        self.assertFalse(overlay._mpv_auto_fit)
+        self.assertFalse(overlay.act_mpv_auto_fit.isChecked())
+
+        # 来了一条短 mpv 字幕，刚才设定的固定尺寸 720×168 必须稳稳保留、绝不被缩回去！
+        tok = Token("はい", "はい", "はい", 0, 2)
+        rec = SentenceRecord(
+            record_id=9,
+            raw_text="はい",
+            source="mpv",
+            tokenized=TokenizedSentence("はい", [tok], 0, False, "はい"),
+        )
+        overlay.show_record(rec)
+        self.assertEqual(overlay.size(), QSize(720, 168))
+
+        overlay._qt_backdrop_btns["vn_dark"].click()
+        self.assertEqual(overlay._backdrop, "vn_dark")
+        overlay._qt_color_btns["#EDE7D5"].click()
+        self.assertEqual(overlay._text_color, "#EDE7D5")
+
+        # 2) OverlaySizeDialog 「应用」按钮立即生效且保留，之后点取消不回滚已应用尺寸
+        overlay.set_mpv_auto_fit(True, save=False)
+        self.assertTrue(overlay._mpv_auto_fit)
+
+        def _apply_then_cancel(self_dlg):
+            self_dlg._set_values(760, 152, emit=True)
+            self_dlg.apply_now_btn.click()
+            # 再拖一下但点取消，应回到刚才「应用」的 760×152
+            self_dlg._set_values(600, 100, emit=True)
+            return QDialog.DialogCode.Rejected
+
+        with patch.object(OverlaySizeDialog, "exec", _apply_then_cancel):
+            overlay.open_size_dialog()
+        self.assertEqual(overlay.size(), QSize(760, 152))
+        self.assertFalse(overlay._mpv_auto_fit)
+
+    def test_kwin_tuner_rule_and_script_keep_size_and_settings_dialogs_above(self) -> None:
+        """KWin Wayland 规则与脚本将「窗口大小调节」和「GalAnki 设置」置顶于全屏 mpv 之上且允许交互焦点。"""
+        import configparser
+        import re
+
+        from galgame_anki.adapters.window_pin import (
+            KWIN_TUNER_RULE_SECTION,
+            SETTINGS_DIALOG_TITLE,
+            SIZE_DIALOG_TITLE,
+            build_kwin_pin_script,
+            ensure_kwin_overlay_layer_rule,
+        )
+
+        js = build_kwin_pin_script()
+        self.assertIn(SIZE_DIALOG_TITLE, js)
+        self.assertIn(SETTINGS_DIALOG_TITLE, js)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            rules = Path(tmp) / "kwinrulesrc"
+            ensure_kwin_overlay_layer_rule(kwinrules_path=rules, reconfigure=False)
+            parser = configparser.ConfigParser()
+            parser.read_string(rules.read_text(encoding="utf-8"))
+            self.assertIn(KWIN_TUNER_RULE_SECTION, parser)
+            tuner = parser[KWIN_TUNER_RULE_SECTION]
+            self.assertEqual(tuner["layer"], "overlay")
+            self.assertNotIn("acceptfocus", tuner)
+            self.assertRegex(SIZE_DIALOG_TITLE, re.compile(tuner["title"]))
+            self.assertRegex(SETTINGS_DIALOG_TITLE, re.compile(tuner["title"]))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -203,6 +203,7 @@ class MainWindow(QMainWindow):
         self.overlay.next_requested.connect(self._step_history_next)
         self.overlay.merge_prev_requested.connect(self._merge_previous_sentence)
         self.overlay.open_console_requested.connect(self.show_console_window)
+        self.overlay.open_settings_requested.connect(lambda: self.open_settings(initial_tab=0))
         self.overlay.audio_preview_requested.connect(self._preview_current_audio)
         self.overlay.workbench_requested.connect(self._open_study_workbench)
         self.overlay.queue_study_requested.connect(self._enqueue_study_sentence)
@@ -3075,53 +3076,81 @@ class MainWindow(QMainWindow):
         finally:
             dlg.deleteLater()
 
-    def open_settings(self) -> None:
-        prev_theme = self.config.ui_theme
-        prev_size = (self.config.overlay_width, self.config.overlay_height)
-        prev_align = self.config.overlay_text_align
-        prev_blind = self.config.overlay_blind_listen
-        prev_auto_fit = self.config.overlay_mpv_auto_fit
-        prev_auto_hide = self.config.overlay_auto_hide_on_source_close
-        prev_typo = (
-            self.config.overlay_font_family,
-            self.config.overlay_font_weight,
-            self.config.overlay_text_color,
-            self.config.overlay_stroke_enabled,
-            self.config.overlay_stroke_width,
-            self.config.overlay_shadow_enabled,
-        )
-        dlg = SettingsDialog(self.config, self.thread_pool, self)
-        try:
-            accepted = bool(dlg.exec())
-        finally:
-            dlg.deleteLater()
-        if accepted:
-            self.anki.close()
-            self.anki = AnkiConnectClient(self.config.anki_url)
+    def open_settings(self, initial_tab: int = 0) -> None:
+        state = {
+            "theme": self.config.ui_theme,
+            "anki_url": self.config.anki_url,
+            "ws": (self.config.ws_enabled, self.config.ws_host, self.config.ws_port),
+            "size": (self.config.overlay_width, self.config.overlay_height),
+            "font_size": self.config.overlay_font_size,
+            "opacity": self.config.overlay_opacity,
+            "backdrop": self.config.overlay_backdrop,
+            "align": self.config.overlay_text_align,
+            "blind": self.config.overlay_blind_listen,
+            "auto_fit": self.config.overlay_mpv_auto_fit,
+            "auto_hide": self.config.overlay_auto_hide_on_source_close,
+            "typo": (
+                self.config.overlay_font_family,
+                self.config.overlay_font_weight,
+                self.config.overlay_text_color,
+                self.config.overlay_stroke_enabled,
+                self.config.overlay_stroke_width,
+                self.config.overlay_shadow_enabled,
+            ),
+        }
+
+        def _apply_live() -> None:
+            if self.config.anki_url != state["anki_url"]:
+                self.anki.close()
+                self.anki = AnkiConnectClient(self.config.anki_url)
+                state["anki_url"] = self.config.anki_url
             self.ingestion.dedup_repeated = self.config.dedup_repeated_chars
             self.hook_manager.dedup_repeated = self.config.dedup_repeated_chars
             self.ingestion.ignore_non_japanese = self.config.ignore_non_japanese
-            if self.config.ws_enabled:
-                self.ingestion.start_websocket(self.config.ws_host, self.config.ws_port)
-            else:
-                self.ingestion.stop_websocket()
+            cur_ws = (self.config.ws_enabled, self.config.ws_host, self.config.ws_port)
+            if cur_ws != state["ws"]:
+                if self.config.ws_enabled:
+                    self.ingestion.start_websocket(self.config.ws_host, self.config.ws_port)
+                else:
+                    self.ingestion.stop_websocket()
+                state["ws"] = cur_ws
             self._sync_okular_watch_state()
-            if self.config.ui_theme != prev_theme:
+
+            if self.config.ui_theme != state["theme"]:
                 self._apply_theme(self.config.ui_theme, save=False)
-            if (self.config.overlay_width, self.config.overlay_height) != prev_size:
+                state["theme"] = self.config.ui_theme
+
+            # 先同步 mpv 自动适应开关，再套用自订尺寸（避免被旧 auto-fit 状态覆盖）
+            if self.config.overlay_mpv_auto_fit != state["auto_fit"]:
+                self.overlay.set_mpv_auto_fit(self.config.overlay_mpv_auto_fit, save=False)
+                state["auto_fit"] = self.config.overlay_mpv_auto_fit
+
+            cur_size = (self.config.overlay_width, self.config.overlay_height)
+            if cur_size != state["size"]:
                 self.overlay.set_overlay_size(
                     self.config.overlay_width,
                     self.config.overlay_height,
                     save=False,
+                    preview_flash=self.overlay.isVisible(),
                 )
-            if self.config.overlay_text_align != prev_align:
+                state["size"] = cur_size
+
+            if self.config.overlay_backdrop != state["backdrop"]:
+                self.overlay.set_backdrop(self.config.overlay_backdrop, save=False)
+                state["backdrop"] = self.config.overlay_backdrop
+
+            if self.config.overlay_text_align != state["align"]:
                 self.overlay.set_text_align(self.config.overlay_text_align, save=False)
-            if self.config.overlay_blind_listen != prev_blind:
+                state["align"] = self.config.overlay_text_align
+
+            if self.config.overlay_blind_listen != state["blind"]:
                 self.overlay._toggle_blind_listen(self.config.overlay_blind_listen)
-            if self.config.overlay_mpv_auto_fit != prev_auto_fit:
-                self.overlay.set_mpv_auto_fit(self.config.overlay_mpv_auto_fit, save=False)
-            if self.config.overlay_auto_hide_on_source_close != prev_auto_hide:
+                state["blind"] = self.config.overlay_blind_listen
+
+            if self.config.overlay_auto_hide_on_source_close != state["auto_hide"]:
                 self.overlay.set_auto_hide_on_source_close(self.config.overlay_auto_hide_on_source_close, save=False)
+                state["auto_hide"] = self.config.overlay_auto_hide_on_source_close
+
             cur_typo = (
                 self.config.overlay_font_family,
                 self.config.overlay_font_weight,
@@ -3130,13 +3159,39 @@ class MainWindow(QMainWindow):
                 self.config.overlay_stroke_width,
                 self.config.overlay_shadow_enabled,
             )
-            if cur_typo != prev_typo:
+            if cur_typo != state["typo"]:
                 self.overlay.set_subtitle_font(self.config.overlay_font_family, self.config.overlay_font_weight, save=False)
                 self.overlay.set_subtitle_color(self.config.overlay_text_color, save=False)
                 self.overlay.set_subtitle_stroke(self.config.overlay_stroke_enabled, self.config.overlay_stroke_width, save=False)
                 self.overlay.set_subtitle_shadow(self.config.overlay_shadow_enabled, save=False)
+                state["typo"] = cur_typo
+
+            if self.config.overlay_font_size != state["font_size"]:
+                self.overlay.set_font_size(self.config.overlay_font_size, save=False, toast=False)
+                state["font_size"] = self.config.overlay_font_size
+
+            state["opacity"] = self.config.overlay_opacity
             self._apply_stage_ui()
             self._update_budget_pill()
+
+        dlg_parent = self if (self.isVisible() and not self.isMinimized()) else None
+        dlg = SettingsDialog(self.config, self.thread_pool, dlg_parent, initial_tab=initial_tab)
+        if dlg_parent is None:
+            dlg.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        applied_any = False
+
+        def _on_applied() -> None:
+            nonlocal applied_any
+            applied_any = True
+            _apply_live()
+            self.statusBar().showMessage("✓ 已实时应用设置", 3000)
+
+        dlg.settings_applied.connect(_on_applied)
+        try:
+            accepted = bool(dlg.exec())
+        finally:
+            dlg.deleteLater()
+        if accepted or applied_any:
             self._background_sync_anki()
 
     def _retokenize_current(self) -> None:

@@ -19,11 +19,13 @@ from PySide6.QtWidgets import (
     QSpinBox,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from galgame_anki.adapters.window_pin import (
     OVERLAY_WINDOW_TITLE,
     POPUP_WINDOW_TITLE,
+    SIZE_DIALOG_TITLE,
     KWinOverlayPinner,
 )
 from galgame_anki.core.dictionary import DictionaryEngine
@@ -160,9 +162,10 @@ class _CornerMark(QWidget):
 
 
 class OverlaySizeDialog(QDialog):
-    """自订覆盖层窗口大小对话框（即时预览、默认尺寸、宽高滑杆与数值微调）。"""
+    """自订覆盖层窗口大小对话框（即时预览、默认尺寸、宽高滑杆、即时「应用」与数值微调）。"""
 
     size_changed = Signal(int, int)
+    apply_requested = Signal(int, int)
 
     def __init__(
         self,
@@ -172,15 +175,17 @@ class OverlaySizeDialog(QDialog):
         theme_name: str = "sakura",
         max_width: int = OVERLAY_MAX_WIDTH,
         max_height: int = OVERLAY_MAX_HEIGHT,
+        mpv_auto_fit_active: bool = False,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(
             parent,
             Qt.WindowType.Dialog | Qt.WindowType.WindowStaysOnTopHint,
         )
-        self.setWindowTitle("自订覆盖层窗口大小")
-        self.setMinimumWidth(420)
+        self.setWindowTitle(SIZE_DIALOG_TITLE)
+        self.setMinimumWidth(440)
         self._theme_name = theme_name
+        self._mpv_auto_fit_active = bool(mpv_auto_fit_active)
         self._max_width = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(max_width)))
         self._max_height = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(max_height)))
         self._orig_width = max(OVERLAY_MIN_WIDTH, min(self._max_width, int(current_width)))
@@ -193,9 +198,12 @@ class OverlaySizeDialog(QDialog):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(16, 14, 16, 14)
-        root.setSpacing(12)
+        root.setSpacing(11)
 
-        hint = QLabel("调整时会即时预览覆盖层边框；未锁定时也可直接拖拽覆盖层四边或右下角缩放。")
+        hint_txt = "拖动滑杆时覆盖层会实时显示虚线预览框；点「应用」可立即生效并继续微调。"
+        if self._mpv_auto_fit_active:
+            hint_txt += "\n注：点击「应用」或「确定」后将自动暂停 mpv 自动缩放，确保你的自定义尺寸持久生效。"
+        hint = QLabel(hint_txt)
         hint.setObjectName("MutedLabel")
         hint.setWordWrap(True)
         root.addWidget(hint)
@@ -264,6 +272,11 @@ class OverlaySizeDialog(QDialog):
 
         root.addLayout(form)
 
+        self.status_label = QLabel("")
+        self.status_label.setObjectName("MutedLabel")
+        self.status_label.hide()
+        root.addWidget(self.status_label)
+
         # 底部操作列
         footer = QHBoxLayout()
         footer.setSpacing(8)
@@ -283,12 +296,24 @@ class OverlaySizeDialog(QDialog):
         self.cancel_btn.clicked.connect(self.reject)
         footer.addWidget(self.cancel_btn)
 
-        self.apply_btn = QPushButton("套用")
+        self.apply_now_btn = QPushButton("应用")
+        self.apply_now_btn.setToolTip("立即应用新尺寸并保存，不关闭窗口")
+        self.apply_now_btn.clicked.connect(self._on_apply_now)
+        footer.addWidget(self.apply_now_btn)
+
+        self.apply_btn = QPushButton("确定")
         self.apply_btn.setObjectName("PrimaryBtn")
         self.apply_btn.setDefault(True)
         self.apply_btn.clicked.connect(self.accept)
         footer.addWidget(self.apply_btn)
         root.addLayout(footer)
+
+    def _on_apply_now(self) -> None:
+        w, h = self.selected_size()
+        self._orig_width, self._orig_height = w, h
+        self.apply_requested.emit(w, h)
+        self.status_label.setText(f"✓ 已应用并固定尺寸：{w} × {h} px")
+        self.status_label.show()
 
     def _set_values(self, width: int, height: int, *, emit: bool = True) -> None:
         w = max(OVERLAY_MIN_WIDTH, min(self._max_width, int(width)))
@@ -345,6 +370,7 @@ class OverlayWindow(QWidget):
     next_requested = Signal()
     merge_prev_requested = Signal()
     open_console_requested = Signal()
+    open_settings_requested = Signal()
     audio_preview_requested = Signal()
     workbench_requested = Signal(object, str, str, object, object)
     queue_study_requested = Signal(str, str, str)
@@ -450,6 +476,12 @@ class OverlayWindow(QWidget):
         self._resize_save_timer.setSingleShot(True)
         self._resize_save_timer.setInterval(380)
         self._resize_save_timer.timeout.connect(self._finish_interactive_resize)
+
+        self._size_preview_flash_timer = QTimer(self)
+        self._size_preview_flash_timer.setSingleShot(True)
+        self._size_preview_flash_timer.setInterval(950)
+        self._size_preview_flash_timer.timeout.connect(self._clear_size_preview_flash)
+        self._quick_tuner_dirty = False
 
         self._build_ui()
         self.apply_theme(theme_name)
@@ -624,47 +656,293 @@ class OverlayWindow(QWidget):
         self._options_menu = self._build_options_menu()
         self._options_menu.aboutToHide.connect(self._on_options_menu_hidden)
 
+    def _build_quick_tuner_widget(self) -> QFrame:
+        """构建嵌入右键菜单顶部的实时快捷滑杆调节板（不关闭菜单即可边看字幕边调字号、宽高、底色与配色）。"""
+        panel = QFrame()
+        panel.setObjectName("OverlayQuickTuner")
+        panel.setFixedWidth(286)
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(10, 8, 10, 8)
+        lay.setSpacing(6)
+
+        hdr = QHBoxLayout()
+        hdr.setSpacing(6)
+        self._qt_title = QLabel("快捷调节（拖动即时生效）")
+        self._qt_title.setObjectName("QuickTunerTitle")
+        hdr.addWidget(self._qt_title)
+        hdr.addStretch()
+        lay.addLayout(hdr)
+
+        def _slider_line(
+            label_text: str,
+            min_v: int,
+            max_v: int,
+            step: int,
+            page: int,
+            on_change,
+        ) -> tuple[QSlider, QLabel]:
+            row = QHBoxLayout()
+            row.setSpacing(6)
+            lbl = QLabel(label_text)
+            lbl.setObjectName("QuickTunerLbl")
+            lbl.setFixedWidth(28)
+            sld = QSlider(Qt.Orientation.Horizontal)
+            sld.setRange(min_v, max_v)
+            sld.setSingleStep(step)
+            sld.setPageStep(page)
+            sld.valueChanged.connect(on_change)
+            val = QLabel("")
+            val.setObjectName("QuickTunerVal")
+            val.setFixedWidth(44)
+            val.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            row.addWidget(lbl)
+            row.addWidget(sld, 1)
+            row.addWidget(val)
+            lay.addLayout(row)
+            return sld, val
+
+        self._qt_font_slider, self._qt_font_val = _slider_line(
+            "字号", 15, 38, 1, 2, self._on_qt_font_slider
+        )
+        self._qt_width_slider, self._qt_width_val = _slider_line(
+            "宽度", OVERLAY_MIN_WIDTH, 1600, 10, 40, self._on_qt_width_slider
+        )
+        self._qt_height_slider, self._qt_height_val = _slider_line(
+            "高度", OVERLAY_MIN_HEIGHT, 480, 4, 16, self._on_qt_height_slider
+        )
+
+        # 底色 4 胶囊直选
+        bd_row = QHBoxLayout()
+        bd_row.setSpacing(4)
+        self._qt_backdrop_btns: dict[str, QPushButton] = {}
+        short_labels = {
+            "transparent": "透明",
+            "vn_dark": "深黑",
+            "vn_paper": "暖纸",
+            "cinema_black": "纯黑",
+        }
+        for key in BACKDROP_ORDER:
+            btn = QPushButton(short_labels.get(key, BACKDROP_PRESETS[key]["label"]))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setFixedHeight(23)
+            btn.clicked.connect(lambda _c=False, k=key: self._on_qt_backdrop_clicked(k))
+            bd_row.addWidget(btn, 1)
+            self._qt_backdrop_btns[key] = btn
+        lay.addLayout(bd_row)
+
+        # 护眼字幕色圆点 + 快捷开关（描边 / 居中 / 自动缩放）
+        fx_row = QHBoxLayout()
+        fx_row.setSpacing(5)
+        self._qt_color_btns: dict[str, QPushButton] = {}
+        for cname, chex in SUBTITLE_COLOR_PRESETS:
+            dot = QPushButton("")
+            dot.setFixedSize(18, 18)
+            dot.setToolTip(f"{cname} ({chex})")
+            dot.setCursor(Qt.CursorShape.PointingHandCursor)
+            dot.clicked.connect(lambda _c=False, c=chex: self._on_qt_color_clicked(c))
+            fx_row.addWidget(dot)
+            self._qt_color_btns[chex.upper()] = dot
+
+        fx_row.addSpacing(4)
+
+        self._qt_stroke_btn = QPushButton("描边")
+        self._qt_stroke_btn.setCheckable(True)
+        self._qt_stroke_btn.setFixedHeight(22)
+        self._qt_stroke_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._qt_stroke_btn.clicked.connect(self._on_qt_stroke_toggled)
+        fx_row.addWidget(self._qt_stroke_btn, 1)
+
+        self._qt_center_btn = QPushButton("居中")
+        self._qt_center_btn.setCheckable(True)
+        self._qt_center_btn.setFixedHeight(22)
+        self._qt_center_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._qt_center_btn.clicked.connect(self._on_qt_center_toggled)
+        fx_row.addWidget(self._qt_center_btn, 1)
+
+        self._qt_autofit_btn = QPushButton("自适应")
+        self._qt_autofit_btn.setCheckable(True)
+        self._qt_autofit_btn.setToolTip("mpv 播放时是否随每句字幕自动调整窗口宽高")
+        self._qt_autofit_btn.setFixedHeight(22)
+        self._qt_autofit_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._qt_autofit_btn.clicked.connect(self._on_qt_autofit_toggled)
+        fx_row.addWidget(self._qt_autofit_btn, 1)
+
+        lay.addLayout(fx_row)
+        return panel
+
+    def _sync_quick_tuner_ui(self) -> None:
+        if not hasattr(self, "_quick_tuner_panel"):
+            return
+        screen = self.screen() or QGuiApplication.primaryScreen()
+        avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
+        max_w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, avail.width()))
+        max_h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, max(480, avail.height() // 2)))
+        cur_w, cur_h = self._saved_normal_size if self._freeflow_mode else (self.width(), self.height())
+
+        for sld, lo, hi, val in (
+            (self._qt_font_slider, 15, 38, self._font_size),
+            (self._qt_width_slider, OVERLAY_MIN_WIDTH, max_w, max(OVERLAY_MIN_WIDTH, min(max_w, cur_w))),
+            (self._qt_height_slider, OVERLAY_MIN_HEIGHT, max_h, max(OVERLAY_MIN_HEIGHT, min(max_h, cur_h))),
+        ):
+            sld.blockSignals(True)
+            sld.setRange(lo, hi)
+            sld.setValue(val)
+            sld.blockSignals(False)
+
+        self._qt_font_val.setText(f"{self._font_size}px")
+        self._qt_width_val.setText(f"{cur_w}px")
+        self._qt_height_val.setText(f"{cur_h}px")
+
+        for btn, checked in (
+            (self._qt_stroke_btn, self._stroke_enabled),
+            (self._qt_center_btn, self._text_align == "center"),
+            (self._qt_autofit_btn, self._mpv_auto_fit),
+        ):
+            btn.blockSignals(True)
+            btn.setChecked(checked)
+            btn.blockSignals(False)
+
+        self._style_quick_tuner_ui()
+
+    def _style_quick_tuner_ui(self) -> None:
+        if not hasattr(self, "_quick_tuner_panel"):
+            return
+        p = get_palette(self._theme_name)
+        self._quick_tuner_panel.setStyleSheet(
+            f"QFrame#OverlayQuickTuner {{ background: transparent; border: none; }}"
+            f"QLabel#QuickTunerTitle {{ font-size: 11px; font-weight: 500; color: {p.text_muted}; background: transparent; }}"
+            f"QLabel#QuickTunerLbl {{ font-size: 11.5px; color: {p.text_secondary}; background: transparent; }}"
+            f"QLabel#QuickTunerVal {{ font-size: 11px; color: {p.text_primary}; background: transparent; }}"
+        )
+        active_bg = "#8C5261" if self._theme_name == "starlight" else p.accent_pink
+        pill_active = (
+            f"QPushButton {{ background: {active_bg}; color: #FDFBF7; border: 1px solid {p.accent_pink}; "
+            "border-radius: 6px; padding: 0px 4px; font-size: 11px; font-weight: 500; }"
+        )
+        pill_idle = (
+            f"QPushButton {{ background: {p.bg_input}; color: {p.text_secondary}; border: 1px solid {p.border}; "
+            "border-radius: 6px; padding: 0px 4px; font-size: 11px; font-weight: 400; }"
+            f"QPushButton:hover {{ border-color: {p.accent_pink}; color: {p.text_primary}; }}"
+        )
+        for key, btn in self._qt_backdrop_btns.items():
+            btn.setStyleSheet(pill_active if key == self._backdrop else pill_idle)
+        for btn in (self._qt_stroke_btn, self._qt_center_btn, self._qt_autofit_btn):
+            btn.setStyleSheet(pill_active if btn.isChecked() else pill_idle)
+
+        cur_hex = (self._text_color or "#EAE5DA").strip().upper()
+        for chex, dot in self._qt_color_btns.items():
+            bd = f"2px solid {p.accent_pink}" if chex == cur_hex else f"1px solid {p.border}"
+            dot.setStyleSheet(
+                f"QPushButton {{ background-color: {chex}; border: {bd}; border-radius: 9px; padding: 0px; }}"
+                f"QPushButton:hover {{ border: 2px solid {p.accent_pink}; }}"
+            )
+
+    def _on_qt_font_slider(self, value: int) -> None:
+        self._quick_tuner_dirty = True
+        self._qt_font_val.setText(f"{value}px")
+        self.set_font_size(value, save=False, toast=False)
+
+    def _on_qt_width_slider(self, value: int) -> None:
+        self._quick_tuner_dirty = True
+        self._size_preview_active = True
+        self._size_preview_flash_timer.stop()
+        self._update_container_style()
+        self._qt_width_val.setText(f"{value}px")
+        self.set_overlay_size(
+            value,
+            self._qt_height_slider.value(),
+            save=False,
+            toast=False,
+            disable_auto_fit=True,
+        )
+        self._sync_autofit_pill()
+
+    def _on_qt_height_slider(self, value: int) -> None:
+        self._quick_tuner_dirty = True
+        self._size_preview_active = True
+        self._size_preview_flash_timer.stop()
+        self._update_container_style()
+        self._qt_height_val.setText(f"{value}px")
+        self.set_overlay_size(
+            self._qt_width_slider.value(),
+            value,
+            save=False,
+            toast=False,
+            disable_auto_fit=True,
+        )
+        self._sync_autofit_pill()
+
+    def _sync_autofit_pill(self) -> None:
+        if hasattr(self, "_qt_autofit_btn"):
+            self._qt_autofit_btn.blockSignals(True)
+            self._qt_autofit_btn.setChecked(self._mpv_auto_fit)
+            self._qt_autofit_btn.blockSignals(False)
+            self._style_quick_tuner_ui()
+
+    def _on_qt_backdrop_clicked(self, key: str) -> None:
+        self.set_backdrop(key, save=True)
+        self._style_quick_tuner_ui()
+
+    def _on_qt_color_clicked(self, chex: str) -> None:
+        self.set_subtitle_color(chex, save=True, toast=False)
+        self._style_quick_tuner_ui()
+
+    def _on_qt_stroke_toggled(self, checked: bool) -> None:
+        self.set_subtitle_stroke(checked, save=True, toast=False)
+        self._style_quick_tuner_ui()
+
+    def _on_qt_center_toggled(self, checked: bool) -> None:
+        self.set_text_align("center" if checked else "left", save=True, toast=False)
+        self._style_quick_tuner_ui()
+
+    def _on_qt_autofit_toggled(self, checked: bool) -> None:
+        self.set_mpv_auto_fit(checked, save=True, toast=True)
+        self._sync_quick_tuner_ui()
+
+    def _clear_size_preview_flash(self) -> None:
+        self._size_preview_active = False
+        self._update_container_style()
+
     def _build_options_menu(self) -> QMenu:
         menu = QMenu(self)
 
-        act_console = QAction("主控制台", self)
-        act_console.triggered.connect(self.open_console_requested.emit)
-        menu.addAction(act_console)
+        # 顶部内嵌实时滑杆快捷调节面板（拖动滑杆／选底色／选护眼色即刻生效且不关菜单）
+        self._quick_tuner_panel = self._build_quick_tuner_widget()
+        tuner_act = QWidgetAction(menu)
+        tuner_act.setDefaultWidget(self._quick_tuner_panel)
+        menu.addAction(tuner_act)
 
         menu.addSeparator()
 
-        self.act_pin = QAction("永远置顶", self)
-        self.act_pin.setCheckable(True)
-        self.act_pin.setChecked(True)
-        self.act_pin.triggered.connect(self._toggle_always_on_top)
-        menu.addAction(self.act_pin)
+        self.act_resize = QAction(f"自订窗口大小（{self.width()} × {self.height()}）…", self)
+        self.act_resize.triggered.connect(self.open_size_dialog)
+        menu.addAction(self.act_resize)
 
-        self.act_replace = QAction("实色遮盖原字", self)
-        self.act_replace.setCheckable(True)
-        self.act_replace.setChecked(True)
-        self.act_replace.triggered.connect(self._toggle_replace_mode)
-        menu.addAction(self.act_replace)
+        self.act_open_full_settings = QAction("完整覆盖层与字体设置…", self)
+        self.act_open_full_settings.triggered.connect(self.open_settings_requested.emit)
+        menu.addAction(self.act_open_full_settings)
 
-        self.act_backdrop = QAction(f"切换底色（{BACKDROP_PRESETS[self._backdrop]['label']}）", self)
-        self.act_backdrop.triggered.connect(self._cycle_backdrop)
-        menu.addAction(self.act_backdrop)
+        menu.addSeparator()
 
-        self.act_center_text = QAction("文字居中对齐", self)
-        self.act_center_text.setCheckable(True)
-        self.act_center_text.setChecked(self._text_align == "center")
-        self.act_center_text.triggered.connect(self._toggle_center_text)
-        menu.addAction(self.act_center_text)
+        playback = menu.addMenu("播放与字幕")
+        playback.addAction("试听声优原声", self.audio_preview_requested.emit)
+        playback.addAction("上一句", self.prev_requested.emit)
+        playback.addAction("下一句", self.next_requested.emit)
+        self.replay_action = playback.addAction("重播本句", self.replay_requested.emit)
+        self.replay_action.setVisible(False)
+        self.loop_action = playback.addAction("循环播放本句")
+        self.loop_action.setCheckable(True)
+        self.loop_action.setVisible(False)
+        self.loop_action.triggered.connect(self.loop_requested.emit)
+        self.translation_action = playback.addAction("显示中文译文")
+        self.translation_action.setCheckable(True)
+        self.translation_action.triggered.connect(self._toggle_inline_trans)
+        act_merge = QAction("合并上一句", self)
+        act_merge.triggered.connect(self.merge_prev_requested.emit)
+        playback.addAction(act_merge)
 
-        act_font_up = QAction("放大字体", self)
-        act_font_up.triggered.connect(lambda: self._adjust_font_size(+2))
-        menu.addAction(act_font_up)
-
-        act_font_down = QAction("缩小字体", self)
-        act_font_down.triggered.connect(lambda: self._adjust_font_size(-2))
-        menu.addAction(act_font_down)
-
-        # 字体、护眼柔白配色与黑色描边／阴影子菜单
-        style_menu = menu.addMenu("字体与配色")
+        # 字体、护眼柔白配色与黑色描边／阴影细节子菜单
+        style_menu = menu.addMenu("字体与配色细节")
         font_menu = style_menu.addMenu("字幕字体")
         self._font_action_group = QActionGroup(self)
         self._font_action_group.setExclusive(True)
@@ -737,23 +1015,25 @@ class OverlayWindow(QWidget):
         self.act_shadow.triggered.connect(lambda c: self.set_subtitle_shadow(c, save=True, toast=True))
         style_menu.addAction(self.act_shadow)
 
-        self.act_resize = QAction(f"自订窗口大小（{self.width()} × {self.height()}）…", self)
-        self.act_resize.triggered.connect(self.open_size_dialog)
-        menu.addAction(self.act_resize)
+        style_menu.addSeparator()
 
-        self.act_mpv_auto_fit = QAction("mpv 自动适应字幕大小", self)
-        self.act_mpv_auto_fit.setCheckable(True)
-        self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
-        self.act_mpv_auto_fit.triggered.connect(self._toggle_mpv_auto_fit)
-        menu.addAction(self.act_mpv_auto_fit)
+        self.act_backdrop = QAction(f"切换底色（{BACKDROP_PRESETS[self._backdrop]['label']}）", self)
+        self.act_backdrop.triggered.connect(self._cycle_backdrop)
+        style_menu.addAction(self.act_backdrop)
 
-        self.act_auto_hide_source = QAction("游戏/mpv 关闭时自动隐藏", self)
-        self.act_auto_hide_source.setCheckable(True)
-        self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
-        self.act_auto_hide_source.triggered.connect(
-            lambda c: self.set_auto_hide_on_source_close(c, save=True, toast=True)
-        )
-        menu.addAction(self.act_auto_hide_source)
+        self.act_replace = QAction("实色遮盖原字", self)
+        self.act_replace.setCheckable(True)
+        self.act_replace.setChecked(True)
+        self.act_replace.triggered.connect(self._toggle_replace_mode)
+        style_menu.addAction(self.act_replace)
+
+        self.act_center_text = QAction("文字居中对齐", self)
+        self.act_center_text.setCheckable(True)
+        self.act_center_text.setChecked(self._text_align == "center")
+        self.act_center_text.triggered.connect(self._toggle_center_text)
+        style_menu.addAction(self.act_center_text)
+
+        menu.addSeparator()
 
         self.act_hover = QAction("悬停自动查词", self)
         self.act_hover.setCheckable(True)
@@ -767,34 +1047,41 @@ class OverlayWindow(QWidget):
         self.act_blind_listen.triggered.connect(self._toggle_blind_listen)
         menu.addAction(self.act_blind_listen)
 
-        menu.addSeparator()
+        self.act_mpv_auto_fit = QAction("mpv 自动适应字幕大小", self)
+        self.act_mpv_auto_fit.setCheckable(True)
+        self.act_mpv_auto_fit.setChecked(self._mpv_auto_fit)
+        self.act_mpv_auto_fit.triggered.connect(self._toggle_mpv_auto_fit)
+        menu.addAction(self.act_mpv_auto_fit)
 
-        playback = menu.addMenu("播放与字幕")
-        playback.addAction("试听声优原声", self.audio_preview_requested.emit)
-        playback.addAction("上一句", self.prev_requested.emit)
-        playback.addAction("下一句", self.next_requested.emit)
-        self.replay_action = playback.addAction("重播本句", self.replay_requested.emit)
-        self.replay_action.setVisible(False)
-        self.translation_action = playback.addAction("显示中文译文")
-        self.translation_action.setCheckable(True)
-        self.translation_action.triggered.connect(self._toggle_inline_trans)
         self.lock_action = menu.addAction("锁定覆盖层位置与大小")
         self.lock_action.setCheckable(True)
         self.lock_action.triggered.connect(self._toggle_lock)
-        menu.addAction("隐藏覆盖层", self.hide)
 
-        self.loop_action = menu.addAction("循环播放本句")
-        self.loop_action.setCheckable(True)
-        self.loop_action.setVisible(False)
-        self.loop_action.triggered.connect(self.loop_requested.emit)
+        self.act_pin = QAction("永远置顶", self)
+        self.act_pin.setCheckable(True)
+        self.act_pin.setChecked(True)
+        self.act_pin.triggered.connect(self._toggle_always_on_top)
+        menu.addAction(self.act_pin)
 
-        act_merge = QAction("合并上一句", self)
-        act_merge.triggered.connect(self.merge_prev_requested.emit)
-        menu.addAction(act_merge)
+        self.act_auto_hide_source = QAction("游戏/mpv 关闭时自动隐藏", self)
+        self.act_auto_hide_source.setCheckable(True)
+        self.act_auto_hide_source.setChecked(self._auto_hide_on_source_close)
+        self.act_auto_hide_source.triggered.connect(
+            lambda c: self.set_auto_hide_on_source_close(c, save=True, toast=True)
+        )
+        menu.addAction(self.act_auto_hide_source)
+
+        menu.addSeparator()
+
+        act_console = QAction("打开主控制台", self)
+        act_console.triggered.connect(self.open_console_requested.emit)
+        menu.addAction(act_console)
 
         act_freeflow = QAction("缩成无阻胶囊", self)
         act_freeflow.triggered.connect(self.toggle_freeflow_mode)
         menu.addAction(act_freeflow)
+
+        menu.addAction("隐藏覆盖层", self.hide)
 
         return menu
 
@@ -828,12 +1115,19 @@ class OverlayWindow(QWidget):
     def _show_options(self, pos: QPoint) -> None:
         self._popup_hide_timer.stop()
         self.popup.hide()
+        self._quick_tuner_dirty = False
         self._update_size_action_label()
+        self._sync_quick_tuner_ui()
         self._options_menu.popup(pos)
         self._sync_corner_controls_visibility()
         self._refresh_dock_style()
 
     def _on_options_menu_hidden(self) -> None:
+        if self._quick_tuner_dirty:
+            self._quick_tuner_dirty = False
+            self._size_preview_active = False
+            self._update_container_style()
+            self._emit_state()
         inside = self.underMouse()
         if not inside:
             self._overlay_hovered = False
@@ -884,12 +1178,24 @@ class OverlayWindow(QWidget):
         *,
         save: bool = True,
         toast: bool = False,
+        disable_auto_fit: bool = False,
+        preview_flash: bool = False,
     ) -> None:
         """以像素精准设置覆盖层窗口尺寸，并同步更新持久化设置。"""
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height)))
         self._saved_normal_size = (w, h)
-        if save and self._mpv_connected and self._mpv_auto_fit:
+        turned_off_autofit = False
+        if disable_auto_fit and self._mpv_auto_fit:
+            self._mpv_auto_fit = False
+            self._mpv_max_width_override = None
+            turned_off_autofit = True
+            if hasattr(self, "act_mpv_auto_fit"):
+                self.act_mpv_auto_fit.blockSignals(True)
+                self.act_mpv_auto_fit.setChecked(False)
+                self.act_mpv_auto_fit.blockSignals(False)
+            self._sync_autofit_pill()
+        elif save and self._mpv_connected and self._mpv_auto_fit:
             self._mpv_max_width_override = w
         if not self._freeflow_mode:
             prev_suppress = self._suppress_resize_save
@@ -900,8 +1206,15 @@ class OverlayWindow(QWidget):
                 self._suppress_resize_save = prev_suppress
             self._auto_fit_anchor_rect = self.geometry()
         self._update_size_action_label()
+        if preview_flash and not self._size_preview_active:
+            self._size_preview_active = True
+            self._update_container_style()
+            self._size_preview_flash_timer.start(950)
         if toast:
-            self.show_toast(f"窗口大小：{w} × {h}", 1800)
+            if turned_off_autofit and self._mpv_connected:
+                self.show_toast(f"固定窗口大小：{w} × {h}（已暂停 mpv 自动缩放）", 2400)
+            else:
+                self.show_toast(f"窗口大小：{w} × {h}", 1800)
         if save:
             self._emit_state()
 
@@ -1064,6 +1377,7 @@ class OverlayWindow(QWidget):
             self.toggle_freeflow_mode()
 
         orig_w, orig_h = self.width(), self.height()
+        committed = [orig_w, orig_h]
         screen = self.screen() or QGuiApplication.primaryScreen()
         avail = screen.availableGeometry() if screen is not None else QRect(0, 0, 1920, 1080)
         max_w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, avail.width()))
@@ -1075,11 +1389,18 @@ class OverlayWindow(QWidget):
             theme_name=self._theme_name,
             max_width=max_w,
             max_height=max_h,
+            mpv_auto_fit_active=(self._mpv_connected and self._mpv_auto_fit),
             parent=None,
         )
         dlg.size_changed.connect(
             lambda w, h: self.set_overlay_size(w, h, save=False, toast=False)
         )
+
+        def _on_apply(w: int, h: int) -> None:
+            committed[0], committed[1] = w, h
+            self.set_overlay_size(w, h, save=True, toast=True, disable_auto_fit=True)
+
+        dlg.apply_requested.connect(_on_apply)
 
         # 将调整窗口放在覆盖层上方（空间不足则放下方），避免挡住即时预览
         dlg.adjustSize()
@@ -1092,13 +1413,17 @@ class OverlayWindow(QWidget):
         dlg.move(dx, dy)
 
         self._size_preview_active = True
+        self._size_preview_flash_timer.stop()
         self._update_container_style()
         try:
+            dlg.show()
+            dlg.raise_()
+            dlg.activateWindow()
             if dlg.exec() == QDialog.DialogCode.Accepted:
                 final_w, final_h = dlg.selected_size()
-                self.set_overlay_size(final_w, final_h, save=True, toast=True)
+                self.set_overlay_size(final_w, final_h, save=True, toast=True, disable_auto_fit=True)
             else:
-                self.set_overlay_size(orig_w, orig_h, save=False, toast=False)
+                self.set_overlay_size(committed[0], committed[1], save=False, toast=False)
         finally:
             self._size_preview_active = False
             self._update_container_style()
@@ -1377,6 +1702,7 @@ class OverlayWindow(QWidget):
         p = get_palette(eff_theme)
         self._update_container_style()
         self._refresh_dock_style()
+        self._style_quick_tuner_ui()
         self.corner_mark.set_highlight_color(p.accent_pink)
         self.corner_mark.setStyleSheet(
             f"color: {p.text_muted}; background: transparent; border: none;"
@@ -1762,16 +2088,18 @@ class OverlayWindow(QWidget):
         self.set_backdrop(BACKDROP_ORDER[(idx + 1) % len(BACKDROP_ORDER)], save=True)
         self.show_toast(f"底色：{BACKDROP_PRESETS[self._backdrop]['label']}")
 
-    def _adjust_font_size(self, delta: int) -> None:
-        self._font_size = max(15, min(38, self._font_size + delta))
-        self.sentence_widget.set_display_options(
-            self._font_size,
-            self._show_furigana,
-            theme_name=self._effective_token_theme(),
-        )
+    def set_font_size(self, size: int, *, save: bool = True, toast: bool = False) -> None:
+        """精准设定覆盖层字幕字号（15–38px），不破坏当前字体／配色／描边。"""
+        self._font_size = max(15, min(38, int(size)))
+        self.apply_theme(self._theme_name)
         self._auto_fit_to_content()
-        self.show_toast(f"字体 {self._font_size}px")
-        self._emit_state()
+        if toast:
+            self.show_toast(f"字体 {self._font_size}px")
+        if save:
+            self._emit_state()
+
+    def _adjust_font_size(self, delta: int) -> None:
+        self.set_font_size(self._font_size + delta, save=True, toast=True)
 
     def _toggle_lock(self, checked: bool) -> None:
         self._locked = bool(checked)

@@ -26,9 +26,12 @@ from PySide6.QtCore import QObject, Signal, Slot
 OVERLAY_WINDOW_TITLE = "GalAnki 覆盖层"
 POPUP_WINDOW_TITLE = "GalAnki 查词浮窗"
 TOAST_WINDOW_TITLE = "GalAnki 收录通知"
+SIZE_DIALOG_TITLE = "GalAnki 窗口大小调节"
+SETTINGS_DIALOG_TITLE = "GalAnki 设置"
 KWIN_PLUGIN_NAME = "galanki_overlay_pin"
 KWIN_MINIMIZE_ANKI_PLUGIN = "galanki_minimize_anki_once"
 KWIN_RULE_SECTION = "galanki-overlay-layer"
+KWIN_TUNER_RULE_SECTION = "galanki-tuner-layer"
 POSITION_PATH = "/GalAnki/Overlay"
 POSITION_INTERFACE = "org.galanki.Overlay"
 
@@ -83,7 +86,11 @@ def ensure_kwin_overlay_layer_rule(
         sections.append((cur_name, cur_lines))
 
     # 移除旧的 GalAnki 规则段
-    sections = [(name, lines) for name, lines in sections if name != KWIN_RULE_SECTION]
+    sections = [
+        (name, lines)
+        for name, lines in sections
+        if name not in (KWIN_RULE_SECTION, KWIN_TUNER_RULE_SECTION)
+    ]
 
     # 更新 [General] Order= 与 count=
     general_idx = next((i for i, (name, _) in enumerate(sections) if name == "General"), -1)
@@ -94,17 +101,21 @@ def ensure_kwin_overlay_layer_rule(
         for ln in g_lines:
             if ln.startswith("Order="):
                 saw_order = True
-                items = [x for x in ln[len("Order="):].split(",") if x and x != KWIN_RULE_SECTION]
+                items = [
+                    x
+                    for x in ln[len("Order="):].split(",")
+                    if x and x not in (KWIN_RULE_SECTION, KWIN_TUNER_RULE_SECTION)
+                ]
                 if enabled:
-                    items.append(KWIN_RULE_SECTION)
+                    items.extend([KWIN_RULE_SECTION, KWIN_TUNER_RULE_SECTION])
                 new_g_lines.append("Order=" + ",".join(items))
             else:
                 new_g_lines.append(ln)
         if not saw_order and enabled:
-            new_g_lines.append(f"Order={KWIN_RULE_SECTION}")
+            new_g_lines.append(f"Order={KWIN_RULE_SECTION},{KWIN_TUNER_RULE_SECTION}")
         sections[general_idx] = (g_name, new_g_lines)
     elif enabled:
-        sections.append(("General", [f"Order={KWIN_RULE_SECTION}"]))
+        sections.append(("General", [f"Order={KWIN_RULE_SECTION},{KWIN_TUNER_RULE_SECTION}"]))
 
     if enabled:
         escaped_titles = "|".join(
@@ -126,6 +137,20 @@ def ensure_kwin_overlay_layer_rule(
             "titlematch=3",
         ]
         sections.append((KWIN_RULE_SECTION, rule_lines))
+
+        tuner_titles = "|".join(
+            re.escape(t) for t in (SIZE_DIALOG_TITLE, SETTINGS_DIALOG_TITLE)
+        )
+        tuner_rule_lines = [
+            "Description=GalAnki 设置与尺寸调节窗口置顶于全屏幕之上且可交互",
+            "above=true",
+            "aboverule=2",
+            "layer=overlay",
+            "layerrule=2",
+            f"title=^(?:{tuner_titles})$",
+            "titlematch=3",
+        ]
+        sections.append((KWIN_TUNER_RULE_SECTION, tuner_rule_lines))
 
     out_chunks: list[str] = []
     if preamble and any(ln.strip() for ln in preamble):
@@ -204,6 +229,8 @@ def build_kwin_pin_script(
 const OVERLAY_TITLE = {ov_js};
 const POPUP_TITLE = {pop_js};
 const TOAST_TITLE = {toast_js};
+const SIZE_DIALOG_TITLE = {json.dumps(SIZE_DIALOG_TITLE, ensure_ascii=False)};
+const SETTINGS_DIALOG_TITLE = {json.dumps(SETTINGS_DIALOG_TITLE, ensure_ascii=False)};
 const PINNED = {pin_js};
 const ANCHOR_CENTER = {center_js};
 const positionService = {json.dumps(position_service)};
@@ -334,6 +361,9 @@ function applyToWindow(w) {{
         w.skipTaskbar = true;
         w.skipPager = true;
         positionToastBottomRight(w);
+    }} else if (w.caption === SIZE_DIALOG_TITLE || w.caption === SETTINGS_DIALOG_TITLE) {{
+        w.keepAbove = true;
+        w.onAllDesktops = true;
     }}
 }}
 

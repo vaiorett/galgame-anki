@@ -66,7 +66,7 @@ class TestPhrasePlayback(unittest.TestCase):
         window = OverlayWindow()
         self.addCleanup(window.close)
         window.set_mpv_connected(True)
-        self.assertEqual(window.findChildren(QSlider), [])
+        self.assertEqual(window.container.findChildren(QSlider), [])
         self.assertTrue(window.replay_action.isVisible())
         bridge = MpvSubtitleBridge()
         bridge._connected = True
