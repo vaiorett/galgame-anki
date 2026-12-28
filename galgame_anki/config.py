@@ -75,6 +75,7 @@ class AppConfig:
     # Anki 设置
     anki_url: str = "http://127.0.0.1:8765"
     deck_name: str = "Galgame日语"
+    english_deck_name: str = "Galgame英语"
     note_type: str = "GalImmersion-OneClick"
     stage_mode: str = "lv2"  # lv1 | lv2 | lv3
     daily_card_limit: int = 20

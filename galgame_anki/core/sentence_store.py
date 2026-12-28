@@ -30,7 +30,8 @@ class SentenceRecord:
     mined_words: set[str] = field(default_factory=set)
     grammar_analysis: SentenceGrammarAnalysis | None = None
     sentence_translation: str = ""
-    pack_translation: str = ""       # 来自解包剧本内建的官方译文（按需核对用，平时不显示防剧透）
+    pack_translation: str = ""       # 来自解包剧本内建或 mpv 中文副字幕轨的官方译文
+    japanese_parallel: str = ""      # 英文视频对应的日语对照句（来自 mpv 日语副字幕轨或按需英→日联动翻译）
     audio_clip: tuple[bytes, str] | None = None      # (mp3_bytes, filename)
     audio_source: str = ""           # voice_pack | mpv | recorder | manual | silent
     external_audio_path: str = ""

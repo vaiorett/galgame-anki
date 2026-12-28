@@ -59,12 +59,14 @@ from galgame_anki.core.anki_client import (
 )
 from galgame_anki.core.context_meaning import context_gloss_is_chinese, explain_lookup_in_sentence, format_contextual_meaning, rank_senses_by_context
 from galgame_anki.core.dictionary import DictionaryEngine
+from galgame_anki.core.english_bridge import EnglishBridgeInfo
 from galgame_anki.core.study_map import AMBER_STAGES, focus_for
 from galgame_anki.core.verb_lesson import VerbLesson
 from galgame_anki.core.grammar_engine import (
     OfflineGrammarEngine,
     build_web_ai_prompt,
     split_modifier_and_head,
+    translate_en_to_ja_free,
     translate_gloss_to_zh_cn,
     translate_sentence_free,
 )
@@ -212,6 +214,8 @@ class MainWindow(QMainWindow):
         self.overlay.freeflow_mode_changed.connect(self._on_overlay_freeflow_changed)
         self.overlay.replace_mode_changed.connect(self._on_overlay_replace_mode_changed)
         self.overlay.state_saved.connect(self._on_overlay_state_saved)
+        self.overlay.english_enrich_requested.connect(self._enrich_english_token_async)
+        self._en_enrich_inflight: set[str] = set()
 
         self.undo_toast = FloatingUndoToast(theme_name=self.config.ui_theme)
         self.undo_toast.undo_requested.connect(self._undo_mined_note)
@@ -433,11 +437,11 @@ class MainWindow(QMainWindow):
         self.inline_mindmap_btn = QPushButton("在思维导图中看 →")
         self.inline_mindmap_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.inline_mindmap_btn.setToolTip("把当前台词实时投射到全景逻辑思维导图上")
-        self.inline_mindmap_btn.clicked.connect(self._open_current_sentence_in_mindmap)
+        self.inline_mindmap_btn.clicked.connect(self._on_inline_mindmap_or_bridge_clicked)
         sk_row.addWidget(self.inline_mindmap_btn)
         self.inline_skeleton_btn = QPushButton("逐步拆解这句 →")
         self.inline_skeleton_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.inline_skeleton_btn.clicked.connect(self._open_current_map)
+        self.inline_skeleton_btn.clicked.connect(self._on_inline_skeleton_or_generate_clicked)
         sk_row.addWidget(self.inline_skeleton_btn)
         self.inline_skeleton_frame.hide()
         sf.addWidget(self.inline_skeleton_frame)
@@ -450,7 +454,7 @@ class MainWindow(QMainWindow):
         sf.addWidget(self.translation_label)
 
         self.manual_input = QLineEdit()
-        self.manual_input.setPlaceholderText("贴上日语句测试分词与收录（Enter 送出）…")
+        self.manual_input.setPlaceholderText("贴上日语或英语句测试分词、英日联动与收录（Enter 送出）…")
         self.manual_input.returnPressed.connect(self._submit_manual_input)
         self.manual_input.hide()
         sf.addWidget(self.manual_input)
@@ -465,6 +469,7 @@ class MainWindow(QMainWindow):
         self.lookup_panel.blueprint_requested.connect(self._open_grammar_blueprint)
         self.lookup_panel.lesson_requested.connect(self._open_verb_lesson)
         self.lookup_panel.study_link.requested.connect(self._open_study_focus)
+        self.lookup_panel.jump_to_japanese_word_requested.connect(self._jump_to_japanese_word_in_panel)
         left_layout.addWidget(self.lookup_panel, 1)
 
         self.splitter.addWidget(left_col)
@@ -1008,10 +1013,6 @@ class MainWindow(QMainWindow):
         if rec is None or not rec.raw_text.strip():
             self.inline_skeleton_frame.hide()
             return
-        split = split_modifier_and_head(rec.grammar_analysis, rec.raw_text)
-        if split is None:
-            self.inline_skeleton_frame.hide()
-            return
         p = get_palette(self.config.ui_theme)
         self.inline_skeleton_frame.setStyleSheet(
             f"QFrame#InlineSkeletonBar {{ background:{p.bg_input}; border:1px solid {p.border}; border-radius:8px; }}"
@@ -1028,6 +1029,73 @@ class MainWindow(QMainWindow):
                 f"background:{p.bg_surface}; color:{p.accent_lilac}; border:1px solid {p.border}; "
                 "border-radius:7px; padding:2px 9px; font-size:11px; font-weight:500;"
             )
+
+        if rec.tokenized.language == "en":
+            self.inline_skeleton_tag.setText("英日联动")
+            if rec.japanese_parallel:
+                self.inline_skeleton_label.setText(
+                    f'🇯🇵 <span style="font-weight:500;">{_html.escape(rec.japanese_parallel)}</span>'
+                )
+                if hasattr(self, "inline_mindmap_btn"):
+                    self.inline_mindmap_btn.setText("用日语拆解这句 →")
+                    self.inline_mindmap_btn.setToolTip(
+                        "把这句对应的地道日语直接送入 GalAnki 分词、Amber 句子骨架与逻辑思维导图"
+                    )
+                    self.inline_mindmap_btn.show()
+                self.inline_skeleton_btn.hide()
+            else:
+                # 离线优先展示本句核心英文词对应的日语锚点
+                word_chips: list[str] = []
+                seen_en: set[str] = set()
+                for tok in rec.tokenized.tokens:
+                    if tok.is_punctuation or tok.is_function_word or tok.language != "en":
+                        continue
+                    key = tok.lemma.lower()
+                    if key in seen_en:
+                        continue
+                    br = getattr(tok.lookup, "english_bridge", None) if tok.lookup else None
+                    if br and br.ja_links:
+                        seen_en.add(key)
+                        top_ja = br.ja_links[0]
+                        chk = " ✓" if top_ja.is_known else ""
+                        word_chips.append(
+                            f'<span style="background:{p.bg_surface}; color:{p.text_primary}; '
+                            f'padding:1px 6px; border-radius:4px;">'
+                            f'{_html.escape(tok.lemma)} <span style="color:{p.accent_pink};">→</span> '
+                            f'{_html.escape(top_ja.term)}{chk}</span>'
+                        )
+                    if len(word_chips) >= 3:
+                        break
+                if word_chips:
+                    self.inline_skeleton_label.setText("  ".join(word_chips))
+                else:
+                    self.inline_skeleton_label.setText(
+                        f'<span style="color:{p.text_secondary};">英文视频伴读模式 · 点右侧按钮生成地道日语对照</span>'
+                    )
+                if hasattr(self, "inline_mindmap_btn"):
+                    self.inline_mindmap_btn.hide()
+                self.inline_skeleton_btn.setText("生成日语对照")
+                self.inline_skeleton_btn.setEnabled(True)
+                self.inline_skeleton_btn.show()
+            self.inline_skeleton_label.setStyleSheet(
+                f"font-size:12px; color:{p.text_primary}; background:transparent; border:none;"
+            )
+            self.inline_skeleton_frame.show()
+            return
+
+        self.inline_skeleton_tag.setText("句子骨架")
+        if hasattr(self, "inline_mindmap_btn"):
+            self.inline_mindmap_btn.setText("在思维导图中看 →")
+            self.inline_mindmap_btn.setToolTip("把当前台词实时投射到全景逻辑思维导图上")
+            self.inline_mindmap_btn.show()
+        self.inline_skeleton_btn.setText("逐步拆解这句 →")
+        self.inline_skeleton_btn.setEnabled(True)
+        self.inline_skeleton_btn.show()
+
+        split = split_modifier_and_head(rec.grammar_analysis, rec.raw_text)
+        if split is None:
+            self.inline_skeleton_frame.hide()
+            return
         mod_bg = p.bg_surface
         mod_fg = p.text_secondary
         head_bg = p.pill_ok_bg
@@ -1048,6 +1116,171 @@ class MainWindow(QMainWindow):
             f"font-size:12px; color:{p.text_primary}; background:transparent; border:none;"
         )
         self.inline_skeleton_frame.show()
+
+    def _on_inline_mindmap_or_bridge_clicked(self) -> None:
+        rec = self._current_record
+        if rec is not None and rec.tokenized.language == "en" and rec.japanese_parallel:
+            self._open_japanese_parallel_sentence()
+            return
+        self._open_current_sentence_in_mindmap()
+
+    def _on_inline_skeleton_or_generate_clicked(self) -> None:
+        rec = self._current_record
+        if rec is not None and rec.tokenized.language == "en":
+            self._generate_en_to_ja_parallel(rec)
+            return
+        self._open_current_map()
+
+    def _open_japanese_parallel_sentence(self) -> None:
+        rec = self._current_record
+        if rec is None or not rec.japanese_parallel:
+            return
+        ja_text = rec.japanese_parallel
+        orig_zh = rec.pack_translation or rec.sentence_translation
+        ja_rec = self._ingest_sentence(
+            ja_text,
+            source="bridge_ja",
+            media_title=rec.media_title or "英日联动对照",
+        )
+        if orig_zh and not ja_rec.sentence_translation:
+            ja_rec.sentence_translation = orig_zh
+            if self._current_record is ja_rec:
+                self.translation_label.setText(f"译文：{orig_zh}")
+                self.translation_label.show()
+        self.statusBar().showMessage(
+            "🇯🇵 已切换至对应日语整句拆解，可点「在思维导图中看 →」查看完整语序与语法逻辑！",
+            5500,
+        )
+
+    def _generate_en_to_ja_parallel(self, rec: SentenceRecord) -> None:
+        if rec is None or not rec.raw_text.strip():
+            return
+        self.inline_skeleton_btn.setEnabled(False)
+        self.inline_skeleton_btn.setText("生成中…")
+        raw = rec.raw_text
+        need_zh = not bool(rec.pack_translation or rec.sentence_translation)
+
+        def _fetch() -> tuple[str, str]:
+            ja_txt = translate_en_to_ja_free(raw)
+            zh_txt = translate_sentence_free(raw) if need_zh else ""
+            return ja_txt, zh_txt
+
+        def _on_ok(res: tuple[str, str]) -> None:
+            if self._closing:
+                return
+            ja_txt, zh_txt = res
+            if ja_txt:
+                rec.japanese_parallel = ja_txt
+            if zh_txt and not rec.sentence_translation:
+                rec.sentence_translation = zh_txt
+                if self._current_record is rec:
+                    self.translation_label.setText(f"译文：{zh_txt}")
+                    self.translation_label.show()
+            if self._current_record is rec:
+                self._update_inline_skeleton(rec)
+                if not ja_txt:
+                    self.statusBar().showMessage("暂时无法生成日语对照，请检查网络或稍后再试。", 4000)
+                else:
+                    self.statusBar().showMessage(
+                        "🇯🇵 已生成地道日语对照！点「用日语拆解这句 →」可深入拆解日语语序与句型。",
+                        5000,
+                    )
+            if self.overlay.isVisible() and ja_txt:
+                self.overlay.set_inline_translation(rec, rec.pack_translation or rec.sentence_translation)
+
+        def _on_fail(_err: str) -> None:
+            if self._closing:
+                return
+            if self._current_record is rec:
+                self.inline_skeleton_btn.setEnabled(True)
+                self.inline_skeleton_btn.setText("生成日语对照")
+                self.statusBar().showMessage("生成日语对照失败，请稍后重试。", 4000)
+
+        worker = FunctionWorker(_fetch)
+        worker.signals.finished.connect(_on_ok)
+        worker.signals.failed.connect(_on_fail)
+        self._start_worker(worker)
+
+    def _enrich_english_token_async(self, token: Token) -> None:
+        """后台为未命中内建精选词库的生僻英文词补全简体中文释义 + 日语对应，并无闪烁刷新浮窗/主面板。"""
+        if self._closing or getattr(token, "language", "ja") != "en":
+            return
+        lemma = (token.lookup.lemma if token.lookup else token.lemma).strip().lower()
+        if not lemma or lemma in self._en_enrich_inflight:
+            return
+        self._en_enrich_inflight.add(lemma)
+        known_snap = set(self.store.known_words)
+
+        def _do_enrich() -> Any:
+            try:
+                self.dictionary.enrich_english_online(lemma, known_words=known_snap)
+                return self.dictionary.lookup_english(token.surface, known_words=known_snap)
+            finally:
+                self._en_enrich_inflight.discard(lemma)
+
+        def _on_done(new_match: Any) -> None:
+            if self._closing or new_match is None:
+                return
+            token.lookup = new_match
+            token.has_dict_entry = bool(new_match.all_entries or new_match.english_bridge)
+            if self.overlay.isVisible():
+                self.overlay.refresh_popup_if_showing(token)
+            if self._selected_token is token and self.lookup_panel._current_token is token:
+                self._show_token_in_panel(token, immediate_assoc=False)
+
+        worker = FunctionWorker(_do_enrich)
+        worker.signals.finished.connect(_on_done)
+        worker.signals.failed.connect(lambda _e, lm=lemma: self._en_enrich_inflight.discard(lm))
+        self._start_worker(worker)
+
+    def _jump_to_japanese_word_in_panel(self, ja_term: str) -> None:
+        """点击英日联动卡片里的任意日语词时，直接在右侧查词详情卡展开该日语词的音调、释义与词族。"""
+        term = (ja_term or "").strip()
+        if not term:
+            return
+        match = self.dictionary.lookup_exact_or_deinflect(term, lemma_hint=term)
+        lemma = match.lemma if match else term
+        reading = match.reading if match else ""
+        already_known = lemma in self.store.known_words or term in self.store.known_words
+        ja_tok = Token(
+            surface=term,
+            lemma=lemma,
+            reading=reading,
+            start=0,
+            end=len(term),
+            is_punctuation=False,
+            is_function_word=False,
+            has_dict_entry=bool(match and match.all_entries),
+            is_known=already_known,
+            lookup=match,
+            language="ja",
+        )
+        rec = self._current_record
+        self.lookup_panel.show_token(
+            token=ja_tok,
+            dict_preference=self.config.effective_dict_preference(),
+            already_known=already_known,
+            particle_info=self.grammar_engine.get_particle_info(term),
+            sentence=rec.japanese_parallel if (rec and rec.japanese_parallel) else (rec.raw_text if rec else ""),
+            translation=(rec.pack_translation or rec.sentence_translation) if rec else "",
+            phrase_token=None,
+            tokens=(),
+        )
+        req_id = getattr(self, "_assoc_req_id", 0) + 1
+        self._assoc_req_id = req_id
+        self._assoc_debounce_timer.stop()
+        self._pending_assoc_request = (
+            req_id,
+            lemma,
+            reading,
+            rec.raw_text if rec else "",
+            self._resolve_voice_pack_id(rec) or "",
+        )
+        self._flush_word_associations_request()
+        self.statusBar().showMessage(
+            f"🇯🇵 已联动查阅对应日语词「{lemma}」（点击上方任意英文词即可切回）",
+            4500,
+        )
 
     def _toggle_theme(self) -> None:
         next_theme = "starlight" if self.config.ui_theme == "sakura" else "sakura"
@@ -1285,12 +1518,25 @@ class MainWindow(QMainWindow):
 
             self.anki.ensure_deck(self.config.deck_name)
             self.anki.ensure_note_type(self.config.note_type)
-            known = (
-                self.anki.fetch_known_words(self.config.deck_name)
-                if self.config.auto_sync_known_words
-                else set()
-            )
+            known: set[str] = set()
+            if self.config.auto_sync_known_words:
+                known.update(self.anki.fetch_known_words(self.config.deck_name))
             today_count = self.anki.get_today_mined_count(self.config.deck_name)
+
+            # 若已存在独立英文视频牌组，一并同步英文熟词与今日计数（不提前建空牌组）
+            en_deck = (self.config.english_deck_name or "").strip()
+            if en_deck and en_deck != self.config.deck_name:
+                try:
+                    existing_decks = set(self.anki.invoke("deckNames") or [])
+                    if en_deck in existing_decks:
+                        if self.config.auto_sync_known_words:
+                            en_known = self.anki.fetch_known_words(en_deck)
+                            known.update(en_known)
+                            known.update(w.lower() for w in en_known if w and w.isascii())
+                        today_count += self.anki.get_today_mined_count(en_deck)
+                except Exception:
+                    pass
+
             return {
                 "version": ver,
                 "known": known,
@@ -1532,6 +1778,10 @@ class MainWindow(QMainWindow):
         )
         if mpv_event is not None and mpv_event.chinese_subtitle:
             rec.pack_translation = mpv_event.chinese_subtitle
+        if mpv_event is not None and mpv_event.japanese_subtitle:
+            rec.japanese_parallel = mpv_event.japanese_subtitle
+        if tokenized.language == "en":
+            self.dictionary.english_bridge.ensure_reverse_index_ready(async_if_large=True)
         # 1. 若已索引游戏纯净人声包，新台词到达时即刻背景抽出 0% BGM 声优原声并推进剧情光标
         self._prefetch_voice_pack_in_background(rec)
 
@@ -1745,12 +1995,13 @@ class MainWindow(QMainWindow):
             self.translation_label.hide()
 
         hit_cnt = len(rec.grammar_analysis.grammar_hits)
+        lang_prefix = "EN · " if rec.tokenized.language == "en" else ""
         grammar_suffix = f" · 句型 {hit_cnt}" if hit_cnt else ""
         if rec.tokenized.is_1t_sentence:
-            self.sentence_badge.setText(f"1T{grammar_suffix}")
+            self.sentence_badge.setText(f"{lang_prefix}1T{grammar_suffix}")
             target_obj_name = "PillOk"
         else:
-            self.sentence_badge.setText(f"生词 {rec.tokenized.unknown_count}{grammar_suffix}")
+            self.sentence_badge.setText(f"{lang_prefix}生词 {rec.tokenized.unknown_count}{grammar_suffix}")
             target_obj_name = "PillInfo"
         if self.sentence_badge.objectName() != target_obj_name:
             self.sentence_badge.setObjectName(target_obj_name)
@@ -1868,14 +2119,30 @@ class MainWindow(QMainWindow):
     def _show_token_in_panel(self, token: Token, *, immediate_assoc: bool = True) -> None:
         self._selected_token = token
         record = self._current_record
+        is_en = getattr(token, "language", "ja") == "en"
         phrase_tok: Token | None = None
         if record is not None:
-            pm = find_phrase_for_token(record.raw_text, record.tokenized.tokens, token, self.dictionary)
-            if pm is not None:
-                phrase_tok = build_phrase_token(pm)
+            if is_en:
+                tok_idx = next((i for i, t in enumerate(record.tokenized.tokens) if t is token), -1)
+                if tok_idx >= 0:
+                    phrase_tok = self.dictionary.find_english_phrase_for_token(
+                        record.tokenized.tokens, tok_idx, known_words=self.store.known_words
+                    )
+            else:
+                pm = find_phrase_for_token(record.raw_text, record.tokenized.tokens, token, self.dictionary)
+                if pm is not None:
+                    phrase_tok = build_phrase_token(pm)
         active_tok = phrase_tok if phrase_tok is not None else token
-        already_known = active_tok.lemma in self.store.known_words or active_tok.surface in self.store.known_words
-        particle_info = self.grammar_engine.get_particle_info(token.surface)
+        if is_en:
+            known_low = {w.lower() for w in self.store.known_words if w}
+            already_known = (
+                active_tok.lemma.lower() in known_low
+                or active_tok.surface.lower() in known_low
+            )
+            particle_info = None
+        else:
+            already_known = active_tok.lemma in self.store.known_words or active_tok.surface in self.store.known_words
+            particle_info = self.grammar_engine.get_particle_info(token.surface)
         self.lookup_panel.show_token(
             token=token,
             dict_preference=self.config.effective_dict_preference(),
@@ -1886,15 +2153,28 @@ class MainWindow(QMainWindow):
             phrase_token=phrase_tok,
             tokens=record.tokenized.tokens if record else (),
         )
-        # 离线即时展开「🌳 联想记忆树」（自动切句时短防抖避免快进连刷 SQLite，手动点词则立刻查询）
+        if is_en and not active_tok.is_function_word:
+            br_cur = getattr(active_tok.lookup, "english_bridge", None) if active_tok.lookup else None
+            if br_cur is None or not br_cur.zh_gloss or not br_cur.ja_links:
+                self._enrich_english_token_async(active_tok)
+
+        # 离线即时展开「🌳 联想记忆树」（英文词自动联动首个对应日语词的汉字词族与复合词！）
         req_id = getattr(self, "_assoc_req_id", 0) + 1
         self._assoc_req_id = req_id
         self._assoc_debounce_timer.stop()
         self._pending_assoc_request = None
         self.lookup_panel.set_word_associations(None)
         match = active_tok.lookup
-        lemma = match.lemma if match else active_tok.lemma
-        reading = match.reading if match else active_tok.reading
+        if is_en:
+            br_assoc: EnglishBridgeInfo | None = getattr(match, "english_bridge", None) if match else None
+            if br_assoc and br_assoc.ja_links:
+                lemma = br_assoc.ja_links[0].term
+                reading = br_assoc.ja_links[0].reading
+            else:
+                return
+        else:
+            lemma = match.lemma if match else active_tok.lemma
+            reading = match.reading if match else active_tok.reading
         if (particle_info is not None and phrase_tok is None) or not lemma:
             return
         cur_sent = self._current_record.raw_text if self._current_record else ""
@@ -2021,58 +2301,70 @@ class MainWindow(QMainWindow):
                 5000,
             )
 
+        is_en = getattr(token, "language", "ja") == "en"
+        target_deck = (self.config.english_deck_name or "Galgame英语").strip() if is_en else self.config.deck_name
         match = token.lookup
+        bridge: EnglishBridgeInfo | None = getattr(match, "english_bridge", None) if match else None
         lemma = match.lemma if match else token.lemma
-        reading = match.reading if match else token.reading
-        pitch = "/".join(match.pitches[:3]) if (match and match.pitches) else ""
-        by_lang = match.senses_by_language(max_per_lang=5) if match else {"zh": [], "ja": [], "en": []}
-        raw_bi_senses = (
-            [s.text for s in by_lang["zh"]]
-            or [s.text for s in by_lang["en"]]
-            or (match.concise_senses("bilingual", max_senses=5, strict=True) if match else [])
-        )
-        mono_senses = [s.text for s in by_lang["ja"]] or (
-            match.concise_senses("monolingual", max_senses=4, strict=True) if match else []
-        )
+        reading = (bridge.ipa if (is_en and bridge and bridge.ipa) else (match.reading if match else token.reading))
+        pitch = "" if is_en else ("/".join(match.pitches[:3]) if (match and match.pitches) else "")
         effective_trans = record.sentence_translation or record.pack_translation
-        bi_senses = rank_senses_by_context(
-            raw_bi_senses,
-            sentence_translation=effective_trans,
-            raw_sentence=record.raw_text,
-            target_surface=token.surface,
-        )
-        base_bi = bi_senses[0] if bi_senses else (match.best_concise_meaning("bilingual", strict=True) if match else "")
-        contextual_gloss, _ = explain_lookup_in_sentence(
-            token, record.raw_text, effective_trans, tokens=record.tokenized.tokens
-        )
-        default_bi = contextual_gloss or (
-            format_contextual_meaning(token.surface, lemma, base_bi, match.reasons)
-            if (match and base_bi)
-            else base_bi
-        )
-        # 去除冗余「（日英备援）／（日日备援）」标签；若只有英文或为空，后台线程会自动补译简中并写入本地缓存
-        if not default_bi and by_lang["ja"]:
-            default_bi = by_lang["ja"][0].text
-        default_mono = mono_senses[0] if mono_senses else (match.best_concise_meaning("monolingual", strict=True) if match else "")
 
-        if default_bi and default_bi not in bi_senses:
-            bi_senses = [default_bi] + bi_senses
+        if is_en:
+            default_bi = bridge.zh_gloss if bridge else ""
+            default_mono = bridge.to_anki_monolingual() if bridge else ""
+            bi_senses = [default_bi] if default_bi else []
+            mono_senses = [default_mono] if default_mono else []
+            alt_lemmas: list[tuple[str, str, str, str]] = []
+            particle = None
+        else:
+            by_lang = match.senses_by_language(max_per_lang=5) if match else {"zh": [], "ja": [], "en": []}
+            raw_bi_senses = (
+                [s.text for s in by_lang["zh"]]
+                or [s.text for s in by_lang["en"]]
+                or (match.concise_senses("bilingual", max_senses=5, strict=True) if match else [])
+            )
+            mono_senses = [s.text for s in by_lang["ja"]] or (
+                match.concise_senses("monolingual", max_senses=4, strict=True) if match else []
+            )
+            bi_senses = rank_senses_by_context(
+                raw_bi_senses,
+                sentence_translation=effective_trans,
+                raw_sentence=record.raw_text,
+                target_surface=token.surface,
+            )
+            base_bi = bi_senses[0] if bi_senses else (match.best_concise_meaning("bilingual", strict=True) if match else "")
+            contextual_gloss, _ = explain_lookup_in_sentence(
+                token, record.raw_text, effective_trans, tokens=record.tokenized.tokens
+            )
+            default_bi = contextual_gloss or (
+                format_contextual_meaning(token.surface, lemma, base_bi, match.reasons)
+                if (match and base_bi)
+                else base_bi
+            )
+            # 去除冗余「（日英备援）／（日日备援）」标签；若只有英文或为空，后台线程会自动补译简中并写入本地缓存
+            if not default_bi and by_lang["ja"]:
+                default_bi = by_lang["ja"][0].text
+            default_mono = mono_senses[0] if mono_senses else (match.best_concise_meaning("monolingual", strict=True) if match else "")
 
-        alt_lemmas: list[tuple[str, str, str, str]] = []
-        if match and match.alt_matches:
-            for alt in match.alt_matches[:3]:
-                alt_base = alt.best_concise_meaning("bilingual", strict=True)
-                alt_ctx = format_contextual_meaning(token.surface, alt.lemma, alt_base, alt.reasons) if alt_base else ""
-                alt_mn = alt.best_concise_meaning("monolingual", strict=True)
-                alt_lemmas.append((alt.lemma, alt.reading, alt_ctx or alt_base, alt_mn))
+            if default_bi and default_bi not in bi_senses:
+                bi_senses = [default_bi] + bi_senses
 
-        # 若点的是助词，直接使用白话助词骨架角色！
-        particle = self.grammar_engine.get_particle_info(token.surface)
-        if particle is not None:
-            p_short = contextual_gloss if token.surface == "とか" and contextual_gloss else f"【助词·{particle.role}】{particle.meaning}"
-            bi_senses = [p_short] + [s for s in bi_senses if s != p_short]
-            default_bi = p_short
             alt_lemmas = []
+            if match and match.alt_matches:
+                for alt in match.alt_matches[:3]:
+                    alt_base = alt.best_concise_meaning("bilingual", strict=True)
+                    alt_ctx = format_contextual_meaning(token.surface, alt.lemma, alt_base, alt.reasons) if alt_base else ""
+                    alt_mn = alt.best_concise_meaning("monolingual", strict=True)
+                    alt_lemmas.append((alt.lemma, alt.reading, alt_ctx or alt_base, alt_mn))
+
+            # 若点的是助词，直接使用白话助词骨架角色！
+            particle = self.grammar_engine.get_particle_info(token.surface)
+            if particle is not None:
+                p_short = contextual_gloss if token.surface == "とか" and contextual_gloss else f"【助词·{particle.role}】{particle.meaning}"
+                bi_senses = [p_short] + [s for s in bi_senses if s != p_short]
+                default_bi = p_short
+                alt_lemmas = []
 
         highlighted_sentence = highlight_target_in_sentence(record.raw_text, token.start, token.end)
         analysis = record.grammar_analysis or self.grammar_engine.analyze(record.tokenized)
@@ -2085,7 +2377,7 @@ class MainWindow(QMainWindow):
             else (self.config.quick_forge_before_mine or shift_held)
         )
 
-        need_assoc = particle is None and bool(lemma)
+        need_assoc = (not is_en) and particle is None and bool(lemma)
         known_snap = set(self.store.known_words)
         pack_id_snap = self._resolve_voice_pack_id(record) or ""
         want_audio = self.config.mpv_audio_on_mine if record.source == "mpv" else self.config.capture_audio_on_mine
@@ -2100,7 +2392,10 @@ class MainWindow(QMainWindow):
 
             assoc_html = ""
             assoc_preview = ""
-            if need_assoc:
+            if is_en and bridge is not None:
+                assoc_html = bridge.to_anki_related_html()
+                assoc_preview = bridge.compact_popup_ja_line(max_items=4)
+            elif need_assoc:
                 assoc_tree = self.word_associations.build_tree(
                     lemma=lemma,
                     reading=reading,
@@ -2165,40 +2460,71 @@ class MainWindow(QMainWindow):
                 audio_clip=record.audio_clip if want_audio else None,
                 include_screenshot=want_shot,
                 screenshot_clip=record.screenshot_clip if want_shot else None,
-                related_words_html="",
+                related_words_html=bridge.to_anki_related_html() if (is_en and bridge is not None) else "",
             )
 
         target_final = forged.target_word or lemma
-        was_known_before = target_final in self.store.known_words
-        particle_for_guide = particle if target_final == lemma else None
+        if is_en:
+            known_low = {w.lower() for w in self.store.known_words if w}
+            was_known_before = target_final.lower() in known_low
+        else:
+            was_known_before = target_final in self.store.known_words
+        particle_for_guide = None if is_en else (particle if target_final == lemma else None)
 
         def _do_mine() -> dict:
-            # 1) 后台线程补全简体中文释义：彻底杜绝收录卡「只有英文没有中文」
             def_bi_local = (forged.definition_bilingual or "").strip()
-            if not context_gloss_is_chinese(def_bi_local):
-                cached_zh = self.dictionary.get_cached_zh_gloss(target_final)
-                if not cached_zh:
-                    cached_zh = translate_gloss_to_zh_cn(target_final, def_bi_local)
+            def_mono_local = (forged.definition_monolingual or "").strip()
+            related_html_local = forged.related_words_html
+            guide_token = token
+
+            if is_en:
+                bridge_local = bridge
+                if (
+                    not context_gloss_is_chinese(def_bi_local)
+                    or bridge_local is None
+                    or not bridge_local.ja_links
+                ):
+                    self.dictionary.enrich_english_online(target_final, known_words=known_snap)
+                    refreshed_en = self.dictionary.lookup_english(target_final, known_words=known_snap)
+                    if refreshed_en is not None and refreshed_en.english_bridge is not None:
+                        bridge_local = refreshed_en.english_bridge
+                        guide_token = replace(token, lemma=target_final, lookup=refreshed_en)
+                        if not context_gloss_is_chinese(def_bi_local) and bridge_local.zh_gloss:
+                            def_bi_local = bridge_local.zh_gloss
+                        if not def_mono_local:
+                            def_mono_local = bridge_local.to_anki_monolingual()
+                        if not related_html_local:
+                            related_html_local = bridge_local.to_anki_related_html()
+                if bridge_local is not None:
+                    if not def_mono_local:
+                        def_mono_local = bridge_local.to_anki_monolingual()
+                    if not related_html_local:
+                        related_html_local = bridge_local.to_anki_related_html()
+            else:
+                # 1) 后台线程补全简体中文释义：彻底杜绝收录卡「只有英文没有中文」
+                if not context_gloss_is_chinese(def_bi_local):
+                    cached_zh = self.dictionary.get_cached_zh_gloss(target_final)
+                    if not cached_zh:
+                        cached_zh = translate_gloss_to_zh_cn(target_final, def_bi_local)
+                        if cached_zh:
+                            self.dictionary.save_cached_zh_gloss(
+                                target_final,
+                                cached_zh,
+                                reading=forged.target_reading,
+                                source_text=def_bi_local,
+                            )
                     if cached_zh:
-                        self.dictionary.save_cached_zh_gloss(
-                            target_final,
-                            cached_zh,
-                            reading=forged.target_reading,
-                            source_text=def_bi_local,
+                        def_bi_local = (
+                            format_contextual_meaning(token.surface, target_final, cached_zh, match.reasons)
+                            if (match and match.reasons and token.surface != target_final)
+                            else cached_zh
                         )
-                if cached_zh:
-                    def_bi_local = (
-                        format_contextual_meaning(token.surface, target_final, cached_zh, match.reasons)
-                        if (match and match.reasons and token.surface != target_final)
-                        else cached_zh
-                    )
 
             # 2) 将语法拆解与词形用法 HTML 移入后台线程构建，主线程点击收录耗时 < 1ms
             grammar_html_local = analysis.to_compact_html(
                 accent_color="#d9468f", muted_color="#7a7a8c", focus_word=target_final
             )
-            guide_token = token
-            if target_final != token.lemma:
+            if not is_en and target_final != token.lemma:
                 selected_match = next(
                     (m for m in ([match] + match.alt_matches if match else []) if m.lemma == target_final),
                     None,
@@ -2216,7 +2542,7 @@ class MainWindow(QMainWindow):
                 tokens=record.tokenized.tokens,
             )
 
-            self.anki.ensure_deck(self.config.deck_name)
+            self.anki.ensure_deck(target_deck)
             self.anki.ensure_note_type(self.config.note_type)
 
             audio_clip_local = forged.audio_clip
@@ -2237,8 +2563,7 @@ class MainWindow(QMainWindow):
                 if shot:
                     screenshot_bytes, screenshot_name = shot
 
-            related_html_local = forged.related_words_html
-            if not should_open_forge and need_assoc and not related_html_local:
+            if not is_en and not should_open_forge and need_assoc and not related_html_local:
                 try:
                     tree = self.word_associations.build_tree(
                         lemma=target_final,
@@ -2252,15 +2577,21 @@ class MainWindow(QMainWindow):
                 except Exception:
                     related_html_local = ""
 
+            sent_trans_local = (forged.sentence_translation or "").strip()
+            if is_en and record.japanese_parallel:
+                ja_line = f"🇯🇵 {record.japanese_parallel}"
+                if ja_line not in sent_trans_local:
+                    sent_trans_local = f"{sent_trans_local}\n{ja_line}".strip() if sent_trans_local else ja_line
+
             payload = AnkiCardPayload(
                 target_word=target_final,
                 target_reading=forged.target_reading,
                 pitch_accent=forged.pitch_accent,
                 sentence=forged.sentence,
-                sentence_furigana=record.tokenized.furigana_html,
-                sentence_translation=forged.sentence_translation,
+                sentence_furigana="" if is_en else record.tokenized.furigana_html,
+                sentence_translation=sent_trans_local,
                 definition_bilingual=def_bi_local,
-                definition_monolingual=forged.definition_monolingual,
+                definition_monolingual=def_mono_local,
                 source_game=source_name,
                 stage_mode=forged.stage_mode,
                 ai_grammar_notes=grammar_html_local,
@@ -2270,9 +2601,10 @@ class MainWindow(QMainWindow):
                 audio_filename=audio_name,
                 screenshot_bytes=screenshot_bytes,
                 screenshot_filename=screenshot_name,
+                tags=["lang-en", "en-ja-bridge"] if is_en else [],
             )
             note_id = self.anki.add_card(
-                self.config.deck_name,
+                target_deck,
                 self.config.note_type,
                 payload,
                 allow_duplicate=True,
@@ -2281,12 +2613,13 @@ class MainWindow(QMainWindow):
                 "note_id": note_id,
                 "record": record,
                 "lemma": target_final,
+                "deck": target_deck,
                 "was_known_before": was_known_before,
                 "has_audio": bool(audio_bytes),
                 "has_shot": bool(screenshot_bytes),
             }
 
-        self.statusBar().showMessage(f"正在写入记忆卡「{target_final}」至 Anki...")
+        self.statusBar().showMessage(f"正在写入记忆卡「{target_final}」至 Anki（{target_deck}）...")
         worker = FunctionWorker(_do_mine)
         worker.signals.finished.connect(self._on_mine_success)
         worker.signals.failed.connect(self._on_mine_failed)
@@ -2295,9 +2628,20 @@ class MainWindow(QMainWindow):
     def _update_known_word_inplace(self, lemma: str, *, is_known: bool) -> None:
         """O(1) 原地刷新已收录/撤销词样式，彻底避免全句重分词与强制关闭覆盖层悬停浮窗导致的卡顿。"""
         self.word_associations.invalidate_cache()
+        if lemma and lemma.isascii():
+            if is_known:
+                self.store.known_words.add(lemma.lower())
+            else:
+                self.store.known_words.discard(lemma.lower())
         if self._current_record is not None:
+            lemma_low = lemma.lower()
             for tok in self._current_record.tokenized.tokens:
-                if tok.lemma == lemma or tok.surface == lemma:
+                matched = (
+                    (tok.lemma.lower() == lemma_low or tok.surface.lower() == lemma_low)
+                    if tok.language == "en"
+                    else (tok.lemma == lemma or tok.surface == lemma)
+                )
+                if matched:
                     tok.is_known = is_known
             if self.overlay.isVisible():
                 self.overlay.update_known_word(lemma, is_known=is_known)
@@ -2326,7 +2670,9 @@ class MainWindow(QMainWindow):
             self._history_dirty = True
         self._update_known_word_inplace(lemma, is_known=True)
 
-        msg = f"✓ 已收「{lemma}」· {self.store.today_mined_count}/{self.config.daily_card_limit}"
+        deck_used = str(res.get("deck") or self.config.deck_name)
+        deck_note = f" → {deck_used}" if deck_used != self.config.deck_name else ""
+        msg = f"✓ 已收「{lemma}」{deck_note} · {self.store.today_mined_count}/{self.config.daily_card_limit}"
         self.statusBar().showMessage(msg, 4000)
         if self.overlay.isVisible():
             # 覆盖层打开时使用内嵌轻语胶囊：零新 Wayland 窗、零 KWin 重排、绝不打断正在悬停的其他字幕！
@@ -2691,6 +3037,12 @@ class MainWindow(QMainWindow):
 
     def _open_study_workbench(self, focus, sentence: str, lemma: str, token, tokens) -> None:
         self.overlay.popup.hide()
+        if focus is None:
+            self.show_console_window()
+            self._set_workspace_mode("live")
+            if token is not None:
+                self._show_token_in_panel(token)
+            return
         self.open_learning_blueprint(study=(focus, sentence, lemma, token, tokens))
 
     def _enqueue_study_sentence(self, sentence: str, surface: str, lemma: str) -> None:

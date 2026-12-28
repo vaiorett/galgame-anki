@@ -47,6 +47,7 @@ class MpvSubtitleEvent:
     audio_stream_index: int | None = None
     external_audio_path: str = ""
     chinese_subtitle: str = ""
+    japanese_subtitle: str = ""
 
 
 # 同一个 mpv 指令读取整组属性，避免 sub-text 比 sub-start/sub-end 先抵达。
@@ -80,11 +81,15 @@ def _subtitle_snapshot(value: str) -> MpvSubtitleEvent | None:
             event.external_audio_path = str(Path(cwd) / external)
         else:
             event.external_audio_path = external
-    if lang.lower().split("-")[0] in {"zh", "chi", "zho", "cmn", "chs", "cht"}:
+    sub2_code = lang.lower().split("-")[0]
+    if sub2_code in {"zh", "chi", "zho", "cmn", "chs", "cht", "ja", "jpn", "jp"}:
         other_start, other_end = seconds(sub2_start), seconds(sub2_end)
         if None not in (event.sub_start, event.sub_end, other_start, other_end):
             if abs(other_start - event.sub_start) <= 0.35 and abs(other_end - event.sub_end) <= 0.35:
-                event.chinese_subtitle = translation.strip()
+                if sub2_code in {"ja", "jpn", "jp"}:
+                    event.japanese_subtitle = translation.strip()
+                else:
+                    event.chinese_subtitle = translation.strip()
     return event
 
 

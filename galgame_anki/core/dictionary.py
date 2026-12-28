@@ -133,6 +133,7 @@ class LookupMatch:
     pitches: list[str] = field(default_factory=list)
     frequency: int | None = None
     alt_matches: list["LookupMatch"] = field(default_factory=list)
+    english_bridge: Any = None
 
     @property
     def all_entries(self) -> list[DictEntry]:
@@ -896,9 +897,51 @@ class DictionaryEngine:
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        self._english_bridge: Any = None
         self._init_schema()
         if load_starter:
             self.ensure_starter_loaded()
+
+    @property
+    def english_bridge(self) -> Any:
+        """懒加载英日联动查词引擎（共享同一 SQLite 连接与锁）。"""
+        if self._english_bridge is None:
+            from galgame_anki.core.english_bridge import EnglishBridgeEngine
+
+            self._english_bridge = EnglishBridgeEngine(self)
+        return self._english_bridge
+
+    def lookup_english(
+        self,
+        surface: str,
+        *,
+        known_words: set[str] | None = None,
+        allow_online: bool = False,
+    ) -> LookupMatch | None:
+        return self.english_bridge.lookup_english(
+            surface, known_words=known_words, allow_online=allow_online
+        )
+
+    def find_english_phrase_for_token(
+        self,
+        tokens: list[Any],
+        token_index: int,
+        *,
+        known_words: set[str] | None = None,
+    ) -> Any:
+        return self.english_bridge.find_english_phrase_for_token(
+            tokens, token_index, known_words=known_words
+        )
+
+    def enrich_english_online(
+        self,
+        en_lemma: str,
+        *,
+        known_words: set[str] | None = None,
+    ) -> Any:
+        return self.english_bridge.enrich_english_online(
+            en_lemma, known_words=known_words
+        )
 
     def close(self) -> None:
         with self._lock:

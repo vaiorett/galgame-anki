@@ -380,6 +380,7 @@ class OverlayWindow(QWidget):
     replace_mode_changed = Signal(bool)
     always_on_top_changed = Signal(bool)
     state_saved = Signal(dict)
+    english_enrich_requested = Signal(object)  # Token (rare English word needing online CN/JA enrichment)
 
     def __init__(
         self,
@@ -2009,9 +2010,18 @@ class OverlayWindow(QWidget):
             return
         self.blind_hint_label.hide()
         self.sentence_widget.show()
-        if record is not None and self._show_inline_trans and (record.pack_translation or record.sentence_translation):
-            self.inline_trans_label.setText(record.pack_translation or record.sentence_translation)
-            self.inline_trans_label.show()
+        if record is not None and self._show_inline_trans:
+            inline_parts: list[str] = []
+            if record.tokenized.language == "en" and record.japanese_parallel:
+                inline_parts.append(f"🇯🇵 {record.japanese_parallel}")
+            tr = record.pack_translation or record.sentence_translation
+            if tr:
+                inline_parts.append(tr)
+            if inline_parts:
+                self.inline_trans_label.setText("  ｜  ".join(inline_parts))
+                self.inline_trans_label.show()
+            else:
+                self.inline_trans_label.hide()
         else:
             self.inline_trans_label.hide()
         self._auto_fit_to_content()
@@ -2032,10 +2042,16 @@ class OverlayWindow(QWidget):
         self._emit_state()
 
     def set_inline_translation(self, record: SentenceRecord, text: str) -> None:
-        if self._current_record is record and self._show_inline_trans and text:
-            self.inline_trans_label.setText(text)
-            self.inline_trans_label.show()
-            self._auto_fit_to_content()
+        if self._current_record is record and self._show_inline_trans:
+            parts: list[str] = []
+            if record.tokenized.language == "en" and record.japanese_parallel:
+                parts.append(f"🇯🇵 {record.japanese_parallel}")
+            if text:
+                parts.append(text)
+            if parts:
+                self.inline_trans_label.setText("  ｜  ".join(parts))
+                self.inline_trans_label.show()
+                self._auto_fit_to_content()
 
     def _apply_qt_stay_on_top_flag(self, pinned: bool, reshow: bool = True) -> None:
         was_visible = self.isVisible()
@@ -2236,30 +2252,71 @@ class OverlayWindow(QWidget):
         """就地更新已收录词样式，绝不重建按钮、绝不关闭当前正在查看其他词的悬停浮窗。"""
         if is_known:
             self._known_words.add(lemma)
+            if lemma.isascii():
+                self._known_words.add(lemma.lower())
         else:
             self._known_words.discard(lemma)
+            if lemma.isascii():
+                self._known_words.discard(lemma.lower())
         self.sentence_widget.update_known_word(lemma, is_known=is_known)
         # 仅当浮窗当前恰好停在刚收录/撤销的同一个词上时，静默刷新按钮文字
         if self.popup.isVisible() and self.popup._token is not None:
             cur_tok = self.popup._token
             cur_lemma = cur_tok.lookup.lemma if cur_tok.lookup else cur_tok.lemma
-            if cur_lemma == lemma or cur_tok.surface == lemma:
+            matched = (
+                (cur_lemma.lower() == lemma.lower() or cur_tok.surface.lower() == lemma.lower())
+                if cur_tok.language == "en"
+                else (cur_lemma == lemma or cur_tok.surface == lemma)
+            )
+            if matched:
                 self.popup.mine_btn.setText("追加例句" if is_known else "一键收录")
+
+    def refresh_popup_if_showing(self, token: Token) -> None:
+        """后台联网补全英文释义/日语联动后，若浮窗仍停在该词上则无闪烁原地刷新。"""
+        if not self.popup.isVisible() or self.popup._token is not token or self.popup._last_popup_args is None:
+            return
+        _, dict_pref, already_known, particle_info, sentence, translation = self.popup._last_popup_args
+        self.popup._render_popup_token(
+            token,
+            dict_pref,
+            already_known,
+            None if self.popup._showing_phrase else particle_info,
+            sentence,
+            translation,
+            show=True,
+        )
+        self.popup._reapply_size_bound()
 
     def _position_and_show_popup(self, token: Token, anchor_top: QPoint) -> None:
         record = self._current_record
+        is_en = getattr(token, "language", "ja") == "en"
         phrase_tok: Token | None = None
         if record is not None and self._dictionary is not None:
-            pm = find_phrase_for_token(record.raw_text, record.tokenized.tokens, token, self._dictionary)
-            if pm is not None:
-                phrase_tok = build_phrase_token(pm)
+            if is_en:
+                tok_idx = next((i for i, t in enumerate(record.tokenized.tokens) if t is token), -1)
+                if tok_idx >= 0:
+                    phrase_tok = self._dictionary.find_english_phrase_for_token(
+                        record.tokenized.tokens, tok_idx, known_words=self._known_words
+                    )
+            else:
+                pm = find_phrase_for_token(record.raw_text, record.tokenized.tokens, token, self._dictionary)
+                if pm is not None:
+                    phrase_tok = build_phrase_token(pm)
         active_for_known = phrase_tok if phrase_tok is not None else token
-        already_known = active_for_known.lemma in self._known_words or active_for_known.surface in self._known_words
-        particle_info = (
-            self._grammar_engine.get_particle_info(token.surface)
-            if self._grammar_engine is not None
-            else None
-        )
+        if is_en:
+            known_low = {w.lower() for w in self._known_words if w}
+            already_known = (
+                active_for_known.lemma.lower() in known_low
+                or active_for_known.surface.lower() in known_low
+            )
+            particle_info = None
+        else:
+            already_known = active_for_known.lemma in self._known_words or active_for_known.surface in self._known_words
+            particle_info = (
+                self._grammar_engine.get_particle_info(token.surface)
+                if self._grammar_engine is not None
+                else None
+            )
         if self._options_menu.isVisible():
             return
         self.popup.hide()
@@ -2276,6 +2333,10 @@ class OverlayWindow(QWidget):
             phrase_token=phrase_tok,
             tokens=record.tokenized.tokens if record else (),
         )
+        if is_en and not active_for_known.is_function_word:
+            br = getattr(active_for_known.lookup, "english_bridge", None) if active_for_known.lookup else None
+            if br is None or not br.zh_gloss or not br.ja_links:
+                self.english_enrich_requested.emit(active_for_known)
         if QGuiApplication.platformName().startswith("wayland"):
             self._show_wayland_lookup(anchor_top)
             return

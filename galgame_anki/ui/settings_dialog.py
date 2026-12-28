@@ -445,7 +445,11 @@ class SettingsDialog(QDialog):
         af.addRow("AnkiConnect 位址：", self.anki_url_edit)
 
         self.deck_edit = QLineEdit()
-        af.addRow("目标 Anki 牌组：", self.deck_edit)
+        af.addRow("日语 Anki 牌组：", self.deck_edit)
+
+        self.english_deck_edit = QLineEdit()
+        self.english_deck_edit.setPlaceholderText("默认 Galgame英语（与日语牌组分开存放）")
+        af.addRow("英文视频 Anki 牌组：", self.english_deck_edit)
 
         self.note_type_edit = QLineEdit()
         af.addRow("卡片模板名称：", self.note_type_edit)
@@ -512,7 +516,7 @@ class SettingsDialog(QDialog):
         self.dedup_chk = QCheckBox("自动清理引擎重复字符（如「ああいい」→「あい」）")
         hf.addRow(self.dedup_chk)
 
-        self.ignore_non_jp_chk = QCheckBox("自动忽略不含日文字符的剪贴板与字幕内容")
+        self.ignore_non_jp_chk = QCheckBox("自动忽略不含日文字符的剪贴板内容（mpv 英文视频字幕始终自动支持）")
         hf.addRow(self.ignore_non_jp_chk)
 
         self.wine_cmd_edit = QLineEdit()
@@ -655,6 +659,7 @@ class SettingsDialog(QDialog):
             c = self.config
             self.anki_url_edit.setText(c.anki_url)
             self.deck_edit.setText(c.deck_name)
+            self.english_deck_edit.setText(c.english_deck_name)
             self.note_type_edit.setText(c.note_type)
             self.daily_limit_spin.setValue(max(1, min(200, int(c.daily_card_limit or 20))))
             self.daily_limit_slider.setValue(self.daily_limit_spin.value())
@@ -785,6 +790,7 @@ class SettingsDialog(QDialog):
         c = self.config
         c.anki_url = self.anki_url_edit.text().strip() or "http://127.0.0.1:8765"
         c.deck_name = self.deck_edit.text().strip() or "Galgame日语"
+        c.english_deck_name = self.english_deck_edit.text().strip() or "Galgame英语"
         c.note_type = self.note_type_edit.text().strip() or "GalImmersion-OneClick"
         c.daily_card_limit = self.daily_limit_spin.value()
         c.dict_mode = str(self.dict_mode_combo.currentData() or "auto")

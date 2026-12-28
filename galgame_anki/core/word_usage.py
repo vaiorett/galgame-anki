@@ -116,6 +116,15 @@ def word_usage_html(
     lemma = token.lemma
     if not lemma or token.is_punctuation:
         return ""
+    if getattr(token, "language", "ja") == "en":
+        bridge = getattr(token.lookup, "english_bridge", None) if token.lookup else None
+        if bridge is not None:
+            return bridge.to_anki_usage_html(
+                surface=token.surface,
+                reasons=token.lookup.reasons if token.lookup else (),
+            )
+        base_m = f"<p><b>这句的意思</b>　{escape(meaning)}</p>" if meaning else ""
+        return f"<h3>{escape(token.surface)}</h3>{base_m}<p>可点击「一键收录」或「提问」进一步拆解此英文表达与日语对应说法。</p>"
     sections = [f"<h3>{escape(token.surface)}</h3>"]
     basis = ""
     ctx_usage = ""

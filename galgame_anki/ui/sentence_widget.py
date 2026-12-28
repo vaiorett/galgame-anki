@@ -236,7 +236,11 @@ class _OutlinedTokenButton(QPushButton):
     def sizeHint(self) -> QSize:  # noqa: N802
         fm = QFontMetrics(self._font)
         pl, pt, pr, pb = self._paddings()
-        text_w = max(4, fm.horizontalAdvance(self._raw_text))
+        if not self._raw_text.strip():
+            min_space = max(5, round(self._font.pixelSize() * 0.30))
+            text_w = max(min_space, fm.horizontalAdvance(self._raw_text))
+        else:
+            text_w = max(4, fm.horizontalAdvance(self._raw_text))
         text_h = max(12, fm.height())
         return QSize(text_w + pl + pr, text_h + pt + pb)
 
@@ -280,6 +284,8 @@ class _OutlinedTokenButton(QPushButton):
             painter.drawLine(QPointF(rect.left() + 1.5, y_line), QPointF(rect.right() - 1.5, y_line))
 
     def paint_outline_pass(self, painter: QPainter, origin: QPointF) -> None:
+        if not self._raw_text.strip():
+            return
         dx, dy = self.baseline_offset()
         _paint_native_outlined_text(
             painter,
@@ -297,6 +303,8 @@ class _OutlinedTokenButton(QPushButton):
         )
 
     def paint_fill_pass(self, painter: QPainter, origin: QPointF) -> None:
+        if not self._raw_text.strip():
+            return
         dx, dy = self.baseline_offset()
         fill = self._hover_fill if (self._hovered and self.isEnabled()) else self._fill_color
         _paint_native_outlined_text(
@@ -582,14 +590,15 @@ class InteractiveSentenceWidget(QWidget):
             self._flow._v_spacing = 2
             self._flow.setContentsMargins(sw_margin, 3, sw_margin, 4)
         else:
-            self._flow._h_spacing = 1
+            self._flow._h_spacing = 0 if tokenized.language == "en" else 1
             self._flow._v_spacing = 5
             self._flow.setContentsMargins(4, 4, 4, 4)
 
         for idx, tok in enumerate(tokenized.tokens):
             label_text = tok.surface
             if (
-                self._show_furigana
+                tok.language != "en"
+                and self._show_furigana
                 and tok.reading
                 and tok.reading != tok.surface
                 and contains_kanji(tok.surface)
@@ -623,9 +632,16 @@ class InteractiveSentenceWidget(QWidget):
         """O(1) 原地刷新单个词的熟词/生词样式，不销毁按钮、不触发布局重排、不打断悬停浮窗。"""
         if not lemma or self._sentence is None or not self._buttons:
             return False
+        lemma_low = lemma.lower()
+
+        def _matches(tok: Token) -> bool:
+            if tok.language == "en":
+                return tok.lemma.lower() == lemma_low or tok.surface.lower() == lemma_low
+            return tok.lemma == lemma or tok.surface == lemma
+
         changed = False
         for _btn, tok in self._buttons:
-            if tok.lemma == lemma or tok.surface == lemma:
+            if _matches(tok):
                 if tok.is_known != is_known:
                     tok.is_known = is_known
                     changed = True
@@ -637,13 +653,16 @@ class InteractiveSentenceWidget(QWidget):
             tok for _btn, tok in self._buttons
             if tok.is_content_word and not tok.is_known
         ]
-        unknown_lemmas = {tok.lemma for tok in unknown_content}
+        unknown_lemmas = {
+            tok.lemma.lower() if tok.language == "en" else tok.lemma
+            for tok in unknown_content
+        }
         is_1t = len(unknown_lemmas) == 1
         self._sentence.unknown_count = len(unknown_lemmas)
         self._sentence.is_1t_sentence = is_1t
         for idx, (btn, tok) in enumerate(self._buttons):
             want_1t = is_1t and tok.is_content_word and not tok.is_known
-            if tok.is_1t_candidate != want_1t or tok.lemma == lemma or tok.surface == lemma:
+            if tok.is_1t_candidate != want_1t or _matches(tok):
                 tok.is_1t_candidate = want_1t
                 self._apply_button_visuals(btn, tok, selected=(idx == self._selected_index))
 
@@ -811,6 +830,12 @@ class InteractiveSentenceWidget(QWidget):
         soft_fg = self._text_color or ("#EAE5DA" if self._cinema_shadow else p.text_primary)
 
         if tok.is_punctuation:
+            if not tok.surface.strip():
+                min_sp = max(4, round(fs * 0.24))
+                return (
+                    f"QPushButton {{ background: transparent; border: none; {fam_css} "
+                    f"font-size: {fs}px; min-width: {min_sp}px; padding: 0px; }}"
+                )
             punct_color = soft_fg if self._cinema_shadow else p.text_muted
             return (
                 f"QPushButton {{ background: transparent; border: none; {fam_css} "
@@ -842,9 +867,10 @@ class InteractiveSentenceWidget(QWidget):
 
         hover_bg = "rgba(244, 114, 182, 0.30)" if self._cinema_shadow else p.token_hover_bg
         hover_fg = soft_fg if (self._cinema_shadow or self._theme_name == "starlight") else p.text_primary
+        pad_x = "1px" if tok.language == "en" else "3px"
         return (
             f"QPushButton {{ background: {bg}; border: none; border-bottom: {border_bottom}; "
             f"border-radius: 6px; color: {color}; {fam_css} font-size: {fs}px; font-weight: {weight}; "
-            f"padding: 1px 3px; }}"
+            f"padding: 1px {pad_x}; }}"
             f"QPushButton:hover {{ background: {hover_bg}; color: {hover_fg}; }}"
         )

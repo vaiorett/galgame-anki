@@ -294,8 +294,13 @@ class AnkiConnectClient:
                     val_obj = fields.get(candidate_key)
                     if val_obj and val_obj.get("value"):
                         clean = _strip_html(str(val_obj["value"])).strip()
-                        # 只收录长度合理像单词的栏位（避免把整句当成单词）
-                        if clean and len(clean) <= 16 and " " not in clean:
+                        # 收录单词及短语（含英文动词短语如 figure out），排除整句
+                        if (
+                            clean
+                            and len(clean) <= 28
+                            and clean.count(" ") <= 3
+                            and not any(p in clean for p in ".?!。！？")
+                        ):
                             known.add(clean)
                             break
         return known

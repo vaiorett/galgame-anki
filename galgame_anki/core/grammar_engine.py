@@ -289,17 +289,24 @@ def translate_gloss_to_zh_cn(term: str, fallback_gloss: str = "", *, timeout: fl
 
 
 def translate_sentence_free(sentence: str, target_lang: str = "zh-CN") -> str:
-    """按需呼叫免费免金钥翻译端点核对整句自然意思（仅在使用者主动点击时触发，零付费 API）。"""
+    """按需呼叫免费免金钥翻译端点核对整句自然意思（自动识别日语／英语，仅在使用者主动点击时触发）。"""
+    from galgame_anki.core.english_bridge import detect_sentence_language
+
     text = sentence.strip()
     if not text:
         return ""
-    # 字幕行首的人名属于旁注，分开保留可避免机翻将说话者当作宾语。
-    speaker = re.match(r"^[（(]([一-龯ぁ-んァ-ヶー]{1,10})[）)]\s*(?=\S)", text)
+    src_lang = "en" if detect_sentence_language(text) == "en" else "ja"
+    # 日语字幕行首的人名属于旁注，分开保留可避免机翻将说话者当作宾语。
+    speaker = (
+        re.match(r"^[（(]([一-龯ぁ-んァ-ヶー]{1,10})[）)]\s*(?=\S)", text)
+        if src_lang == "ja"
+        else None
+    )
     if speaker:
         text = text[speaker.end():]
     resp = httpx.get(
         "https://translate.googleapis.com/translate_a/single",
-        params={"client": "gtx", "sl": "ja", "tl": target_lang, "dt": "t", "q": text},
+        params={"client": "gtx", "sl": src_lang, "tl": target_lang, "dt": "t", "q": text},
         timeout=8.0,
     )
     resp.raise_for_status()
@@ -311,6 +318,18 @@ def translate_sentence_free(sentence: str, target_lang: str = "zh-CN") -> str:
             return f"（{speaker[1]}）{translated}"
         return translated
     return ""
+
+
+def translate_en_to_ja_free(sentence: str, *, timeout: float = 6.0) -> str:
+    """按需将英文视频台词译为自然地道日语对照句，实现看英文视频联动学日语。"""
+    import os
+
+    if os.environ.get("GALANKI_DISABLE_ONLINE_TRANSLATE") == "1":
+        return ""
+    text = (sentence or "").strip()
+    if not text:
+        return ""
+    return translate_text_free(text, source_lang="en", target_lang="ja", timeout=timeout)
 
 
 def explain_pos_friendly(pos_raw: str) -> str:
@@ -363,7 +382,29 @@ def build_web_ai_prompt(
     target_reading: str = "",
     grammar_hits: list[GrammarHit] | None = None,
 ) -> str:
-    """为使用者的 Google AI Pro (Gemini) / ChatGPT Plus 网页版产出 1 键可贴上的高品质日语学习提问词。"""
+    """为使用者的 Gemini / ChatGPT 网页版产出 1 键可贴上的高品质学习提问词（自动适配日语精读与英日联动）。"""
+    from galgame_anki.core.english_bridge import detect_sentence_language
+
+    if detect_sentence_language(sentence) == "en":
+        lines = [
+            "我正在通过看英文视频学习英语，同时希望和日语进行联动记忆，请帮我精简有条理地拆解这句英语：",
+            f"【英文原句】{sentence}",
+        ]
+        if target_word:
+            rd = f"（{target_reading}）" if target_reading and target_reading != target_word else ""
+            lines.append(f"【特别关注词】{target_word}{rd}")
+        lines.extend(
+            [
+                "",
+                "请用简体中文清晰回答：",
+                "1. 自然中文翻译（保留语气）",
+                "2. 地道日语对照翻译（标出核心汉字读音），并说明英、日表达语气的异同",
+                "3. 关注词与句中地道短语/搭配的实战用法（如有日语片假名外来语或和制英语陷阱请特别指出）",
+                "4. 给出 1 组「英文＋对应日语」日常双语例句",
+            ]
+        )
+        return "\n".join(lines)
+
     lines = [
         "我正在通过 Galgame / 动画啃生肉系统性学习日语，请帮我用清晰的逻辑拆解这句日语：",
         f"【日语原句】{sentence}",
@@ -1116,6 +1157,35 @@ class OfflineGrammarEngine:
 
     def analyze(self, tokenized: TokenizedSentence) -> SentenceGrammarAnalysis:
         sentence = tokenized.raw
+        if getattr(tokenized, "language", "ja") == "en":
+            word_glosses: list[tuple[str, str, str]] = []
+            conj_notes: list[str] = []
+            for tok in tokenized.tokens:
+                if tok.is_punctuation or tok.is_function_word:
+                    continue
+                bridge = getattr(tok.lookup, "english_bridge", None) if tok.lookup else None
+                if bridge is not None:
+                    ja_hint = bridge.ja_links[0].term if bridge.ja_links else bridge.katakana
+                    short_zh = (bridge.zh_gloss.split("；")[0] if bridge.zh_gloss else "")[:16]
+                    tag = f"🇯🇵 {ja_hint}" if ja_hint else (bridge.pos or "")
+                    word_glosses.append((tok.surface, tag, short_zh))
+                    if tok.surface.lower() != tok.lemma.lower() and tok.lookup and tok.lookup.reasons:
+                        conj_notes.append(
+                            f"「{tok.surface}」← 原形「{tok.lemma}」（{' → '.join(tok.lookup.reasons)}）"
+                        )
+            return SentenceGrammarAnalysis(
+                sentence=sentence,
+                grammar_hits=[],
+                particle_roles=[],
+                conjugation_notes=conj_notes,
+                verb_lessons=[],
+                word_glosses=word_glosses,
+                chunks=[],
+                skeleton_topic="",
+                skeleton_predicate="",
+                logic_relations=[],
+                reading_order_hint="英文视频英日联动模式：悬停任意实词即可同时看简体中文义、对应日语词（含片假名外来语对比）与已学熟词锚点。",
+            )
         hits: list[GrammarHit] = []
         seen_ids: set[str] = set()
 

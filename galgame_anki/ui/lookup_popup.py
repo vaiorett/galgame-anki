@@ -44,6 +44,11 @@ from galgame_anki.core.dictionary import (
     extract_loanword_origins,
     is_katakana_loanword,
 )
+from galgame_anki.core.english_bridge import (
+    EnglishBridgeInfo,
+    JaBridgeItem,
+    explain_en_pos_friendly,
+)
 from galgame_anki.core.web_lookup import WEB_LOOKUP_SITES, build_web_lookup_url
 from galgame_anki.core.grammar_engine import (
     ClauseChunk,
@@ -390,6 +395,116 @@ def _make_sense_tile(text: str, p: ThemePalette) -> QFrame:
     return box
 
 
+def _make_ja_bridge_tile(
+    item: JaBridgeItem,
+    p: ThemePalette,
+    on_click: Callable[[str], None] | None = None,
+) -> QFrame:
+    """英日联动可点击日语卡片：显示对应日语词、假名、音调核、熟词✓与点击查阅按钮。"""
+    border_col = p.accent_mint if item.is_known else p.accent_lilac
+    box = QFrame()
+    box.setStyleSheet(
+        f"QFrame {{ background: {p.bg_input}; border: 1px solid {border_col}; border-radius: 8px; }}"
+    )
+    vl = QVBoxLayout(box)
+    vl.setContentsMargins(10, 6, 10, 6)
+    vl.setSpacing(3)
+
+    top = QHBoxLayout()
+    top.setContentsMargins(0, 0, 0, 0)
+    top.setSpacing(5)
+
+    if item.is_known:
+        chk = QLabel("✓ 已学")
+        chk.setStyleSheet(
+            f"font-size: 10.5px; font-weight: 500; color: {p.accent_mint}; background: transparent; border: none;"
+        )
+        top.addWidget(chk)
+
+    if item.is_katakana:
+        kt = QLabel("片假名")
+        kt.setStyleSheet(
+            f"font-size: 10px; font-weight: 500; color: {p.accent_lilac}; "
+            f"background: {p.pill_info_bg}; border: none; border-radius: 4px; padding: 1px 5px;"
+        )
+        top.addWidget(kt)
+
+    term_lbl = QLabel(item.term)
+    term_lbl.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    term_lbl.setStyleSheet(
+        f"font-size: 14px; font-weight: 500; color: {p.text_primary}; background: transparent; border: none;"
+    )
+    top.addWidget(term_lbl)
+
+    if item.reading and item.reading != item.term:
+        rd_lbl = QLabel(item.reading)
+        rd_lbl.setStyleSheet(
+            f"font-size: 11.5px; color: {p.text_muted}; background: transparent; border: none;"
+        )
+        top.addWidget(rd_lbl)
+
+    if item.pitch:
+        pt_lbl = QLabel(f"[{item.pitch}]")
+        pt_lbl.setStyleSheet(
+            f"font-size: 11px; font-weight: 500; color: {p.accent_lilac}; background: transparent; border: none;"
+        )
+        top.addWidget(pt_lbl)
+
+    top.addStretch()
+
+    if on_click is not None:
+        jump_btn = QPushButton("查日语 →")
+        jump_btn.setFixedHeight(21)
+        jump_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        jump_btn.setStyleSheet(
+            f"QPushButton {{ font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 6px; "
+            f"background: {p.pill_info_bg}; color: {p.pill_info_fg}; border: 1px solid {p.border}; }}"
+            f"QPushButton:hover {{ border-color: {p.accent_pink}; color: {p.accent_pink}; }}"
+        )
+        jump_btn.clicked.connect(lambda _c=False, t=item.term: on_click(t))
+        top.addWidget(jump_btn)
+
+    vl.addLayout(top)
+
+    detail_parts = [x for x in (item.zh_gloss, item.note) if x]
+    if detail_parts:
+        mg = QLabel(" · ".join(detail_parts))
+        mg.setWordWrap(True)
+        mg.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        mg.setStyleSheet(
+            f"font-size: 12px; color: {p.text_secondary}; background: transparent; border: none;"
+        )
+        vl.addWidget(mg)
+    return box
+
+
+def _make_katakana_trap_card(note: str, katakana: str, p: ThemePalette) -> QFrame:
+    """片假名 / 和制英语语义差异提醒卡片（护眼柔暖警示色）。"""
+    box = QFrame()
+    box.setStyleSheet(
+        f"QFrame {{ background: {p.pill_warn_bg}; border: 1px solid {p.border}; "
+        f"border-left: 3px solid {p.accent_gold}; border-radius: 7px; }}"
+    )
+    vl = QVBoxLayout(box)
+    vl.setContentsMargins(10, 7, 10, 7)
+    vl.setSpacing(2)
+    title = f"⚠️ 日语片假名 / 和制英语辨析（{katakana}）" if katakana else "⚠️ 日语片假名 / 和制英语辨析"
+    head = QLabel(title)
+    head.setStyleSheet(
+        f"font-size: 11.5px; font-weight: 500; color: {p.accent_gold}; background: transparent; border: none;"
+    )
+    vl.addWidget(head)
+    clean_note = note.lstrip("⚠️⚠ ").strip()
+    body = QLabel(clean_note)
+    body.setWordWrap(True)
+    body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+    body.setStyleSheet(
+        f"font-size: 12.5px; color: {p.text_primary}; background: transparent; border: none;"
+    )
+    vl.addWidget(body)
+    return box
+
+
 def _make_particle_card(particle: ParticleInfo, p: ThemePalette) -> QFrame:
     box = QFrame()
     box.setStyleSheet(
@@ -672,6 +787,7 @@ class LookupDetailPanel(QFrame):
     audio_preview_requested = Signal()
     blueprint_requested = Signal(str)           # pattern_id (empty string = open overview/tree)
     web_lookup_requested = Signal(str, str, str)  # (site_id, query, url)
+    jump_to_japanese_word_requested = Signal(str)  # 点击英日联动日语卡时跳转查阅该日语词
 
     def __init__(self, theme_name: str = "sakura", parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -1261,52 +1377,88 @@ class LookupDetailPanel(QFrame):
         translation: str,
     ) -> None:
         self._current_token = token
-        self.study_link.bind(token, sentence, self._sentence_tokens, self._showing_phrase, particle_info, translation,
-                             get_palette(self._theme_name).pill_info_fg)
+        is_en = getattr(token, "language", "ja") == "en"
+        if is_en:
+            self.study_link.focus = None
+            self.study_link.hide()
+        else:
+            self.study_link.bind(
+                token,
+                sentence,
+                self._sentence_tokens,
+                self._showing_phrase,
+                particle_info,
+                translation,
+                get_palette(self._theme_name).pill_info_fg,
+            )
         self.mine_btn.setEnabled(True)
         self.more_btn.setEnabled(True)
 
         p = get_palette(self._theme_name)
         match: LookupMatch | None = token.lookup
+        bridge: EnglishBridgeInfo | None = getattr(match, "english_bridge", None) if match else None
         lemma = match.lemma if match else token.lemma
         reading = match.reading if match else token.reading
 
         self.word_label.setText(lemma)
-        self.reading_label.setText(f"「{reading}」" if reading and reading != lemma else "")
+        if is_en:
+            ipa_str = (bridge.ipa if bridge else "") or (reading if reading and reading != lemma else "")
+            self.reading_label.setText(ipa_str)
+        else:
+            self.reading_label.setText(f"「{reading}」" if reading and reading != lemma else "")
 
         meta_parts: list[str] = []
-        if self._showing_phrase:
+        if is_en:
+            meta_parts.append("EN ⇄ JA")
+            if self._showing_phrase or (bridge and bridge.is_phrase):
+                meta_parts.append("短语")
+        elif self._showing_phrase:
             meta_parts.append("语块")
-        if match and match.pitches:
+        if not is_en and match and match.pitches:
             meta_parts.append("[" + "/".join(match.pitches[:3]) + "]")
-        if match and match.frequency is not None:
+        if not is_en and match and match.frequency is not None:
             meta_parts.append(_frequency_hint(match.frequency))
         if already_known:
             meta_parts.append("✓ 已知")
         elif token.is_1t_candidate:
             meta_parts.append("1T")
         self.meta_label.setText(" · ".join(meta_parts))
-        self.pitch_button.setVisible(bool(match and match.pitches))
-        self.pitch_widget.set_pitch(
-            reading=reading or lemma,
-            pitches=(match.pitches if match else []),
-            dark_mode=(self._theme_name == "starlight"),
-        )
-        self.pitch_button.setChecked(False)
-        self.pitch_widget.hide()
+        if is_en:
+            self.pitch_button.setChecked(False)
+            self.pitch_button.hide()
+            self.pitch_widget.hide()
+        else:
+            self.pitch_button.setVisible(bool(match and match.pitches))
+            self.pitch_widget.set_pitch(
+                reading=reading or lemma,
+                pitches=(match.pitches if match else []),
+                dark_mode=(self._theme_name == "starlight"),
+            )
+            self.pitch_button.setChecked(False)
+            self.pitch_widget.hide()
 
-        lesson = lesson_for_token(token) if not particle_info else None
+        lesson = None if (is_en or particle_info) else lesson_for_token(token)
         trace_parts: list[str] = []
-        if particle_info:
-            trace_parts.append("助词")
-        elif match and match.all_entries:
-            pos_friendly = explain_pos_friendly(match.all_entries[0].pos)
-            if pos_friendly:
-                trace_parts.append(pos_friendly)
-        if not lesson and token.surface != lemma:
-            trace_parts.append(f"{token.surface} → {lemma}")
-        if not lesson and match and match.reasons:
-            trace_parts.append(" → ".join(match.reasons))
+        if is_en:
+            if bridge and bridge.pos:
+                pos_cn = explain_en_pos_friendly(bridge.pos)
+                if pos_cn:
+                    trace_parts.append(pos_cn)
+            if token.surface.lower() != lemma.lower():
+                trace_parts.append(f"{token.surface} → {lemma}")
+            if match and match.reasons:
+                trace_parts.append(" → ".join(match.reasons))
+        else:
+            if particle_info:
+                trace_parts.append("助词")
+            elif match and match.all_entries:
+                pos_friendly = explain_pos_friendly(match.all_entries[0].pos)
+                if pos_friendly:
+                    trace_parts.append(pos_friendly)
+            if not lesson and token.surface != lemma:
+                trace_parts.append(f"{token.surface} → {lemma}")
+            if not lesson and match and match.reasons:
+                trace_parts.append(" → ".join(match.reasons))
 
         if trace_parts:
             self.trace_label.setText(" ｜ ".join(trace_parts))
@@ -1322,13 +1474,14 @@ class LookupDetailPanel(QFrame):
                 sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(False))
             else:
-                sw = QPushButton(f"看完整语块：{self._phrase_token.surface}")
+                phrase_lbl = "看完整短语" if is_en else "看完整语块"
+                sw = QPushButton(f"{phrase_lbl}：{self._phrase_token.surface}")
                 sw.setStyleSheet("padding: 3px 8px;")
                 sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(True))
             self.alt_layout.addWidget(sw)
             has_alt_widgets = True
 
-        if match and match.alt_matches and particle_info is None:
+        if not is_en and match and match.alt_matches and particle_info is None:
             alternatives = QPushButton("其他原形")
             alternatives.setObjectName("GhostBtn")
             alternatives_menu = QMenu(alternatives)
@@ -1342,6 +1495,10 @@ class LookupDetailPanel(QFrame):
             self.alt_bar.show()
 
         self.mine_btn.setText("追加例句" if already_known else "一键收录")
+
+        if is_en:
+            self._render_english_bridge_views(token, bridge, sentence, p)
+            return
 
         ctx_meaning, ctx_basis, ctx_usage, ctx_contrast = analyze_lookup_context(
             token, sentence, translation, tokens=self._sentence_tokens
@@ -1436,6 +1593,92 @@ class LookupDetailPanel(QFrame):
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.mono_view))
         else:
             self.tabs.setCurrentIndex(self.tabs.indexOf(self.bi_view))
+
+    def _render_english_bridge_views(
+        self,
+        token: Token,
+        bridge: EnglishBridgeInfo | None,
+        sentence: str,
+        p: ThemePalette,
+    ) -> None:
+        """渲染英文词的「简中核心释义 + 🇯🇵 日语联动可点击卡 + 片假名/和制英语辨析」。"""
+        self.bi_view.clear()
+        self.mono_view.clear()
+        self.en_view.clear()
+
+        zh_gloss = bridge.zh_gloss if bridge else ""
+        if zh_gloss:
+            eyebrow = "英文短语释义" if (bridge and bridge.is_phrase) else "英文核心释义"
+            self.bi_view.add_block(
+                _make_primary_sense_tile(zh_gloss, p, eyebrow=eyebrow),
+                f"{eyebrow} {zh_gloss}",
+            )
+        else:
+            self.bi_view.add_muted_hint(
+                f"正在为「{token.lemma}」补全简体中文释义，可直接查看下方日语联动或一键收录至英文牌组。",
+                p,
+            )
+
+        if bridge and bridge.ja_links:
+            self.bi_view.add_section_header(
+                "🇯🇵 日语联动记忆",
+                p,
+                subtitle="点击卡片直接查阅该日语词的音调、用法与词族",
+            )
+            ja_tiles = [
+                _make_ja_bridge_tile(item, p, on_click=self.jump_to_japanese_word_requested.emit)
+                for item in bridge.ja_links[:6]
+            ]
+            ja_plain = [item.compact_chip_text() for item in bridge.ja_links[:6]]
+            self.bi_view.add_flow_tiles(ja_tiles, ja_plain, h_spacing=7, v_spacing=7)
+
+        if bridge and bridge.katakana_note:
+            self.bi_view.add_block(
+                _make_katakana_trap_card(bridge.katakana_note, bridge.katakana, p),
+                bridge.katakana_note,
+            )
+        elif bridge and bridge.katakana and not any(it.term == bridge.katakana for it in bridge.ja_links):
+            self.bi_view.add_block(
+                _make_origin_tile(f"片假名借词：{bridge.katakana}", p),
+                f"片假名借词：{bridge.katakana}",
+            )
+
+        if bridge and bridge.source:
+            self.bi_view.add_muted_hint(f"来源：{bridge.source}", p)
+
+        # 「日日」分页：列出对应日语表达详情
+        if bridge and bridge.ja_links:
+            self.mono_view.add_section_header("🇯🇵 对应日语表达", p, subtitle="按熟词锚点与高频优先排序")
+            for item in bridge.ja_links[:6]:
+                self.mono_view.add_block(
+                    _make_ja_bridge_tile(item, p, on_click=self.jump_to_japanese_word_requested.emit),
+                    item.compact_chip_text(),
+                )
+        else:
+            self.mono_view.add_muted_hint("暂无对应日语词条，点击「生成日语对照」或直接收录。", p)
+
+        # 「日英」分页：英文词形、音标与词性摘要
+        en_summary_parts = [f"原形：{token.lemma}"]
+        if bridge and bridge.ipa:
+            en_summary_parts.append(f"音标：{bridge.ipa}")
+        if bridge and bridge.pos:
+            en_summary_parts.append(f"词性：{explain_en_pos_friendly(bridge.pos)}")
+        if bridge and bridge.katakana:
+            en_summary_parts.append(f"片假名：{bridge.katakana}")
+        self.en_view.add_block(_make_sense_tile("  ·  ".join(en_summary_parts), p), " · ".join(en_summary_parts))
+        if zh_gloss:
+            self.en_view.add_block(_make_sense_tile(zh_gloss, p), zh_gloss)
+
+        self.usage_view.setHtml(
+            word_usage_html(
+                token,
+                zh_gloss,
+                None,
+                sentence=sentence,
+                tokens=self._sentence_tokens,
+            )
+        )
+        self.tabs.setCurrentIndex(self.tabs.indexOf(self.bi_view))
 
     def _append_amber_intuition_card(self, token: Token, sentence: str) -> None:
         """在「本句义」下方附上 3 格精简 Amber 语感卡片（消除空白并引导进入系统微课）。"""
@@ -1584,6 +1827,13 @@ class OverlayLookupPopup(QFrame):
         self.origin_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.origin_label.hide()
         layout.addWidget(self.origin_label)
+
+        # 英文词 → 🇯🇵 日语联动小胶囊（含片假名/和制英语辨析提醒）
+        self.ja_bridge_label = QLabel("")
+        self.ja_bridge_label.setWordWrap(True)
+        self.ja_bridge_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.ja_bridge_label.hide()
+        layout.addWidget(self.ja_bridge_label)
 
         # 多候选 1 点切换列
         self.alt_bar = QWidget()
@@ -1793,6 +2043,11 @@ class OverlayLookupPopup(QFrame):
             f"background: {p.pill_info_bg}; border: 1px solid {p.accent_lilac}; "
             f"border-radius: 6px; padding: 3px 8px;"
         )
+        self.ja_bridge_label.setStyleSheet(
+            f"font-size: 12px; font-weight: 500; color: {p.pill_info_fg}; "
+            f"background: {p.pill_info_bg}; border: 1px solid {p.accent_lilac}; "
+            f"border-radius: 7px; padding: 4px 8px;"
+        )
         self.def_label.setStyleSheet(
             f"font-size: 13.5px; color: {p.text_primary}; background: transparent; padding: 2px;"
         )
@@ -1814,7 +2069,7 @@ class OverlayLookupPopup(QFrame):
             )
             self.hide()
             return
-        if self._study_focus is not None:
+        if self._study_focus is not None or getattr(self._token, "language", "ja") == "en":
             self.workbench_requested.emit(
                 self._study_focus,
                 self._current_sentence,
@@ -1936,12 +2191,14 @@ class OverlayLookupPopup(QFrame):
     ) -> None:
         p = get_palette(self._theme_name)
         self._token = token
+        is_en = getattr(token, "language", "ja") == "en"
         match = token.lookup
+        bridge: EnglishBridgeInfo | None = getattr(match, "english_bridge", None) if match else None
         lemma = match.lemma if match else token.lemma
         reading = match.reading if match else token.reading
         self._current_sentence = sentence
         self._current_lemma = lemma
-        self._study_focus = focus_for(
+        self._study_focus = None if is_en else focus_for(
             token,
             tokens=self._sentence_tokens,
             phrase=self._showing_phrase,
@@ -1951,6 +2208,81 @@ class OverlayLookupPopup(QFrame):
         )
 
         self.title_label.setText(lemma)
+        if is_en:
+            phrase_tag = "短语 · " if (self._showing_phrase or (bridge and bridge.is_phrase)) else ""
+            ipa_txt = (bridge.ipa if bridge else "") or (reading if reading and reading != lemma else "")
+            self.reading_label.setText(f"{phrase_tag}{ipa_txt}".strip())
+            self.pitch_widget.hide()
+
+            self._lesson = None
+            conj_parts: list[str] = []
+            if bridge and bridge.pos:
+                pos_cn = explain_en_pos_friendly(bridge.pos)
+                if pos_cn:
+                    conj_parts.append(pos_cn)
+            if token.surface.lower() != lemma.lower():
+                reason_str = f"（{' → '.join(match.reasons)}）" if (match and match.reasons) else ""
+                conj_parts.append(f"{token.surface} → {lemma}{reason_str}")
+            if conj_parts:
+                self.conj_label.setText(" · ".join(conj_parts))
+                self.conj_label.show()
+            else:
+                self.conj_label.hide()
+
+            self.origin_label.hide()
+
+            ja_lines: list[str] = []
+            if bridge is not None:
+                ja_compact = bridge.compact_popup_ja_line(max_items=3)
+                if ja_compact:
+                    ja_lines.append(ja_compact)
+                if bridge.katakana_note:
+                    clean_kn = bridge.katakana_note.lstrip("⚠️⚠ ").strip()
+                    ja_lines.append(f"⚠️ {clean_kn}")
+            if ja_lines:
+                self.ja_bridge_label.setText("\n".join(ja_lines))
+                self.ja_bridge_label.show()
+            else:
+                self.ja_bridge_label.hide()
+
+            self.workbench_btn.setText("联动")
+            self.workbench_btn.setToolTip("在主窗口展开完整英日联动卡片、日语词查阅与整句对照拆解")
+
+            self._clear_alts()
+            if self._phrase_token is not None and self._single_token is not None:
+                if self._showing_phrase:
+                    sw = QPushButton(f"独立词：{self._single_token.surface}")
+                    sw.setObjectName("AltChipBtn")
+                    sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                    sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(False))
+                else:
+                    sw = QPushButton(f"短语：{self._phrase_token.surface}")
+                    sw.setObjectName("AltChipBtn")
+                    sw.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+                    sw.clicked.connect(lambda _c=False: self._toggle_phrase_mode(True))
+                self.alt_layout.addWidget(sw)
+                self.alt_bar.show()
+
+            def_text = (
+                bridge.zh_gloss
+                if (bridge and bridge.zh_gloss)
+                else "正在补全简体中文释义…（可直接一键收录至英文牌组）"
+            )
+            self.def_label.setText(def_text)
+            self.def_label.adjustSize()
+            want_scroll_h = min(150, max(44, self.def_label.sizeHint().height() + 10))
+            self._definition_scroll.setMinimumHeight(want_scroll_h)
+            self.mine_btn.setText("追加例句" if already_known else "一键收录")
+            self.adjustSize()
+            if show:
+                self.show()
+            return
+
+        self.ja_bridge_label.hide()
+        self.workbench_btn.setText("拆解")
+        self.workbench_btn.setToolTip(
+            "左键打开逻辑拆解工作台；Shift+点击加入「待拆解」队列，稍后复盘不中断游玩"
+        )
         pitch_txt = f" [{'/'.join(match.pitches[:2])}]" if (match and match.pitches) else ""
         freq_txt = f" {_frequency_hint(match.frequency)}" if (match and match.frequency) else ""
         phrase_tag = "语块 · " if self._showing_phrase else ""

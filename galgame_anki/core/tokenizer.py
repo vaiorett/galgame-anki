@@ -23,6 +23,11 @@ from galgame_anki.core.verb_lesson import (
 )
 from galgame_anki.core.context_meaning import is_otherwise_clause
 from galgame_anki.core.dictionary import DictionaryEngine, LookupMatch
+from galgame_anki.core.english_bridge import (
+    ENGLISH_STOPWORDS,
+    detect_sentence_language,
+    lemmatize_english_candidates,
+)
 from galgame_anki.core.hook_cleaner import clean_galgame_hook_text
 
 # 常見日語助詞、助動詞、接續詞與基礎功能字（不應被當成 1T 目標生詞）
@@ -205,14 +210,15 @@ class Token:
     verb_type: str = ""
     part_of_speech: str = ""
     is_phrase: bool = False
+    language: str = "ja"  # "ja" | "en"
 
     @property
     def is_content_word(self) -> bool:
-        return (
-            not self.is_punctuation
-            and not self.is_function_word
-            and (self.has_dict_entry or contains_kanji(self.surface))
-        )
+        if self.is_punctuation or self.is_function_word:
+            return False
+        if self.language == "en":
+            return len(self.surface.strip()) >= 2 and any(ch.isalpha() for ch in self.surface)
+        return self.has_dict_entry or contains_kanji(self.surface)
 
 
 @dataclass
@@ -222,6 +228,7 @@ class TokenizedSentence:
     unknown_count: int
     is_1t_sentence: bool
     furigana_html: str
+    language: str = "ja"  # "ja" | "en"
 
 
 # Janome 模組級單例快取（IPADIC 載入只需 1 次，後續分詞 <1ms）
@@ -301,8 +308,12 @@ class JapaneseTokenizer:
         sentence: str,
         known_words: set[str] | None = None,
     ) -> TokenizedSentence:
-        """對整句進行形態素分詞、語境詞形還原、精準振假名與 1T (i+1) 判定。"""
+        """對整句進行形態素分詞（自動辨識日語／英語）、語境詞形還原、精準振假名與 1T (i+1) 判定。"""
         known = known_words or set()
+        lang = detect_sentence_language(sentence)
+        if lang == "en":
+            return self._tokenize_english(sentence, known)
+
         if self._sudachi is not None:
             tokens = self._tokenize_sudachi(sentence)
         elif self._janome is not None:
@@ -358,6 +369,86 @@ class JapaneseTokenizer:
             unknown_count=len(unknown_by_lemma),
             is_1t_sentence=is_1t,
             furigana_html=furigana_html,
+            language="ja",
+        )
+
+    def _tokenize_english(
+        self,
+        sentence: str,
+        known: set[str],
+    ) -> TokenizedSentence:
+        """对英文视频台词进行词元切分、缩约与连字符保留、词形还原、英日联动查词与 1T 生词判定。"""
+        en_split_re = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)?(?:-[A-Za-z]+)*|[^A-Za-z]+")
+        known_lower = {w.lower() for w in known if w}
+        tokens: list[Token] = []
+        for m in en_split_re.finditer(sentence):
+            surf = m.group(0)
+            start, end = m.start(), m.end()
+            if not any(ch.isalpha() for ch in surf):
+                tokens.append(
+                    Token(
+                        surface=surf,
+                        lemma=surf,
+                        reading="",
+                        start=start,
+                        end=end,
+                        is_punctuation=True,
+                        is_known=True,
+                        language="en",
+                    )
+                )
+                continue
+
+            low = surf.replace("’", "'").lower()
+            is_stop = low in ENGLISH_STOPWORDS or len(low) <= 1
+            lookup = None if is_stop else self.dictionary.lookup_english(surf, known_words=known)
+            if lookup is not None:
+                lemma = lookup.lemma
+                reading = lookup.reading
+                pos = lookup.english_bridge.pos if lookup.english_bridge else ""
+            else:
+                cands = lemmatize_english_candidates(surf)
+                lemma = cands[0][0] if cands else low
+                reading = ""
+                pos = ""
+            tokens.append(
+                Token(
+                    surface=surf,
+                    lemma=lemma,
+                    reading=reading,
+                    start=start,
+                    end=end,
+                    is_punctuation=False,
+                    is_function_word=is_stop,
+                    has_dict_entry=lookup is not None,
+                    lookup=lookup,
+                    part_of_speech=pos,
+                    language="en",
+                )
+            )
+
+        unknown_by_lemma: dict[str, list[Token]] = {}
+        for tok in tokens:
+            if tok.is_punctuation or tok.is_function_word:
+                tok.is_known = True
+                continue
+            if tok.lemma.lower() in known_lower or tok.surface.lower() in known_lower:
+                tok.is_known = True
+            elif tok.is_content_word:
+                unknown_by_lemma.setdefault(tok.lemma.lower() or tok.surface.lower(), []).append(tok)
+
+        is_1t = len(unknown_by_lemma) == 1
+        if is_1t:
+            for occurrence in next(iter(unknown_by_lemma.values())):
+                occurrence.is_1t_candidate = True
+
+        return TokenizedSentence(
+            raw=sentence,
+            tokens=tokens,
+            unknown_count=len(unknown_by_lemma),
+            is_1t_sentence=is_1t,
+            furigana_html=html.escape(sentence),
+            language="en",
         )
 
     def _tokenize_sudachi(self, sentence: str) -> list[Token]:
