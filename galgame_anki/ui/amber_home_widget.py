@@ -553,7 +553,7 @@ class AmberStartHomeWidget(QWidget):
             prefix = "✓ 答对了！" if is_ok else "💡 正解解析："
             self.warmup_feedback_box.setStyleSheet(
                 f"QFrame {{ background:{p.bg_input}; border-left:3px solid {p.pill_ok_fg if is_ok else p.accent_pink}; "
-                "border-radius:7px; }}"
+                "border-radius:7px; }"
             )
             self.warmup_feedback_label.setText(f"{prefix}{q.explanation}")
             self.warmup_feedback_label.setStyleSheet(

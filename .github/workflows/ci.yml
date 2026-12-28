@@ -1,0 +1,73 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install headless Qt system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libglib2.0-0 libdbus-1-3 libxkbcommon0 libfontconfig1
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install PySide6 httpx janome
+
+      - name: Static syntax & code-health guardrails
+        run: |
+          python -m compileall -q galgame_anki tests
+          python - <<'PY'
+          import ast, pathlib, re, sys
+
+          # 1) Guardrail: max font-weight <= 500 across galgame_anki/ui/*.py
+          heavy = []
+          for p in sorted(pathlib.Path("galgame_anki/ui").glob("*.py")):
+              text = p.read_text(encoding="utf-8")
+              for m in re.finditer(r"font-weight\s*:\s*(\d+|bold)", text, re.I):
+                  v = m.group(1).lower()
+                  if v == "bold" or (v.isdigit() and int(v) > 500):
+                      heavy.append((str(p), m.group(0)))
+          if heavy:
+              print("ERROR: Heavy font-weight found:", heavy)
+              sys.exit(1)
+
+          # 2) Guardrail: no duplicate string literal dict keys
+          dups = []
+          for p in sorted(pathlib.Path("galgame_anki").rglob("*.py")):
+              tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Dict):
+                      keys = [k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+                      if len(keys) != len(set(keys)):
+                          dups.append((str(p), node.lineno, sorted({k for k in keys if keys.count(k) > 1})))
+          if dups:
+              print("ERROR: Duplicate dict keys found:", dups)
+              sys.exit(1)
+
+          print("Static guardrails passed.")
+          PY
+
+      - name: Run full unit & offscreen GUI test suite
+        env:
+          QT_QPA_PLATFORM: offscreen
+          GALANKI_DISABLE_ONLINE_TRANSLATE: "1"
+        run: |
+          python -m unittest discover -s tests -q

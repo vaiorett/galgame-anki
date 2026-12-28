@@ -1,6 +1,8 @@
 """可离线搜索的日语要点与读法。句型、助词和活用沿用各自的资料来源。"""
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
+from weakref import WeakKeyDictionary
 import json
 import re
 import unicodedata
@@ -97,7 +99,7 @@ def calendar_topics():
     yield Topic("weekdays", group, "星期与周末", "取星期名称的第一个汉字，加曜日。日历上的（月）是星期一。",
                 tuple((k+"曜日", r+"ようび", "星期"+c) for k,r,c in zip("月火水木金土日", "げつ か すい もく きん ど にち".split(), "一二三四五六日")) +
                 (("何曜日", "なんようび", "星期几"), ("平日／周末", "へいじつ／しゅうまつ", "平日／周末")), tags="礼拜 星期天 星期日 周一 曜日")
-    yield Topic("hours", group, "时刻：几点与半点", "在钟面上定位，用数字加时。四时、七时、九時分別讀よじ、しちじ、くじ；24 小时制直接念十三时至二十四时。",
+    yield Topic("hours", group, "时刻：几点与半点", "在钟面上定位，用数字加时。四时、七时、九时分别读よじ、しちじ、くじ；24 小时制直接念十三时至二十四时。",
                 numbered_rows("时", [("よ" if i == 4 else r)+"じ" for i,r in enumerate(months,1)], "{n}点") +
                 tuple((numeral(h) + "时",
                        {14: "じゅうよじ", 17: "じゅうしちじ", 19: "じゅうくじ", 24: "にじゅうよじ"}.get(h, number_reading(h) + "じ"),
@@ -115,7 +117,7 @@ def calendar_topics():
     elapsed = "いっ に さん よん ご ろっ なな はっ きゅう じゅっ じゅういっ じゅうに".split()
     yield Topic("monthspan", group, "期间：经过几个月", "回答「多久」时用か月（かげつ），可写作个月、カ月或ヶ月。「四月」是四月，「四か月」是四个月。",
                 numbered_rows("か月", [n+"かげつ" for n in elapsed], "{n}个月") + (("何か月", "なんかげつ", "几个月"),), "months", "期间 时长 月数 几个月")
-    yield Topic("durations", group, "时点与时长：几天、几周、几年", "看问题是「什么时候」或「多久」。同样写一日，日期讀ついたち，一整天讀いちにち。",
+    yield Topic("durations", group, "时点与时长：几天、几周、几年", "看问题是「什么时候」或「多久」。同样写一日，日期读ついたち，一整天读いちにち。",
                 (("一日", "いちにち", "1天／一整天"), ("三日间", "みっかかん", "3天"), ("四时间", "よじかん", "4小时"),
                  ("一周间", "いっしゅうかん", "1周／一个星期"), ("一年间", "いちねんかん", "1年"), ("三年目", "さんねんめ", "第3年"),
                  ("二時に会う。", "にじに あう", "两点见面。"), ("二時間待つ。", "にじかん まつ", "等两小时。")), "dates", "持续 天数 小时 星期 年份 期间")
@@ -132,8 +134,10 @@ VERB_SOURCE = ("东京外国语大学 · 三类动词（简中解说）",
                "https://www.coelang.tufs.ac.jp/ja/zt/gmod/contents/explanation/039.html")
 
 
-def official_topics():
+@lru_cache(maxsize=1)
+def _cached_official_topics() -> tuple[Topic, ...]:
     path = Path(__file__).resolve().parents[1] / "data" / "official_lessons.json"
+    out: list[Topic] = []
     for course in json.loads(path.read_text(encoding="utf-8")):
         volume = course["volume"]
         previous = ""
@@ -148,13 +152,19 @@ def official_topics():
                 base = f"https://www.irodori.jpf.go.jp/{volume}"
                 links = (("日本国际交流基金 · 本册课本", base + "/pdf.html"),
                          (f"第 {number} 课 · 官方听力", f"{base}/audio/lesson{number:02}.html"))
-            yield Topic(key, OFFICIAL_VOLUMES[volume], f"第 {number} 课　{lesson['title']}",
-                        lesson["explanation"], ((lesson["example"], lesson["reading"], lesson["translation"]),),
-                        before=previous, sources=links, concept=lesson["concept"])
+            out.append(Topic(key, OFFICIAL_VOLUMES[volume], f"第 {number} 课　{lesson['title']}",
+                             lesson["explanation"], ((lesson["example"], lesson["reading"], lesson["translation"]),),
+                             before=previous, sources=links, concept=lesson["concept"]))
             previous = key
+    return tuple(out)
 
 
-def reference_topics(grammar):
+def official_topics():
+    yield from _cached_official_topics()
+
+
+@lru_cache(maxsize=1)
+def _static_reference_topics() -> tuple[Topic, ...]:
     basics = "日语从零开始"
     topics = [
         Topic("first-verb", basics, "从「写」和「写了」认识原形、词尾和活用",
@@ -195,13 +205,31 @@ def reference_topics(grammar):
                 rows.append((lesson.surface, verb, lesson.rule))
         if rows:
             topics.append(Topic("verb-" + key, "动词活用", form + " · " + title, meaning, tuple(rows), "study-form"))
-    for p in grammar.particles.values():
-        topics.append(Topic("particle-" + p.surface, "助词", p.surface + " · " + p.role, p.meaning,
-                            ((p.surface, p.formula, p.role),), "study-roles", p.level))
-    for p in grammar.patterns:
-        topics.append(Topic("pattern-" + p["id"], "句型 · " + p["category"], p["name"], p["meaning"],
-                            ((p["example"], p["formula"], p["meaning"]),), tags=p["level"]))
-    topics.extend(official_topics())
+    return tuple(topics)
+
+
+_GRAMMAR_TOPICS_CACHE: WeakKeyDictionary[object, tuple[Topic, ...]] = WeakKeyDictionary()
+
+
+def reference_topics(grammar):
+    if grammar is not None:
+        cached = _GRAMMAR_TOPICS_CACHE.get(grammar)
+        if cached is not None:
+            return list(cached)
+    topics = list(_static_reference_topics())
+    if grammar is not None:
+        for p in grammar.particles.values():
+            topics.append(Topic("particle-" + p.surface, "助词", p.surface + " · " + p.role, p.meaning,
+                                ((p.surface, p.formula, p.role),), "study-roles", p.level))
+        for p in grammar.patterns:
+            topics.append(Topic("pattern-" + p["id"], "句型 · " + p["category"], p["name"], p["meaning"],
+                                ((p["example"], p["formula"], p["meaning"]),), tags=p["level"]))
+    topics.extend(_cached_official_topics())
+    if grammar is not None:
+        try:
+            _GRAMMAR_TOPICS_CACHE[grammar] = tuple(topics)
+        except TypeError:
+            pass
     return topics
 
 

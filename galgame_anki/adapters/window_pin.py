@@ -23,6 +23,7 @@ import tempfile
 import threading
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal, Slot
@@ -222,6 +223,7 @@ def ensure_kwin_overlay_layer_rule(
     return True
 
 
+@lru_cache(maxsize=1)
 def _find_qdbus() -> str | None:
     return shutil.which("qdbus6") or shutil.which("qdbus-qt6") or shutil.which("qdbus")
 
@@ -1048,15 +1050,16 @@ class KWinOverlayPinner(QObject):
 
     def shutdown(self) -> None:
         """退出应用程式时卸载 KWin 脚本并清理暂存档。"""
-        qdbus = _find_qdbus()
         with self._lock:
             self._closed = True
             if self._position_bus is not None:
                 self._position_bus.unregisterObject(POSITION_PATH)
                 self._position_bus = None
-            if qdbus and self._active:
-                self._unload_locked(qdbus, KWIN_PLUGIN_NAME)
-                self._unload_locked(qdbus, KWIN_MINIMIZE_ANKI_PLUGIN)
+            if self._active:
+                qdbus = _find_qdbus()
+                if qdbus:
+                    self._unload_locked(qdbus, KWIN_PLUGIN_NAME)
+                    self._unload_locked(qdbus, KWIN_MINIMIZE_ANKI_PLUGIN)
                 self._active = False
             if self._script_path is not None:
                 try:

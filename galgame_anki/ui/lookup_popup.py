@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ctypes
 import html
-import re
 from functools import lru_cache
 
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPainterPath, QRegion
@@ -33,7 +32,6 @@ from galgame_anki.core.verb_lesson import FORMS, VerbLesson, lesson_for_token
 from galgame_anki.core.context_meaning import (
     analyze_lookup_context,
     context_gloss_is_chinese,
-    explain_lookup_in_sentence,
 )
 from galgame_anki.core.dictionary import (
     DictEntry,

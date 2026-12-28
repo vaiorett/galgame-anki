@@ -643,9 +643,18 @@ class LogicalMindMapWidget(QWidget):
     # ------------------------------------------------------------------
 
     def set_theme_name(self, theme_name: str) -> None:
+        if theme_name == self.theme_name and self._graph is not None:
+            return
         self.theme_name = theme_name
         self._apply_chrome_theme()
-        self.refresh_graph(select_default=False)
+        if self._graph is None:
+            self.refresh_graph(select_default=False)
+            return
+        self._rebuild_scene()
+        self._update_mode_buttons()
+        self._update_spotlight_banner()
+        self._apply_visual_highlights()
+        self._populate_inspector()
 
     def set_live_record(self, record: SentenceRecord | None) -> None:
         self._live_record = record

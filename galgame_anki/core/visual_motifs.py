@@ -186,7 +186,7 @@ _EN_FORCE_WORDS: dict[str, str] = {
     # rise
     "rise": "rise", "climb": "rise", "soar": "rise", "lift": "rise", "raise": "rise",
     "grow": "rise", "increase": "rise", "boost": "rise", "ascend": "rise", "jump": "rise",
-    "leap": "rise", "fly": "rise", "bloom": "rise", "improve": "rise", "win": "rise",
+    "leap": "rise", "fly": "rise", "improve": "rise", "win": "rise",
     "succeed": "rise", "achieve": "rise", "stand": "rise", "wake": "rise",
     # fall
     "fall": "fall", "drop": "fall", "decline": "fall", "plunge": "fall", "descend": "fall",
@@ -195,7 +195,7 @@ _EN_FORCE_WORDS: dict[str, str] = {
     # expand
     "expand": "expand", "spread": "expand", "swell": "expand", "stretch": "expand",
     "scatter": "expand", "extend": "expand", "broaden": "expand", "bloom": "expand",
-    "radiate": "expand", "explode": "expand", "open": "expand",
+    "radiate": "expand", "open": "expand",
     # shrink
     "shrink": "shrink", "squeeze": "shrink", "compress": "shrink", "narrow": "shrink",
     "reduce": "shrink", "minimize": "shrink", "vanish": "shrink", "disappear": "shrink",
@@ -211,7 +211,7 @@ _EN_FORCE_WORDS: dict[str, str] = {
     "remove": "cut", "strip": "cut", "cancel": "cut", "quit": "cut", "stop": "cut",
     # hide
     "hide": "hide", "conceal": "hide", "bury": "hide", "cover": "hide", "mask": "hide",
-    "disguise": "hide", "secret": "hide", "shadow": "hide", "shelter": "hide", "wrap": "hide",
+    "disguise": "hide", "secret": "hide", "shadow": "hide", "wrap": "hide",
     "pretend": "hide", "lie": "hide", "deceive": "hide", "cheat": "hide",
     # reveal
     "reveal": "reveal", "expose": "reveal", "uncover": "reveal", "discover": "reveal",
@@ -266,7 +266,7 @@ _EN_FORCE_WORDS: dict[str, str] = {
     "balance": "balance", "compare": "balance", "weigh": "balance", "judge": "balance",
     "measure": "balance", "match": "balance", "equal": "balance", "contrast": "balance",
     "decide": "balance", "consider": "balance", "evaluate": "balance", "estimate": "balance",
-    "fair": "balance", "justice": "balance", "equal": "balance", "worth": "balance",
+    "fair": "balance", "justice": "balance", "worth": "balance",
 }
 
 # ---------------------------------------------------------------------------
@@ -826,7 +826,7 @@ _EN_CONCEPT_WORDS: dict[str, str] = {
     "money": "coin", "gold": "coin", "silver": "coin", "coin": "coin", "treasure": "coin",
     "wealth": "coin", "rich": "coin", "poor": "coin", "price": "coin", "cost": "coin", "value": "coin",
     "voice": "voice", "sound": "voice", "music": "voice", "song": "voice", "message": "voice",
-    "news": "voice", "rumor": "voice", "speech": "voice", "question": "voice", "answer": "voice",
+    "news": "voice", "rumor": "voice", "speech": "voice", "question": "voice",
     "world": "world", "planet": "world", "globe": "world", "universe": "world", "society": "world",
     "human": "world", "mankind": "world", "realm": "world",
     "key": "key", "clue": "key", "mystery": "key", "puzzle": "key", "riddle": "key",

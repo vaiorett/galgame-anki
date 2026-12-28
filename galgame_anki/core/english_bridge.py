@@ -692,11 +692,15 @@ class EnglishBridgeEngine:
         self._ecdict_ready: bool | None = None
         self._ecdict_mem: dict[str, dict[str, Any] | None] = {}
         self._en_cache_mem: dict[str, dict[str, Any]] = {}
+        self._ja_meta_mem: dict[tuple[str, str], tuple[str, str, str, int | None]] = {}
+        self._word_family_mem: dict[str, list[tuple[str, str, str]]] = {}
         self._ensure_tables()
 
     def invalidate_ecdict_cache(self) -> None:
         self._ecdict_ready = None
         self._ecdict_mem.clear()
+        self._ja_meta_mem.clear()
+        self._word_family_mem.clear()
 
     def has_ecdict(self) -> bool:
         if self._ecdict_ready is not None:
@@ -735,6 +739,9 @@ class EnglishBridgeEngine:
         base = (lemma or "").strip().lower()
         if not base or " " in base or len(base) < 3 or not self.has_ecdict():
             return []
+        cached_fam = self._word_family_mem.get(base)
+        if cached_fam is not None:
+            return list(cached_fam)
         stems = [base]
         if base.endswith("e") and len(base) >= 4:
             stems.append(base[:-1])
@@ -781,6 +788,9 @@ class EnglishBridgeEngine:
             out.append((w, p_tag or "词族", short_zh))
             if len(out) >= 3:
                 break
+        if len(self._word_family_mem) >= 2048:
+            self._word_family_mem.clear()
+        self._word_family_mem[base] = list(out)
         return out
 
     def _infer_etymology_hint(self, lemma: str) -> str:
@@ -1110,27 +1120,42 @@ class EnglishBridgeEngine:
         pt = pitch
         zh = zh_gloss
         fr = freq
-        # 若缺少音调、词频或中文义，从本地日语词典秒补（0.1ms）
+        # 若缺少音调、词频或中文义，从本地日语词典秒补（带内存缓存，避免影片字幕反复查库）
         if not pt or not zh or (not rd and not kata):
-            jm = self.dictionary.lookup_exact_or_deinflect(term, reading_hint=rd, lemma_hint=term)
-            if jm is not None:
-                if not rd and jm.reading:
-                    rd = jm.reading
-                if not pt and jm.pitches:
-                    pt = jm.pitches[0]
-                if fr is None and jm.frequency is not None:
-                    fr = jm.frequency
-                if not zh:
+            cache_key = (term, rd)
+            cached = self._ja_meta_mem.get(cache_key)
+            if cached is None:
+                c_rd, c_pt, c_zh, c_fr = rd, "", "", None
+                jm = self.dictionary.lookup_exact_or_deinflect(term, reading_hint=rd, lemma_hint=term)
+                if jm is not None:
+                    if not c_rd and jm.reading:
+                        c_rd = jm.reading
+                    if jm.pitches:
+                        c_pt = jm.pitches[0]
+                    if jm.frequency is not None:
+                        c_fr = jm.frequency
                     zh_list = jm.senses_by_language(max_per_lang=2)["zh"]
                     if zh_list:
-                        zh = zh_list[0].text
-        # 若汉字异体词在日中词典未命中中文，但假名读音存在，尝试用读音补取中文义
-        if not zh and rd and rd != term and _CJK_RE.search(term):
-            jm_rd = self.dictionary.lookup_exact_or_deinflect(rd, lemma_hint=rd)
-            if jm_rd is not None:
-                zh_list = jm_rd.senses_by_language(max_per_lang=1)["zh"]
-                if zh_list:
-                    zh = zh_list[0].text
+                        c_zh = zh_list[0].text
+                if not c_zh and c_rd and c_rd != term and _CJK_RE.search(term):
+                    jm_rd = self.dictionary.lookup_exact_or_deinflect(c_rd, lemma_hint=c_rd)
+                    if jm_rd is not None:
+                        zh_list = jm_rd.senses_by_language(max_per_lang=1)["zh"]
+                        if zh_list:
+                            c_zh = zh_list[0].text
+                cached = (c_rd, c_pt, c_zh, c_fr)
+                if len(self._ja_meta_mem) >= 4096:
+                    self._ja_meta_mem.clear()
+                self._ja_meta_mem[cache_key] = cached
+            c_rd, c_pt, c_zh, c_fr = cached
+            if not rd and c_rd:
+                rd = c_rd
+            if not pt and c_pt:
+                pt = c_pt
+            if not zh and c_zh:
+                zh = c_zh
+            if fr is None and c_fr is not None:
+                fr = c_fr
         is_known = (term in known_words) or (bool(rd) and rd in known_words)
         return JaBridgeItem(
             term=term,

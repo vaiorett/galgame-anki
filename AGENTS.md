@@ -1,115 +1,116 @@
-# AGENTS.md — GalAnki 專案交接與開發規範
+# AGENTS.md — GalAnki 项目交接与开发规范
 
-本檔案供接手此專案的任何 AI 編程助手（Claude Code / Codex / Cursor / Gemini CLI / Antigravity 等）快速掌握架構、使用者偏好、硬性約束與本機環境細節。
-
----
-
-## 1. 專案目標與設計核心
-
-- **專案路徑**：`/home/vaiorett/Projects/galgame-anki`（獨立專案，切勿修改其他目錄）
-- **定位**：邊玩日語生肉 Galgame／看 mpv 本地動畫邊系統化學習日語，一鍵製作高品質 Anki 記憶卡。
-- **方法論來源**：`https://galgame.dev/topic/639/...`（Refold 沉浸式輸入 + 三階段「登樓撤梯」Lv.1→Lv.2→Lv.3 + SuperMemo 最小資訊原則 + FSRS 防爆倉）。
-
-### 使用者硬性要求（務必遵守，不要踩雷）
-1. **語言**：所有介面文案與與使用者溝通皆使用 **繁體中文**。
-2. **禁止付費 AI API 功能**：使用者只訂閱網頁版 Google AI Pro / ChatGPT Plus，不要加入任何需要付費 API Key 的 AI 介面；僅保留免費「📋 問 Gemini/GPT」一鍵複製提問詞。
-3. **禁止瀏覽器字幕同步功能**：使用者已明確要求刪除瀏覽器擴充／Bookmarklet／YouTube・Netflix・Bilibili 字幕同步功能，請勿重新加入。
-4. **Anki 卡片外觀**：必須嚴格繼承 Anki 原生默認日間／夜間主題（透明底、不硬寫藍色或突兀配色），符合 Refold 精煉句卡設計（單一語境釋義＋聲優原聲＋當下畫面 CG＋整句理解＋離線語法骨架），**嚴禁把整頁原始詞典硬搬進 Anki**。
-5. **單筆電螢幕極簡隱形伴讀（硬性 UX 偏好）**：
-   - 啟動時預設**主視窗收進系統匣、只顯示字幕覆蓋層**，同時**自動在背景啟動 Anki 並透過 KWin 一次性最小化**；螢幕 100% 留給遊戲／mpv。
-   - 收錄預設**一鍵直寫 Anki**（零彈窗、右下角 `FloatingUndoToast` 提供 6 秒 `↩ 撤銷`），**按住 `Shift` 點擊才開啟精煉編輯窗**。
-   - 覆蓋層的右下角平時只畫一點圓弧，滑入後可點齒輪開啟播放與設定選單，也可按右鍵，主視窗保持精簡 5 區頂欄，**不要再把 `📷 OCR` 按鈕或大排雜訊按鈕塞回主介面**。
+本文件供接手此项目的任何 AI 编程助手（Antigravity / Claude Code / Codex / Cursor / Gemini CLI 等）快速掌握架构、用户偏好、硬性守卫约束与本机环境细节。
 
 ---
 
-## 2. 使用者本機實測環境
+## 1. 项目定位与硬性守卫（务必遵守，切勿踩雷）
 
-- **OS / 桌面**：Fedora Linux、KDE Plasma 6 Wayland（`kwin_wayland 6.8.3`、`Scale: 1.5` 1.5x HiDPI、中文字系 `~/下载`）
-- **Python / 依賴**：Python 3.15、`PySide6`、`janome`（純 Python MeCab IPADIC Viterbi，已寫入 `pyproject.toml`）
-- **Anki**：Flatpak `net.ankiweb.Anki`（Anki 26.x）+ AnkiConnect (`2055492159`, `http://127.0.0.1:8765`)，已啟用 FSRS
-- **mpv**：Flatpak `io.mpv.Mpv` v0.41.0（`/tmp` 與宿主持久共用；設定檔位於 `~/.var/app/io.mpv.Mpv/config/mpv/mpv.conf`）
-- **系統工具**：`ffmpeg`（純人聲轉碼／mpv 切音抽幀）、`spectacle`（KDE 靜默截圖）、`tesseract`（OCR）、`wine`、`qdbus`（已移除系統背景錄音功能）
+- **项目路径**：`/home/vaiorett/Projects/galgame-anki`（独立项目，切勿改动其他工作区目录）
+- **核心定位**：边玩生肉 Galgame、看 `mpv` 本地日/英影视，边系统化学习日语与英语的一键 Anki 沉浸伴读工具（Refold 沉浸输入 × 登楼撤梯三阶段 × Amber.L 底层逻辑 × FSRS）。
+
+### 不可违背的用户约束
+1. **100% 简体中文**：全部界面文案、提示、文档与用户沟通统一使用**简体中文**（除日语/英语学习语料本身）。
+2. **护眼美学与字重硬性上限**：
+   - 双主题（`暖墨护眼` / `暖纸护眼`）均采用低眩光暖色调，字幕提供黑色描边与柔和阴影，避免刺眼纯白。
+   - **全仓 `galgame_anki/ui/*.py` 严禁出现 `font-weight: bold` 或 `font-weight > 500`**（CI 与单元测试均强制拦截）。
+3. **零空闲 CPU 轮询与低风扇噪音**：
+   - 严禁在 UI/覆蓋层/联想图谱中使用常驻 `QTimer` 动画或高频轮询；KWin 6 目标跟随必须保持纯事件驱动（0% 空闲 CPU）。
+   - 所有原生 QPainter 联想图形必须全静态抗锯齿绘制（单次 `paintEvent < 0.5ms`）。
+4. **用户个人配置与词典数据绝对安全**：
+   - **严禁覆盖** `~/.config/galgame-anki/config.json`（仅用户主动在 UI 修改时保存，内置 `config.json.bak` 自动容灾与 `AppConfig._source_path` 绑定，测试与 `offscreen` 模式自动隔离到临时沙箱）。
+   - 刷新 `~/.config/kwinrulesrc` 时必须逐段原样保留用户的其他规则（如 Obsidian / mpv / FlClash 等），且仅按 `\n` 切行避免拆分特殊字符。
+   - 离线 `dictionaries.db` 中的用户日语词典与 77 万+ ECDICT 词条不可误删。
+5. **禁止付费 AI API 与浏览器字幕插件**：仅保留免费「复制 AI 提问词」贴给网页版 Gemini / ChatGPT，不接入付费 API Key，不添加浏览器扩展同步。
+6. **Anki 卡片模板与双语牌组隔离**：
+   - 模板严格继承 Anki 原生昼夜主题；依靠 `{{Tags}}` 中的 `lang-en` 自动切换英文卡片布局（零新增字段，对已有日语旧卡 100% 兼容）。
+   - `AnkiUnifier` 整理/安全去重日语牌组时必须保护 `lang-en` 英文卡；去重优先保留复习记录更丰富的卡片。
+7. **极简伴读与静默交互**：
+   - 悬停查词收录采用零卡顿异步写入 + 轻盈微提示（可 6 秒撤回），按住 `Shift` 点击才打开精炼制卡窗；悬停查词不展示多余的「（日英备援）」字样。
 
 ---
 
-## 3. 程式碼架構導覽
+## 2. 本机参考环境
+
+- **OS / 桌面**：Fedora Linux、KDE Plasma 6 Wayland（`kwin_wayland 6.8.x`、HiDPI 1.5x）
+- **Python / 依赖**：Python 3.11+（本机 3.15）、`PySide6`、`httpx`、`janome`
+- **Anki**：Flatpak `net.ankiweb.Anki` + AnkiConnect (`2055492159`, `http://127.0.0.1:8765`)，启用 FSRS
+- **mpv**：Flatpak `io.mpv.Mpv` 或原生 `mpv`（IPC `/tmp/galanki-mpv.sock`）
+- **选配工具**：`ffmpeg`、`spectacle`、`tesseract`、`wine`、`qdbus`
+
+---
+
+## 3. 代码架构导览
 
 ```text
 galgame_anki/
-├── main.py                  # 進入點（支援 --diagnose / --init-anki / --demo）
-├── config.py                # AppConfig 持久化設定（~/.config/galgame-anki/config.json）
+├── main.py                      # CLI 与 GUI 入口（--window / --diagnose / --init-anki / --demo）
+├── config.py                    # AppConfig 持久化、源路径绑定、.bak 容灾与测试沙箱隔离
 ├── core/
-│   ├── tokenizer.py         # Janome 共享分詞 + Galgame 口語預合併 + 活用片語合併 + 1T 偵測
-│   ├── deinflector.py       # 日語規則活用還原引擎
-│   ├── dictionary.py        # SQLite 詞典庫（RLock 執行緒安全、Yomitan 匯入、跨詞典語意原子去重、例句/ISBN/詞性雜訊過濾）
-│   ├── context_meaning.py   # 活用語境直覺譯義（如 わかった → 明白了）＋中譯／日語語法線索相關性重排
-│   ├── word_associations.py # 離線日語「🌳 聯想記憶樹」（同漢字詞族以熟帶生・常用複合詞・自他/同音易混・防劇透作品重現）
-│   ├── grammar_engine.py    # 離線 N5→N1＋口語 173 條句型（8 大領域）+ 24 助詞 + 語序骨架 + 免費譯文 + Web AI 提問詞
-│   ├── learning_progress.py # SQLite 實戰語法解鎖進度
-│   ├── hook_cleaner.py      # Textractor 漸進前綴重繪與重複字元清理
-│   ├── anki_client.py       # AnkiConnect 客戶端 + Anki 26 collection.anki2 FSRS 偵測
-│   ├── anki_templates.py    # Refold 三階段原生主題 Anki 卡片模板（含 PitchGraph SVG、RelatedWords 聯想折疊區）
-│   ├── pitch_accent.py      # 東京式モーラ拆解、四型分類（平板/頭高/中高/尾高）與 Inline SVG 音調曲線產生器
-│   ├── voice_pack.py        # 遊戲解包台詞↔純淨人聲 SQLite 索引、角色嚴格分軌濃縮聽力 MP3+LRC 匯出
-│   ├── sentence_bank.py     # 1T 黃金句礦場兩階段高速掃描器（防劇透章節、角色過濾、JPDB 詞頻排序、覆蓋率統計）
-│   └── sentence_store.py    # 近期 50 句歷史、多句合併（含 mpv 時間軸擴展）與音畫快取
+│   ├── tokenizer.py             # 日英双语分词（Janome + 口语/活用合并 + 英文识别与 1T 检测）
+│   ├── deinflector.py           # 日语规则活用还原
+│   ├── dictionary.py            # SQLite 词典引擎（RLock 线程安全、Yomitan 导入、ECDICT 77 万+ 集成、语义去重）
+│   ├── english_bridge.py        # 英日联动查词引擎（全量 IPA、语义三角交叉验证、和制英语提示、词族与内存缓存）
+│   ├── english_grammar.py       # 离线英文 SVO 骨架拆解 + 30 组「英 ⇄ 日」语法桥接
+│   ├── visual_motifs.py         # 六大认知家族 115+ 矢量视觉原型 + 82 词根×70 词缀积木 + 日语助词意象
+│   ├── context_meaning.py       # 语境直觉释义与词性重排
+│   ├── context_disambiguator.py # 句子语境与结构消歧
+│   ├── word_associations.py     # 离线日语词汇联想记忆树
+│   ├── grammar_engine.py        # 离线 N5→N1 173 条句型 + 24 助词 + 语序骨架 + 免费译文/AI 提问词
+│   ├── study_map.py / study_steps.py / mind_map.py / japanese_reference.py
+│   │                            # Amber.L 6 阶 26 关路线图、因果依赖思维导图与 37 份离线速查（LRU 缓存）
+│   ├── anki_client.py / anki_templates.py / anki_unifier.py
+│   │                            # AnkiConnect、原生双语模板（lang-en 自适应）、牌组统一与安全去重
+│   ├── pitch_accent.py          # 东京式音调拆解与 SVG 曲线生成
+│   ├── voice_pack.py / sentence_bank.py / sentence_store.py / learning_progress.py
 ├── adapters/
-│   ├── hook_engine.py       # TextractorCLI 自動下載／32-64bit 注入／線程評分與去重
-│   ├── xp3_psb.py           # 純 Python Kirikiri XP3（含 CxEncryption）+ M2 PSB (.scn) 解析與 Formats.dat 本機快取
-│   ├── mpv_bridge.py        # Flatpak io.mpv.Mpv 與原生 mpv 自動偵測、IPC 監聽與原生字幕隱藏
-│   ├── window_pin.py        # KDE Plasma 6 Wayland KWin DBus 原生 keepAbove 置頂與字幕視窗邊界定位
-│   ├── media_utils.py       # ffplay/paplay 試聽 ＋ mpv FFmpeg 無損切音抽幀（無系統錄音）
-│   ├── linux_wayland.py     # Wine 日區啟動、Spectacle 靜默 WebP 截圖、Wayland 環境診斷
-│   ├── ocr_engine.py        # 框選 OCR 辨識
-│   ├── text_sources.py      # 本機 WebSocket (127.0.0.1:6677) + wl-paste 剪貼簿監聽
-│   └── windows.py / base.py # 跨平台抽象層
+│   ├── window_pin.py            # KWin 6 双段 kwinrulesrc + 纯事件驱动目标跟随/最小化/虚拟桌面/动态 Z-Order
+│   ├── mpv_bridge.py            # Flatpak/原生 mpv IPC（含 pid/media-title 追踪、ASS/SRT 清洗、原字幕显隐恢复）
+│   ├── hook_engine.py           # TextractorCLI 注入与线程去重
+│   ├── xp3_psb.py               # Kirikiri XP3（含 CxDec）+ M2 PSB 纯 Python 解析
+│   ├── media_utils.py / linux_wayland.py / ocr_engine.py / text_sources.py / windows.py
 ├── ui/
-│   ├── main_window.py       # 單螢幕精簡控制台 ＋ QSystemTrayIcon 系統匣伴讀核心
-│   ├── overlay_window.py    # 置頂遮蓋替換覆蓋層（右鍵播放與設定選單、固定字幕區、無阻膠囊）
-│   ├── toast_widget.py      # 右下角置頂浮動通知條（一鍵直寫 → 6 秒 ↩ 撤銷，永不搶遊戲焦點）
-│   ├── sentence_widget.py   # FlowLayout 互動分詞台詞（支援懸停查詞與零殘影清空）
-│   ├── lookup_popup.py      # 主視窗詳情卡 & 覆蓋層 Yomitan 懸停浮窗（含多候選原形切換）
-│   ├── card_forge_dialog.py # 1 秒 Refold 精煉製卡確認窗（可點選核心釋義膠囊、試聽純人聲、CG 預覽）
-│   ├── blueprint_dialog.py  # N5→N1 系統化學習藍圖 & 30 秒詞典／活用／五十音速查表
-│   ├── media_bridge_dialog.py # mpv 本地動畫連線、無字幕自動倍速（sub-transition）與精讀句尾暫停視窗
-│   ├── voice_pack_dialog.py   # 遊戲解包純淨人聲索引、角色分類濃縮聽力 MP3 獨立分檔匯出與即時試聽
-│   ├── sentence_bank_dialog.py # 💎 1T 黃金句礦場（Sentence Bank）篩選、試聽與一鍵精煉收錄視窗
-│   ├── pitch_widget.py        # 原生 QPainter HiDPI 高低音調曲線視覺化元件
-│   ├── extra_dialogs.py     # 詞典管理（勾選啟用、上下排序、預設模式）＆ 難度避雷指南
-│   ├── hook_dialog.py       # Hook 線程／特殊碼／日誌管理
-│   ├── setup_wizard.py      # 一鍵初始化精靈
-│   ├── settings_dialog.py   # 設定視窗
-│   ├── theme.py             # 🌸 櫻霧輕透 / 🌙 星夜琉璃 二次元雙主題
-│   └── workers.py           # QRunnable 背景任務執行器
+│   ├── main_window.py           # 控制台核心、系统托盘伴读、三模式视图（Amber 首页 / 思维导图 / 实战伴读）
+│   ├── overlay_window.py        # 透明/遮罩覆盖层（描边阴影、右键快捷调参、滑杆尺寸调节、目标跟随开关）
+│   ├── lookup_popup.py          # 查词详情面板 & 悬停浮窗（含原地翻面查日语、本句语法胶囊）
+│   ├── word_memory_graph.py     # 原生 QPainter 悬停联想微图谱与六大视觉原型画布
+│   ├── amber_home_widget.py     # Amber.L 零摩擦开始页（每日热身 + 路线图）
+│   ├── mind_map_widget.py       # 交互式日语底层逻辑思维导图画布
+│   ├── settings_dialog.py       # 滑杆 + 即时 Apply 设置窗
+│   ├── theme.py                 # 暖墨护眼 / 暖纸护眼双主题与全局 QSS
+│   └── sentence_widget.py / toast_widget.py / card_forge_dialog.py / blueprint_dialog.py / extra_dialogs.py / ...
 └── data/
-    ├── core_spoken_dict.json    # 優先序 #1 高頻口語詞表（解決 わかった/おいおい/あんた 等）
-    ├── grammar_blueprint.json   # N5→N1 句型與助詞資料
-    ├── game_difficulty_guide.json
-    └── starter_dict.json
+    ├── galanki.png / galanki.svg  # 自然简约樱花应用图标
+    ├── core_spoken_dict.json      # 高频口语优先词表
+    ├── english_bridge_dict.json   # 417 条精选英日中核心联动词典
+    ├── grammar_blueprint.json     # N5→N1 句型与助词数据
+    ├── official_lessons.json      # 96 节官方课程映射
+    ├── reference_topics.json      # 离线速查主题库
+    └── starter_dict.json / game_difficulty_guide.json
 ```
 
 ---
 
-## 4. 已踩過並修復的關鍵技術坑（維護時請保留！）
+## 4. 关键技术护城河（修改时务必保留）
 
-1. **KDE Wayland 置頂**：Qt 的 `WindowStaysOnTopHint` 在 Wayland 無效；不要改強切 `QT_QPA_PLATFORM=xcb`（會讓 1.5x HiDPI 模糊）。請保持 [`adapters/window_pin.py`](galgame_anki/adapters/window_pin.py) 透過 KWin 6 DBus Scripting 控制 `w.keepAbove`（於 `MainWindow.closeEvent` 自動卸載）。
-2. **`わかった` 誤判為 `分かつ`**：透過 `janome` + `core_spoken_dict.json` + [`dictionary.py`](galgame_anki/core/dictionary.py) 多候選詞頻／讀音／POS 消歧義解決；修改分詞或詞典後務必跑回歸測試 `test_frequency_disambiguation_wakatta_and_contextual_meaning`。
-3. **覆蓋層換句殘影**：[`InteractiveSentenceWidget.clear_tokens()`](galgame_anki/ui/sentence_widget.py) 必須先 `w.hide(); w.setParent(None)` 再 `w.deleteLater()`，否則快速換句會出現前後句重疊。
-4. **覆蓋層使用儲存的尺寸**：字幕在框內換行，超出時用滾輪閱讀，隱藏捲軸。右下角平時只顯示圓弧，滑入時顯示設定齒輪。保持無阻膠囊的尺寸獨立。Wayland 查詞以覆蓋層為相對錨點，垂直只准翻到字幕另一側，避免把浮窗滑進字幕。
-5. **Flatpak `io.mpv.Mpv` 隱藏原字幕**：實測 mpv v0.41.0 在 `--sub-visibility=no` 下仍可正常透過 `/tmp/galanki-mpv.sock` 推送 `sub-text` 事件。
-6. **遊戲解包純淨人聲（已移除系統錄音／零著作權金鑰隨碼入庫）**：[`xp3_psb.py`](galgame_anki/adapters/xp3_psb.py) 不在倉庫內儲存任何遊戲解密 `ControlBlock` 或 `Formats.dat`；使用時由使用者動態下載公開社群資料庫快取至 `~/.local/share/galgame-anki/garbro/Formats.dat`，僅從 `.xp3` 索引偏移並對當前台詞單檔解包轉 MP3；命中旁白（無語音）時標記 `audio_source="silent"`，不產生多餘錄音檔案。
+1. **KWin 6 双段窗口规则 + 动态 Z-Order**（`adapters/window_pin.py`）：
+   - `[galanki-overlay-layer]`（常规标题）**不写死** `above=true` / `layer=overlay`，仅靠 KWin JS 脚本动态控制 `keepAbove` 与 `raiseWindow`，形成真正的 `目标 < 覆盖层 < 其他应用` 层级。
+   - `[galanki-overlay-fullscreen-layer]`（`[全屏]` 标题）仅当目标全屏且未被遮挡时由 D-Bus `syncTargetState` 激活；Alt+Tab 切出 0ms 退让。
+   - 切勿强制回退 `QT_QPA_PLATFORM=xcb`（会破坏 Wayland 1.5x HiDPI 清晰度）。
+2. **字幕描边渲染**：使用 FreeType 原生双通道描边，禁止回退到 `OddEvenFill` 路径（会在可变字体笔画交叉处产生镂空破损）。
+3. **覆盖层换句防残影**：`InteractiveSentenceWidget.clear_tokens()` 必须先 `w.hide(); w.setParent(None)` 再 `w.deleteLater()`。
+4. **冷启动与高频查询缓存**：
+   - `japanese_reference.py`（`reference_topics` / `official_topics`）、`mind_map.py`（句型与速查主题索引）、`window_pin.py`（`_find_qdbus`）与 `english_bridge.py`（`_ja_meta_mem` / `_word_family_mem`）均已做线程安全缓存，改动数据源时需同步失效缓存。
 
 ---
 
-## 5. 常用開發與驗證指令
+## 5. 常用开发与验证命令
 
 ```bash
-# 啟動應用程式
+# 启动应用
 /home/vaiorett/Projects/galgame-anki/run.sh
 
-# 執行完整單元 + Offscreen GUI 測試（使用隔離 XDG 目錄不汙染使用者設定）
-XDG_CONFIG_HOME=/tmp/galanki_t_cfg XDG_DATA_HOME=/tmp/galanki_t_data \
-QT_QPA_PLATFORM=offscreen \
-PYTHONPATH=/home/vaiorett/Projects/galgame-anki \
-python3 -m unittest discover -s /home/vaiorett/Projects/galgame-anki/tests -v
+# 运行全量单元测试 + Offscreen GUI 测试（自动沙箱隔离，零污染用户配置）
+GALANKI_DISABLE_ONLINE_TRANSLATE=1 QT_QPA_PLATFORM=offscreen \
+python3 -m unittest discover -s /home/vaiorett/Projects/galgame-anki/tests -q
 ```

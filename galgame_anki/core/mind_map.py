@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from weakref import WeakKeyDictionary
 
 from galgame_anki.core.context_disambiguator import resolve_token_context
 from galgame_anki.core.japanese_reference import reference_topics
@@ -359,17 +360,30 @@ def _to_pattern_ref(pat: dict[str, Any]) -> PatternRef:
     )
 
 
+_PATTERN_INDEX_CACHE: WeakKeyDictionary[object, dict[str, tuple[PatternRef, ...]]] = WeakKeyDictionary()
+_REF_TOPIC_INDEX_CACHE: WeakKeyDictionary[object, dict[str, tuple[tuple[str, str, str], ...]]] = WeakKeyDictionary()
+_REF_TOPIC_INDEX_NONE: dict[str, tuple[tuple[str, str, str], ...]] | None = None
+
+
 def build_pattern_concept_index(grammar: OfflineGrammarEngine | None) -> dict[str, tuple[PatternRef, ...]]:
-    """一次性将语法蓝图中的全部 173 条句型索引到 26 个思维导图节点。"""
-    buckets: dict[str, list[PatternRef]] = {k: [] for k in CONCEPTS}
+    """一次性将语法蓝图中的全部 173 条句型索引到 26 个思维导图节点（按 grammar 实例缓存）。"""
     if grammar is None:
         return {k: () for k in CONCEPTS}
+    cached = _PATTERN_INDEX_CACHE.get(grammar)
+    if cached is not None:
+        return cached
+    buckets: dict[str, list[PatternRef]] = {k: [] for k in CONCEPTS}
     for pat in grammar.patterns:
         key = primary_concept_for_pattern(pat)
         if key not in buckets:
             key = "form"
         buckets[key].append(_to_pattern_ref(pat))
-    return {k: tuple(v) for k, v in buckets.items()}
+    result = {k: tuple(v) for k, v in buckets.items()}
+    try:
+        _PATTERN_INDEX_CACHE[grammar] = result
+    except TypeError:
+        pass
+    return result
 
 
 def patterns_for_concept(concept_key: str, grammar: OfflineGrammarEngine | None) -> tuple[PatternRef, ...]:
@@ -427,16 +441,37 @@ _REF_TOPIC_TO_CONCEPT: dict[str, str] = {
 }
 
 
+def _build_ref_topic_concept_index(grammar: OfflineGrammarEngine | None) -> dict[str, tuple[tuple[str, str, str], ...]]:
+    global _REF_TOPIC_INDEX_NONE
+    if grammar is None:
+        if _REF_TOPIC_INDEX_NONE is not None:
+            return _REF_TOPIC_INDEX_NONE
+    else:
+        cached = _REF_TOPIC_INDEX_CACHE.get(grammar)
+        if cached is not None:
+            return cached
+    buckets: dict[str, list[tuple[str, str, str]]] = {}
+    for t in reference_topics(grammar):
+        item = (t.key, t.group, t.title)
+        target = _REF_TOPIC_TO_CONCEPT.get(t.key)
+        if target:
+            buckets.setdefault(target, []).append(item)
+        if t.key in ("first-sentence", "discourse") and target != "particle_wa_ga":
+            buckets.setdefault("particle_wa_ga", []).append(item)
+    result = {k: tuple(v) for k, v in buckets.items()}
+    if grammar is None:
+        _REF_TOPIC_INDEX_NONE = result
+    else:
+        try:
+            _REF_TOPIC_INDEX_CACHE[grammar] = result
+        except TypeError:
+            pass
+    return result
+
+
 def ref_topics_for_concept(concept_key: str, grammar: OfflineGrammarEngine | None = None) -> tuple[tuple[str, str, str], ...]:
     """返回归属到指定概念节点的离线速查主题列表 (key, group, title)。"""
-    out: list[tuple[str, str, str]] = []
-    for t in reference_topics(grammar):
-        target = _REF_TOPIC_TO_CONCEPT.get(t.key)
-        if target == concept_key:
-            out.append((t.key, t.group, t.title))
-        elif concept_key == "particle_wa_ga" and t.key in ("first-sentence", "discourse"):
-            out.append((t.key, t.group, t.title))
-    return tuple(out)
+    return _build_ref_topic_concept_index(grammar).get(concept_key, ())
 
 
 # ---------------------------------------------------------------------------
@@ -454,6 +489,7 @@ def build_mind_map_graph(
     done_set = {k for k in (completed or set()) if k in CONCEPTS}
     rec_key = next_recommended_concept(done_set)
     pat_index = build_pattern_concept_index(grammar)
+    ref_index = _build_ref_topic_concept_index(grammar)
     all_lessons = _load_all_official_lessons()
 
     # 统计每个概念已积累的实战台词例句数（按 concept_key 近似关联）
@@ -542,7 +578,7 @@ def build_mind_map_graph(
             c_status = "todo"
         pats = pat_index.get(key, ())
         courses = official_lessons_for_concept(key)
-        refs = ref_topics_for_concept(key, grammar)
+        refs = ref_index.get(key, ())
         ex_cnt = saved_by_concept.get(key, 0)
         meta_parts = []
         if pats:

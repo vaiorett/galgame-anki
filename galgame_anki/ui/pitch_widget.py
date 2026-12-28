@@ -7,7 +7,6 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from galgame_anki.core.pitch_accent import (
-    PITCH_TYPE_META,
     PitchAccentInfo,
     analyze_pitch_accent,
     parse_pitch_numbers,

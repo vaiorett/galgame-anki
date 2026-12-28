@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "galgame-anki"
-version = "0.1.0"
-description = "邊玩 Galgame 邊學日語的一鍵 Anki 製卡與沉浸學習工具（Linux KDE Wayland / Wine 優先，預留 Windows 擴充介面）"
+version = "0.2.0"
+description = "边玩 Galgame、看 mpv 本地日英影视边系统化学习日英双语的一键 Anki 沉浸制卡工具（Linux KDE Plasma Wayland / Wine 优先）"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -27,4 +27,4 @@ galgame-anki = "galgame_anki.main:main"
 include = ["galgame_anki*"]
 
 [tool.setuptools.package-data]
-galgame_anki = ["data/*.json"]
+galgame_anki = ["data/*.json", "data/*.png", "data/*.svg"]
