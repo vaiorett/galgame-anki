@@ -130,6 +130,7 @@ class AppConfig:
     overlay_text_align: str = "left"       # left (左对齐) | center (居中对齐)
     overlay_mpv_auto_fit: bool = True      # mpv 播放时依每句字幕长度自动调整覆盖层宽高（不覆写 Galgame 固定尺寸）
     overlay_auto_hide_on_source_close: bool = True  # Galgame 或 mpv 关闭时自动隐藏覆盖层
+    overlay_follow_target_window: bool = True       # 跟随 mpv / Galgame 最小化、虚拟桌面及窗口层级（其他应用在其上时让位）
     overlay_font_family: str = "Noto Sans CJK JP"   # 覆盖层字幕字体家族
     overlay_font_weight: int = 500                  # 覆盖层字重（400 Regular / 500 Medium）
     overlay_text_color: str = "#EAE5DA"             # 覆盖层护眼柔和字幕色（默认柔暖象牙白，取代刺眼纯白）

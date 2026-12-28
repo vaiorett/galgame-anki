@@ -23,10 +23,13 @@ from PySide6.QtWidgets import (
 )
 
 from galgame_anki.adapters.window_pin import (
+    OVERLAY_FULLSCREEN_TITLE,
     OVERLAY_WINDOW_TITLE,
+    POPUP_FULLSCREEN_TITLE,
     POPUP_WINDOW_TITLE,
     SIZE_DIALOG_TITLE,
     KWinOverlayPinner,
+    TargetWindowSpec,
 )
 from galgame_anki.core.dictionary import DictionaryEngine
 from galgame_anki.core.grammar_engine import OfflineGrammarEngine
@@ -425,6 +428,10 @@ class OverlayWindow(QWidget):
         self._mpv_connected = False
         self._mpv_auto_fit = True
         self._auto_hide_on_source_close = True
+        self._follow_target_window = True
+        self._fullscreen_boost_active = False
+        self._target_suppressed = False
+        self._target_spec = TargetWindowSpec(follow_target=True)
         self._auto_fitting = False
         self._mpv_max_width_override: int | None = None
         self._auto_fit_anchor_rect: QRect | None = None
@@ -456,6 +463,7 @@ class OverlayWindow(QWidget):
         self._current_record: SentenceRecord | None = None
         self._pinner = KWinOverlayPinner(OVERLAY_WINDOW_TITLE, POPUP_WINDOW_TITLE)
         self._pinner.position_changed.connect(self._remember_kwin_position)
+        self._pinner.target_state_changed.connect(self._on_kwin_target_state_changed)
 
         self.popup = OverlayLookupPopup(theme_name=self._effective_token_theme(), parent=self)
         self.popup.setWindowTitle(POPUP_WINDOW_TITLE)
@@ -1084,6 +1092,14 @@ class OverlayWindow(QWidget):
         )
         menu.addAction(self.act_auto_hide_source)
 
+        self.act_follow_target = QAction("跟随播放器最小化与层级", self)
+        self.act_follow_target.setCheckable(True)
+        self.act_follow_target.setChecked(self._follow_target_window)
+        self.act_follow_target.triggered.connect(
+            lambda c: self.set_follow_target_window(c, save=True, toast=True)
+        )
+        menu.addAction(self.act_follow_target)
+
         menu.addSeparator()
 
         act_console = QAction("打开主控制台", self)
@@ -1709,6 +1725,77 @@ class OverlayWindow(QWidget):
         if save:
             self._emit_state()
 
+    def set_follow_target_window(
+        self,
+        enabled: bool,
+        *,
+        save: bool = True,
+        toast: bool = False,
+    ) -> None:
+        self._follow_target_window = bool(enabled)
+        if hasattr(self, "act_follow_target"):
+            self.act_follow_target.blockSignals(True)
+            self.act_follow_target.setChecked(self._follow_target_window)
+            self.act_follow_target.blockSignals(False)
+        self._target_spec = TargetWindowSpec(
+            kind=self._target_spec.kind,
+            pid=self._target_spec.pid,
+            wm_classes=self._target_spec.wm_classes,
+            title_hint=self._target_spec.title_hint,
+            follow_target=self._follow_target_window,
+        )
+        if not self._follow_target_window:
+            self._apply_fullscreen_boost_title(False)
+        self._pinner.set_follow_target(self._follow_target_window)
+        if toast:
+            self.show_toast(
+                "已开启跟随播放器最小化与层级让位"
+                if self._follow_target_window
+                else "已切回全局强制置顶（不随播放器让位）",
+                2000,
+            )
+        if save:
+            self._emit_state()
+
+    def set_target_window(
+        self,
+        kind: str = "",
+        *,
+        pid: int = 0,
+        wm_classes: tuple[str, ...] = (),
+        title_hint: str = "",
+    ) -> None:
+        """绑定当前活跃的 mpv / Galgame 窗口，让 KWin 6 实时同步其最小化、虚拟桌面与窗口层级。"""
+        clean_classes = tuple(c.strip() for c in wm_classes if c and c.strip())
+        spec = TargetWindowSpec(
+            kind=(kind or "").strip().lower(),
+            pid=int(pid or 0),
+            wm_classes=clean_classes,
+            title_hint=(title_hint or "").strip(),
+            follow_target=self._follow_target_window,
+        )
+        if spec == self._target_spec:
+            return
+        self._target_spec = spec
+        if not spec.kind:
+            self._apply_fullscreen_boost_title(False)
+        self._pinner.set_target_window(spec, initial_geometry=self._initial_saved_geom)
+
+    def _apply_fullscreen_boost_title(self, boost: bool) -> None:
+        want = bool(boost)
+        if want == self._fullscreen_boost_active:
+            return
+        self._fullscreen_boost_active = want
+        self.setWindowTitle(OVERLAY_FULLSCREEN_TITLE if want else OVERLAY_WINDOW_TITLE)
+        self.popup.setWindowTitle(POPUP_FULLSCREEN_TITLE if want else POPUP_WINDOW_TITLE)
+
+    def _on_kwin_target_state_changed(self, suppressed: bool, fullscreen_boost: bool) -> None:
+        self._target_suppressed = bool(suppressed)
+        if suppressed:
+            self._popup_hide_timer.stop()
+            self.popup.hide()
+        self._apply_fullscreen_boost_title(fullscreen_boost and not suppressed)
+
     def apply_theme(self, theme_name: str) -> None:
         self._theme_name = theme_name
         eff_theme = self._effective_token_theme()
@@ -1840,6 +1927,7 @@ class OverlayWindow(QWidget):
         shadow_enabled: bool = True,
         show_ja_parallel: bool = False,
         show_memory_graph: bool = True,
+        follow_target_window: bool = True,
     ) -> None:
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width or OVERLAY_DEFAULT_WIDTH)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height or OVERLAY_DEFAULT_HEIGHT)))
@@ -1891,6 +1979,19 @@ class OverlayWindow(QWidget):
         self.act_pin.blockSignals(True)
         self.act_pin.setChecked(self._always_on_top)
         self.act_pin.blockSignals(False)
+        self._follow_target_window = bool(follow_target_window)
+        if hasattr(self, "act_follow_target"):
+            self.act_follow_target.blockSignals(True)
+            self.act_follow_target.setChecked(self._follow_target_window)
+            self.act_follow_target.blockSignals(False)
+        self._target_spec = TargetWindowSpec(
+            kind=self._target_spec.kind,
+            pid=self._target_spec.pid,
+            wm_classes=self._target_spec.wm_classes,
+            title_hint=self._target_spec.title_hint,
+            follow_target=self._follow_target_window,
+        )
+        self._pinner.set_follow_target(self._follow_target_window)
         self._apply_qt_stay_on_top_flag(self._always_on_top, reshow=False)
         self._pinner.apply_pin(self._always_on_top, initial_geometry=self._initial_saved_geom)
 
@@ -1983,6 +2084,7 @@ class OverlayWindow(QWidget):
                 "blind_listen": self._blind_listen,
                 "mpv_auto_fit": self._mpv_auto_fit,
                 "auto_hide_on_source_close": self._auto_hide_on_source_close,
+                "follow_target_window": self._follow_target_window,
                 "always_on_top": self._always_on_top,
                 "replace_mode": self._replace_mode,
                 "backdrop": self._backdrop,

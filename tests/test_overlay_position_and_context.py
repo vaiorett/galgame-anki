@@ -9,7 +9,15 @@ from PySide6.QtQml import QJSEngine
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QWidget
 
-from galgame_anki.adapters.window_pin import build_kwin_pin_script
+from galgame_anki.adapters.window_pin import (
+    OVERLAY_FULLSCREEN_TITLE,
+    OVERLAY_WINDOW_TITLE,
+    POPUP_FULLSCREEN_TITLE,
+    POPUP_WINDOW_TITLE,
+    TargetWindowSpec,
+    build_kwin_pin_script,
+    ensure_kwin_overlay_layer_rule,
+)
 from galgame_anki.config import AppConfig
 from galgame_anki.core.context_meaning import explain_lookup_in_sentence
 from galgame_anki.core.dictionary import DictEntry, LookupMatch, _strip_jitendex_pos_prefix
@@ -680,4 +688,208 @@ class TestOverlayPositionAndContext(unittest.TestCase):
         js.evaluate("overlay.frameGeometry.width = 1040; overlay.frameGeometry.height = 160; rememberOverlayPosition(overlay);")
         self.assertEqual(js.evaluate("overlay.frameGeometry.x").toInt(), 440)  # 960 - 520
         self.assertEqual(js.evaluate("overlay.frameGeometry.y").toInt(), 840)  # 1000 - 160
+
+    def test_kwin_target_following_minimize_desktop_zorder_and_fullscreen(self):
+        js = QJSEngine()
+        def eval_ok(code: str):
+            res = js.evaluate(code)
+            self.assertFalse(res.isError(), f"JS Error: {res.toString()} in:\n{code}")
+            return res
+
+        eval_ok("""
+            function signal() {
+                const listeners = [];
+                return {
+                    connect(fn) { listeners.push(fn); },
+                    fire(...args) { for (const fn of listeners) fn(...args); },
+                };
+            }
+            var desk1 = {id: "d1"};
+            var desk2 = {id: "d2"};
+            var nextOrder = 1;
+            function makeWin(opts) {
+                return Object.assign({
+                    caption: "", resourceClass: "", resourceName: "", pid: 0,
+                    minimized: false, fullScreen: false, keepAbove: false, onAllDesktops: false,
+                    desktops: [desk1], output: "eDP-1", stackingOrder: nextOrder++,
+                    frameGeometry: {x: 0, y: 0, width: 1000, height: 700},
+                    minimizedChanged: signal(), fullScreenChanged: signal(),
+                    desktopsChanged: signal(), activitiesChanged: signal(),
+                    captionChanged: signal(), frameGeometryChanged: signal(),
+                    interactiveMoveResizeFinished: signal(),
+                }, opts);
+            }
+            var mpv = makeWin({caption: "Odyssey.mkv - mpv", resourceClass: "io.mpv.Mpv", resourceName: "mpv", pid: 2,
+                               frameGeometry: {x: 40, y: 40, width: 1200, height: 700}, stackingOrder: 10});
+            var overlay = makeWin({caption: "GalAnki 覆盖层", pid: 9999,
+                                   frameGeometry: {x: 240, y: 620, width: 800, height: 100}, stackingOrder: 11});
+            var popup = makeWin({caption: "GalAnki 查词浮窗", pid: 9999,
+                                 frameGeometry: {x: 340, y: 360, width: 400, height: 240}, stackingOrder: 12});
+            var browser = makeWin({caption: "Firefox", resourceClass: "firefox", pid: 8888,
+                                   frameGeometry: {x: 100, y: 60, width: 1400, height: 800}, stackingOrder: 5});
+            var dock = makeWin({caption: "Plasma Panel", dock: true, stackingOrder: 999,
+                                frameGeometry: {x: 0, y: 1030, width: 1920, height: 50}});
+            var galMain = makeWin({caption: "GalAnki", pid: 9999, stackingOrder: 4,
+                                   frameGeometry: {x: 120, y: 100, width: 960, height: 620}});
+            var settingsWin = makeWin({caption: "GalAnki 设置", pid: 9999, stackingOrder: 3,
+                                       frameGeometry: {x: 200, y: 120, width: 700, height: 500}});
+            var dbusCalls = [];
+            var raisedLog = [];
+            function callDBus(svc, path, iface, method, a, b) {
+                dbusCalls.push({method, a, b});
+            }
+            var KWin = {MaximizeArea: 0};
+            var workspace = {
+                activeWindow: mpv,
+                currentDesktop: desk1,
+                currentDesktopForScreen: () => workspace.currentDesktop,
+                windowList: () => [mpv, overlay, popup, browser, dock, galMain, settingsWin],
+                clientArea: () => ({x: 0, y: 0, width: 1920, height: 1040}),
+                windowAdded: signal(),
+                windowRemoved: signal(),
+                windowActivated: signal(),
+                stackingOrderChanged: signal(),
+                currentDesktopChanged: signal(),
+                raiseWindow(w) {
+                    raisedLog.push(w.caption);
+                    w.stackingOrder = ++nextOrder + 100;
+                },
+            };
+        """)
+        spec = TargetWindowSpec(kind="mpv", pid=0, wm_classes=("mpv", "io.mpv.mpv"), title_hint="Odyssey", follow_target=True)
+        eval_ok(build_kwin_pin_script(position_service="org.galanki.test", target_spec=spec, galanki_pid=9999))
+
+        # 场景 1：正常窗口播放（mpv 在最前，dock 高于 mpv 但被忽略）
+        self.assertTrue(eval_ok("overlay.keepAbove").toBool())
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        self.assertFalse(eval_ok("overlay.onAllDesktops").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "0")
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].b").toString(), "0")
+
+        # 场景 2：mpv 切入全屏 → D-Bus 通知启用全屏 OverlayLayer 标题
+        eval_ok("mpv.fullScreen = true; mpv.fullScreenChanged.fire();")
+        self.assertTrue(eval_ok("overlay.keepAbove").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "0")
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].b").toString(), "1")
+
+        # 全屏时 Alt+Tab 切出浏览器盖在 mpv 之上 → 0ms 退让最小化 + 取消全屏提升
+        eval_ok("overlay.caption = 'GalAnki 覆盖层 [全屏]'; browser.stackingOrder = 30; workspace.activeWindow = browser; workspace.windowActivated.fire();")
+        self.assertFalse(eval_ok("overlay.keepAbove").toBool())
+        self.assertTrue(eval_ok("overlay.minimized").toBool())
+        self.assertTrue(eval_ok("popup.minimized").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "1")
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].b").toString(), "0")
+
+        # 切回全屏 mpv → 立刻恢复显示 + 恢复全屏提升
+        eval_ok("overlay.caption = 'GalAnki 覆盖层'; mpv.stackingOrder = 40; workspace.activeWindow = mpv; workspace.windowActivated.fire();")
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        self.assertFalse(eval_ok("popup.minimized").toBool())
+        self.assertTrue(eval_ok("overlay.keepAbove").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].b").toString(), "1")
+
+        # 场景 3：退出全屏并最小化 mpv → 覆盖层与浮窗同步最小化；恢复 mpv → 瞬间还原
+        eval_ok("mpv.fullScreen = false; mpv.fullScreenChanged.fire();")
+        eval_ok("mpv.minimized = true; mpv.minimizedChanged.fire();")
+        self.assertTrue(eval_ok("overlay.minimized").toBool())
+        self.assertTrue(eval_ok("popup.minimized").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "1")
+        eval_ok("mpv.minimized = false; mpv.minimizedChanged.fire();")
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        self.assertFalse(eval_ok("popup.minimized").toBool())
+        self.assertTrue(eval_ok("overlay.keepAbove").toBool())
+
+        # 场景 4a：窗口模式下浏览器切到 mpv 之上并重叠 → 降级 keepAbove=false，精准排成 mpv < overlay < browser
+        eval_ok("raisedLog.length = 0; browser.stackingOrder = 60; overlay.stackingOrder = 70; workspace.activeWindow = browser; workspace.stackingOrderChanged.fire();")
+        self.assertFalse(eval_ok("overlay.keepAbove").toBool())
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "1")
+        self.assertLess(eval_ok("overlay.stackingOrder").toInt(), eval_ok("browser.stackingOrder").toInt())
+
+        # 场景 4b：左右分屏（浏览器在右半屏与覆盖层零重叠）→ 降级但保持不隐藏，方便边记笔记边看字幕
+        eval_ok("browser.frameGeometry = {x: 1100, y: 40, width: 800, height: 900}; workspace.stackingOrderChanged.fire();")
+        self.assertFalse(eval_ok("overlay.keepAbove").toBool())
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        self.assertEqual(eval_ok("dbusCalls[dbusCalls.length - 1].a").toString(), "0")
+
+        # 场景 5：打开 GalAnki 设置窗在 mpv 之上绝不误降级；但点开 GalAnki 主窗口在 mpv 之上时主动让位给主窗口
+        eval_ok("browser.stackingOrder = 5; mpv.stackingOrder = 200; settingsWin.stackingOrder = 250; workspace.activeWindow = settingsWin; workspace.windowActivated.fire();")
+        self.assertTrue(eval_ok("overlay.keepAbove").toBool())
+        eval_ok("galMain.stackingOrder = 260; workspace.activeWindow = galMain; workspace.windowActivated.fire();")
+        self.assertFalse(eval_ok("overlay.keepAbove").toBool())
+
+        # 场景 6：切换至虚拟桌面 2（mpv 在桌面 1）→ 覆盖层隐藏；切回桌面 1（含 KWin 6 不同包装对象同 id 场景）→ 自动还原
+        eval_ok("galMain.stackingOrder = 4; mpv.stackingOrder = 300; workspace.activeWindow = mpv; workspace.windowActivated.fire();")
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+        eval_ok("workspace.currentDesktop = desk2; workspace.currentDesktopChanged.fire();")
+        self.assertTrue(eval_ok("overlay.minimized").toBool())
+        eval_ok("workspace.currentDesktop = {id: 'd1'}; workspace.currentDesktopChanged.fire();")
+        self.assertFalse(eval_ok("overlay.minimized").toBool())
+
+    def test_kwin_galgame_matching_and_dual_kwinrulesrc_and_overlay_title_sync(self):
+        # 1) 验证 Wine Galgame 进程精准匹配（linux_pid + exe_name）
+        js = QJSEngine()
+        js.evaluate("""
+            function signal() { return {connect(){}, fire(){}}; }
+            var game = {caption: "Summer Pockets", resourceClass: "siglusengine.exe", resourceName: "siglusengine.exe",
+                        pid: 42000, minimized: true, fullScreen: false, desktops: [], onAllDesktops: false, stackingOrder: 10,
+                        minimizedChanged: signal(), fullScreenChanged: signal(), desktopsChanged: signal(),
+                        activitiesChanged: signal(), captionChanged: signal(), frameGeometryChanged: signal(),
+                        interactiveMoveResizeFinished: signal()};
+            var overlay = {caption: "GalAnki 覆盖层", pid: 9999, minimized: false, keepAbove: true, desktops: [],
+                           onAllDesktops: true, stackingOrder: 12, frameGeometry: {x: 100, y: 600, width: 700, height: 120},
+                           captionChanged: signal(), frameGeometryChanged: signal(), interactiveMoveResizeFinished: signal()};
+            var workspace = {windowList: () => [game, overlay], activeWindow: game,
+                             windowAdded: signal(), windowRemoved: signal(), windowActivated: signal(),
+                             stackingOrderChanged: signal(), currentDesktopChanged: signal()};
+        """)
+        spec = TargetWindowSpec(kind="galgame", pid=42000, wm_classes=("SiglusEngine.exe", "SiglusEngine"), title_hint="Summer Pockets", follow_target=True)
+        script = js.evaluate(build_kwin_pin_script(target_spec=spec, galanki_pid=9999))
+        self.assertFalse(script.isError(), script.toString())
+        self.assertTrue(js.evaluate("overlay.minimized").toBool())
+
+        # 2) 验证 kwinrulesrc 双段规则幂等写入：常规段无 aboverule=2 / layerrule=2，全屏段有 layer=overlay，且完整保留用户旧规则
+        with tempfile.TemporaryDirectory() as tmp:
+            rules_path = Path(tmp) / "kwinrulesrc"
+            rules_path.write_text(
+                "[General]\nOrder=user-obsidian,galanki-overlay-layer\n\n"
+                "[user-obsidian]\nDescription=Obsidian\nwmclass=obsidian\n\n"
+                "[galanki-overlay-layer]\nabove=true\naboverule=2\nlayer=overlay\nlayerrule=2\n",
+                encoding="utf-8",
+            )
+            self.assertTrue(ensure_kwin_overlay_layer_rule(enabled=True, kwinrules_path=rules_path, reconfigure=False))
+            content = rules_path.read_text(encoding="utf-8")
+            self.assertIn("[user-obsidian]", content)
+            self.assertIn("wmclass=obsidian", content)
+            self.assertIn("[galanki-overlay-layer]", content)
+            self.assertIn("[galanki-overlay-fullscreen-layer]", content)
+            # 确认常规规则段不再写死 aboverule=2 / layerrule=2
+            normal_block = content.split("[galanki-overlay-layer]")[1].split("[galanki-overlay-fullscreen-layer]")[0]
+            self.assertNotIn("aboverule=2", normal_block)
+            self.assertNotIn("layerrule=2", normal_block)
+            fs_block = content.split("[galanki-overlay-fullscreen-layer]")[1].split("[galanki-tuner-layer]")[0]
+            self.assertIn("layer=overlay", fs_block)
+            self.assertIn("aboverule=2", fs_block)
+
+        # 3) 验证 OverlayWindow 收到 KWin 目标状态回调时正确切换 [全屏] 标题并收起查词浮窗
+        overlay = OverlayWindow()
+        self.addCleanup(overlay.close)
+        overlay._on_kwin_target_state_changed(False, True)
+        self.assertEqual(overlay.windowTitle(), OVERLAY_FULLSCREEN_TITLE)
+        self.assertEqual(overlay.popup.windowTitle(), POPUP_FULLSCREEN_TITLE)
+        overlay._on_kwin_target_state_changed(True, False)
+        self.assertEqual(overlay.windowTitle(), OVERLAY_WINDOW_TITLE)
+        self.assertEqual(overlay.popup.windowTitle(), POPUP_WINDOW_TITLE)
+        self.assertFalse(overlay.popup.isVisible())
+
+        # 4) 验证 SettingsDialog 正确读写 overlay_follow_target_window
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = AppConfig(overlay_follow_target_window=True)
+            cfg._source_path = Path(tmp) / "config.json"
+            cfg.save()
+            dlg = SettingsDialog(cfg, QThreadPool.globalInstance())
+            self.assertTrue(dlg.overlay_follow_target_chk.isChecked())
+            dlg.overlay_follow_target_chk.setChecked(False)
+            dlg._write_values_to_config()
+            dlg.deleteLater()
+            self.assertFalse(cfg.overlay_follow_target_window)
 

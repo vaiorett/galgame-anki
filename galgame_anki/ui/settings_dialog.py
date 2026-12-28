@@ -418,6 +418,11 @@ class SettingsDialog(QDialog):
         self.overlay_auto_hide_chk = QCheckBox("Galgame / mpv 关闭时自动隐藏覆盖层")
         of.addRow(self.overlay_auto_hide_chk)
 
+        self.overlay_follow_target_chk = QCheckBox(
+            "跟随 mpv / Galgame 最小化与窗口优先级（其他应用在其上时自动让位）"
+        )
+        of.addRow(self.overlay_follow_target_chk)
+
         ov_root.addLayout(of)
         ov_root.addStretch()
 
@@ -703,6 +708,7 @@ class SettingsDialog(QDialog):
             self.overlay_blind_listen_chk.setChecked(c.overlay_blind_listen)
             self.overlay_mpv_auto_fit_chk.setChecked(c.overlay_mpv_auto_fit)
             self.overlay_auto_hide_chk.setChecked(c.overlay_auto_hide_on_source_close)
+            self.overlay_follow_target_chk.setChecked(c.overlay_follow_target_window)
 
             f_idx = self.overlay_font_combo.findData(c.overlay_font_family)
             if f_idx >= 0:
@@ -811,6 +817,7 @@ class SettingsDialog(QDialog):
         c.overlay_blind_listen = self.overlay_blind_listen_chk.isChecked()
         c.overlay_mpv_auto_fit = self.overlay_mpv_auto_fit_chk.isChecked()
         c.overlay_auto_hide_on_source_close = self.overlay_auto_hide_chk.isChecked()
+        c.overlay_follow_target_window = self.overlay_follow_target_chk.isChecked()
         c.overlay_font_family = str(self.overlay_font_combo.currentData() or "Noto Sans CJK JP")
         c.overlay_font_weight = int(self.overlay_weight_combo.currentData() or 500)
         c.overlay_text_color = self._current_color_hex()

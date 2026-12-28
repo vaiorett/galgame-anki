@@ -415,6 +415,7 @@ class MpvSubtitleBridge(QObject):
     connection_changed = Signal(bool, str)        # (connected, status_msg)
     native_sub_visibility_changed = Signal(bool)  # live mpv sub-visibility
     subtitle_track_image_changed = Signal(bool)   # True when active track is PGS/VobSub bitmap
+    target_info_changed = Signal(int, str)        # (mpv_pid, media_title) for KWin target tracking
 
     def __init__(
         self,
@@ -431,6 +432,8 @@ class MpvSubtitleBridge(QObject):
         self._hid_native_sub: bool = False
         self._native_sub_visible: bool | None = None
         self._sub_is_image: bool = False
+        self._mpv_pid: int = 0
+        self._media_title: str = ""
 
         # AJATT mpv 进阶沉浸状态（sub-transition 无字幕自动倍速 ＋ 句尾自动暂停 ＋ 单键重播）
         self._auto_speedup: bool = False
@@ -459,6 +462,14 @@ class MpvSubtitleBridge(QObject):
     @property
     def is_image_subtitle_track(self) -> bool:
         return self._sub_is_image
+
+    @property
+    def mpv_pid(self) -> int:
+        return self._mpv_pid
+
+    @property
+    def media_title(self) -> str:
+        return self._media_title
 
     def send_ipc_command(self, command: list[Any], request_id: int = 0) -> bool:
         """通过 JSON IPC 向执行中的 mpv 传送控制指令。"""
@@ -673,6 +684,8 @@ class MpvSubtitleBridge(QObject):
         self._hid_native_sub = False
         self._native_sub_visible = None
         self._sub_is_image = False
+        self._mpv_pid = 0
+        self._media_title = ""
         self._connected = True
         try:
             self.connection_changed.emit(True, "mpv 已连线")
@@ -691,6 +704,7 @@ class MpvSubtitleBridge(QObject):
             {"command": ["observe_property", 9, "sid"]},
             {"command": ["observe_property", 10, "current-tracks/sub/image"]},
             {"command": ["observe_property", 11, "sub-visibility"]},
+            {"command": ["get_property", "pid"], "request_id": 12},
         ]
         state: dict[str, object] = {}
         active_text = pending_text = ""
@@ -733,8 +747,22 @@ class MpvSubtitleBridge(QObject):
                     except json.JSONDecodeError:
                         continue
                     if isinstance(msg, dict):
+                        if msg.get("request_id") == 12:
+                            raw_pid = msg.get("data")
+                            if isinstance(raw_pid, int) and raw_pid > 2:
+                                self._mpv_pid = raw_pid
+                                try:
+                                    self.target_info_changed.emit(self._mpv_pid, self._media_title)
+                                except RuntimeError:
+                                    break
+                            continue
                         if msg.get("event") == "property-change" and msg.get("name") == "media-title":
-                            self.media_title_changed.emit(str(msg.get("data") or ""))
+                            self._media_title = str(msg.get("data") or "")
+                            self.media_title_changed.emit(self._media_title)
+                            try:
+                                self.target_info_changed.emit(self._mpv_pid, self._media_title)
+                            except RuntimeError:
+                                break
                         if msg.get("event") == "property-change" and msg.get("name") == "sub-visibility":
                             vis = msg.get("data")
                             if isinstance(vis, bool):
@@ -858,6 +886,8 @@ class MpvSubtitleBridge(QObject):
                 pass
             if not switching_to_replacement:
                 self._connected = False
+                self._mpv_pid = 0
+                self._media_title = ""
                 try:
                     self.connection_changed.emit(False, "mpv 未连线")
                 except RuntimeError:

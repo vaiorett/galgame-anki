@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
             shadow_enabled=self.config.overlay_shadow_enabled,
             show_ja_parallel=self.config.overlay_show_ja_parallel,
             show_memory_graph=self.config.overlay_show_memory_graph,
+            follow_target_window=self.config.overlay_follow_target_window,
         )
         self.overlay.mine_requested.connect(self._mine_record_token)
         self.overlay.copy_prompt_requested.connect(self._copy_web_ai_prompt_for_record)
@@ -860,6 +861,7 @@ class MainWindow(QMainWindow):
             auto_pause_sub_end=self.config.mpv_auto_pause_sub_end,
         )
         self.mpv_bridge.media_title_changed.connect(self._show_mpv_title)
+        self.mpv_bridge.target_info_changed.connect(self._on_mpv_target_info_changed)
         self.mpv_bridge.subtitle_received.connect(self._on_mpv_subtitle)
         self.mpv_bridge.connection_changed.connect(self._on_mpv_state_changed)
         self.mpv_bridge.subtitle_track_image_changed.connect(lambda _is_img: self._sync_mpv_native_subtitle_visibility())
@@ -1757,12 +1759,43 @@ class MainWindow(QMainWindow):
         label = "mpv" if self._pending_close_source == "mpv" else "游戏"
         self.statusBar().showMessage(f"{label}已关闭，已自动隐藏覆盖层", 4500)
 
+    def _sync_overlay_target_window(self) -> None:
+        """将当前活跃的 mpv / Galgame 窗口元数据同步给覆盖层 KWin 智能跟随引擎。"""
+        if self._closing:
+            return
+        if self._active_mpv_connected or self.mpv_bridge.is_connected:
+            self.overlay.set_target_window(
+                kind="mpv",
+                pid=self.mpv_bridge.mpv_pid,
+                wm_classes=("mpv", "io.mpv.mpv"),
+                title_hint=self.mpv_bridge.media_title,
+            )
+            return
+        tgt = self.hook_manager.attached_target
+        if (self._active_hook_connected or self.hook_manager.is_attached) and tgt is not None:
+            exe = (tgt.exe_name or "").strip()
+            stem = Path(exe).stem if exe else ""
+            classes = tuple(x for x in (exe, stem) if x)
+            self.overlay.set_target_window(
+                kind="galgame",
+                pid=int(tgt.linux_pid or 0),
+                wm_classes=classes,
+                title_hint=tgt.name or stem,
+            )
+            return
+        self.overlay.set_target_window(kind="")
+
+    def _on_mpv_target_info_changed(self, _pid: int, _title: str) -> None:
+        if not self._closing:
+            self._sync_overlay_target_window()
+
     def _on_mpv_state_changed(self, connected: bool, msg: str) -> None:
         if self._closing:
             return
         was_connected = self._active_mpv_connected
         self._active_mpv_connected = bool(connected)
         self.overlay.set_mpv_connected(connected)
+        self._sync_overlay_target_window()
         if hasattr(self, "amber_home"):
             self.amber_home.set_live_context(mpv_connected=connected)
         self.mpv_replay_btn.setVisible(connected)
@@ -1964,6 +1997,8 @@ class MainWindow(QMainWindow):
         self.config.overlay_auto_hide_on_source_close = bool(
             state.get("auto_hide_on_source_close", self.config.overlay_auto_hide_on_source_close)
         )
+        if "follow_target_window" in state:
+            self.config.overlay_follow_target_window = bool(state["follow_target_window"])
         self.config.overlay_always_on_top = bool(state.get("always_on_top", True))
         self.config.overlay_replace_mode = bool(state.get("replace_mode", True))
         self.config.overlay_backdrop = str(state.get("backdrop", "vn_dark"))
@@ -2947,6 +2982,7 @@ class MainWindow(QMainWindow):
                 self._schedule_auto_hide_overlay_for_source("hook")
         self.game_badge.style().unpolish(self.game_badge)
         self.game_badge.style().polish(self.game_badge)
+        self._sync_overlay_target_window()
         self.statusBar().showMessage(label, 5000)
 
     def _on_hook_threads_updated(self, threads: list[HookThreadInfo], selected_key: str) -> None:
@@ -2995,6 +3031,7 @@ class MainWindow(QMainWindow):
                 f"已自动配对纯净人声包《{matched.game_name}》（{matched.voiced_line_count} 句 · 0% BGM）",
                 6000,
             )
+        self._sync_overlay_target_window()
         self.config.save()
 
     def _detect_and_attach_running_game(self) -> None:
@@ -3574,6 +3611,7 @@ class MainWindow(QMainWindow):
             "blind": self.config.overlay_blind_listen,
             "auto_fit": self.config.overlay_mpv_auto_fit,
             "auto_hide": self.config.overlay_auto_hide_on_source_close,
+            "follow_target": self.config.overlay_follow_target_window,
             "typo": (
                 self.config.overlay_font_family,
                 self.config.overlay_font_weight,
@@ -3635,6 +3673,10 @@ class MainWindow(QMainWindow):
             if self.config.overlay_auto_hide_on_source_close != state["auto_hide"]:
                 self.overlay.set_auto_hide_on_source_close(self.config.overlay_auto_hide_on_source_close, save=False)
                 state["auto_hide"] = self.config.overlay_auto_hide_on_source_close
+
+            if self.config.overlay_follow_target_window != state["follow_target"]:
+                self.overlay.set_follow_target_window(self.config.overlay_follow_target_window, save=False)
+                state["follow_target"] = self.config.overlay_follow_target_window
 
             cur_typo = (
                 self.config.overlay_font_family,
