@@ -23,7 +23,8 @@
         ]
       ],
       "katakana": "ナイーブ",
-      "katakana_note": "⚠ 和制语义差异：日语「ナイーブ」多指「心思敏感、脆弱」，英语 naive 则指「天真、轻信」"
+      "katakana_note": "⚠ 和制语义差异：日语「ナイーブ」多指「心思敏感、脆弱」，英语 naive 则指「天真、轻信」",
+      "visual": "emotion:naive"
     },
     "smart": {
       "ipa": "/smɑːrt/",
@@ -345,7 +346,8 @@
         ]
       ],
       "katakana": "プロテクト",
-      "etymology": "pro-(向前) + tect(遮盖) → 挡在前面盖住 = 保护"
+      "etymology": "pro-(向前) + tect(遮盖) → 挡在前面盖住 = 保护",
+      "visual": "force:shield"
     },
     "believe": {
       "ipa": "/bɪˈliːv/",
@@ -883,7 +885,8 @@
           "逃脱"
         ]
       ],
-      "etymology": "ex-(出) + cape(斗篷) → 脱掉斗篷溜走 = 逃脱"
+      "etymology": "ex-(出) + cape(斗篷) → 脱掉斗篷溜走 = 逃脱",
+      "visual": "force:escape"
     },
     "discover": {
       "ipa": "/dɪˈskʌvər/",
@@ -1302,7 +1305,8 @@
           "4",
           "生硬别扭"
         ]
-      ]
+      ],
+      "visual": "emotion:awkward"
     },
     "awesome": {
       "ipa": "/ˈɔːsəm/",
@@ -3314,7 +3318,7 @@
           "在…群体之中"
         ]
       ],
-      "schema": "between"
+      "schema": "among"
     },
     "against": {
       "ipa": "/əˈɡenst/",
@@ -3455,7 +3459,7 @@
           "那一边"
         ]
       ],
-      "schema": "over"
+      "schema": "beyond"
     },
     "beneath": {
       "ipa": "/bɪˈniːθ/",
@@ -3469,7 +3473,7 @@
           "在…之下"
         ]
       ],
-      "schema": "under"
+      "schema": "below"
     },
     "toward": {
       "ipa": "/tɔːd/",
@@ -3483,7 +3487,7 @@
           "朝向…"
         ]
       ],
-      "schema": "to"
+      "schema": "toward"
     },
     "towards": {
       "ipa": "/tɔːdz/",
@@ -3497,7 +3501,7 @@
           "朝向…"
         ]
       ],
-      "schema": "to"
+      "schema": "toward"
     },
     "a": {
       "ipa": "/ə/",
@@ -3701,7 +3705,8 @@
           "",
           "在…之后"
         ]
-      ]
+      ],
+      "visual": "time_logic:time_after"
     },
     "before": {
       "ipa": "/bɪˈfɔː/",
@@ -3720,7 +3725,8 @@
           "1",
           "以前"
         ]
-      ]
+      ],
+      "visual": "time_logic:time_before"
     },
     "during": {
       "ipa": "/ˈdjʊərɪŋ/",
@@ -3746,7 +3752,8 @@
           "",
           "在…以内"
         ]
-      ]
+      ],
+      "schema": "within"
     },
     "throughout": {
       "ipa": "/θruːˈaʊt/",
@@ -3778,7 +3785,8 @@
           "",
           "直到…为止"
         ]
-      ]
+      ],
+      "visual": "time_logic:time_until"
     },
     "since": {
       "ipa": "/sɪns/",
@@ -3797,7 +3805,8 @@
           "",
           "既然、因为"
         ]
-      ]
+      ],
+      "visual": "time_logic:time_since"
     },
     "while": {
       "ipa": "/waɪl/",
@@ -3835,7 +3844,8 @@
           "",
           "虽然…但是"
         ]
-      ]
+      ],
+      "visual": "time_logic:logic_contrast"
     },
     "though": {
       "ipa": "/ðəʊ/",
@@ -3854,7 +3864,8 @@
           "1",
           "不过"
         ]
-      ]
+      ],
+      "visual": "time_logic:logic_contrast"
     },
     "unless": {
       "ipa": "/ənˈles/",
@@ -3867,7 +3878,8 @@
           "",
           "除非…（N2）"
         ]
-      ]
+      ],
+      "visual": "time_logic:logic_condition"
     },
     "whether": {
       "ipa": "/ˈweðə/",
@@ -3918,7 +3930,8 @@
           "",
           "由于…"
         ]
-      ]
+      ],
+      "visual": "time_logic:logic_cause"
     },
     "despite": {
       "ipa": "/dɪˈspaɪt/",
@@ -3969,7 +3982,8 @@
           "",
           "无论多么…"
         ]
-      ]
+      ],
+      "visual": "time_logic:logic_contrast"
     },
     "nevertheless": {
       "ipa": "/ˌnevəðəˈles/",
@@ -4134,7 +4148,8 @@
           "",
           "按理说…"
         ]
-      ]
+      ],
+      "visual": "scale:modal:0.76:应当"
     },
     "might": {
       "ipa": "/maɪt/",
@@ -4147,7 +4162,8 @@
           "",
           "也许…（N4）"
         ]
-      ]
+      ],
+      "visual": "scale:modal:0.28:或许"
     },
     "may": {
       "ipa": "/meɪ/",
@@ -4185,7 +4201,8 @@
           "",
           "一定…"
         ]
-      ]
+      ],
+      "visual": "scale:modal:0.96:必须"
     },
     "shall": {
       "ipa": "/ʃæl/",
@@ -5325,7 +5342,8 @@
           "1",
           "早已"
         ]
-      ]
+      ],
+      "visual": "time_logic:time_already"
     },
     "always": {
       "ipa": "/ˈɔːlweɪz/",
@@ -5338,7 +5356,8 @@
           "1",
           "总是"
         ]
-      ]
+      ],
+      "visual": "scale:freq:0.98:100%"
     },
     "never": {
       "ipa": "/ˈnevə/",
@@ -5357,7 +5376,8 @@
           "",
           "从未"
         ]
-      ]
+      ],
+      "visual": "scale:freq:0.02:0%"
     },
     "still": {
       "ipa": "/stɪl/",
@@ -6859,7 +6879,8 @@
           "2",
           "举行"
         ]
-      ]
+      ],
+      "visual": "force:grasp"
     },
     "wear": {
       "ipa": "/weə/",
@@ -6924,7 +6945,8 @@
           "",
           "发出惨叫"
         ]
-      ]
+      ],
+      "visual": "force:sound"
     },
     "stink": {
       "ipa": "/stɪŋk/",
@@ -6943,7 +6965,8 @@
           "0",
           "烂透了"
         ]
-      ]
+      ],
+      "visual": "emotion:disgust"
     },
     "misery": {
       "ipa": "/ˈmɪzəri/",
@@ -6962,7 +6985,8 @@
           "3",
           "痛苦"
         ]
-      ]
+      ],
+      "visual": "emotion:sad"
     },
     "single": {
       "ipa": "/ˈsɪŋɡl/",

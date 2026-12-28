@@ -33,6 +33,17 @@ from galgame_anki.core.english_bridge import (
 from galgame_anki.core.english_grammar import _EN_GRAMMAR_BRIDGES
 from galgame_anki.core.grammar_engine import OfflineGrammarEngine, build_web_ai_prompt
 from galgame_anki.core.tokenizer import JapaneseTokenizer, Token
+from galgame_anki.core.visual_motifs import (
+    CONCEPT_MOTIF_SPECS,
+    EMOTION_MOTIF_SPECS,
+    FORCE_MOTIF_SPECS,
+    SPATIAL_SCHEMA_SPECS,
+    TIME_LOGIC_SPECS,
+    VisualMotif,
+    decompose_morphemes,
+    resolve_english_visual_motif,
+    resolve_japanese_visual_motif,
+)
 from galgame_anki.ui.lookup_popup import LookupDetailPanel, OverlayLookupPopup
 from galgame_anki.ui.main_window import MainWindow
 from galgame_anki.ui.settings_dialog import SettingsDialog
@@ -696,6 +707,112 @@ class TestEnglishJapaneseBridgeUI(unittest.TestCase):
             self.assertFalse(pix_ja.isNull())
             gw.deleteLater()
             eng.close()
+
+    def test_universal_six_family_visual_motifs_and_japanese_particles(self) -> None:
+        # 1) 词根词缀积木拆解 + 防假拆词守卫
+        b_unpred = decompose_morphemes("unpredictable")
+        self.assertEqual([x[0] for x in b_unpred], ["un-", "pre-", "dict", "-able"])
+        b_uncomf = decompose_morphemes("uncomfortable")
+        self.assertEqual([x[0] for x in b_uncomf], ["un-", "comfort", "-able"])
+        b_trans = decompose_morphemes("transportation")
+        self.assertEqual([x[0] for x in b_trans], ["trans-", "port", "-ation"])
+        b_inter = decompose_morphemes("international")
+        self.assertEqual([x[0] for x in b_inter], ["inter-", "nation", "-al"])
+        for false_pos in ("uncle", "under", "water", "press", "single", "finger", "forest", "understand"):
+            self.assertEqual(decompose_morphemes(false_pos), (), f"False split on {false_pos}")
+
+        # 2) 动词短语小品词空间继承 + 专有名词不强行画图
+        for phrase, exp_sid in (
+            ("give up", "up"),
+            ("figure out", "out"),
+            ("break down", "down"),
+            ("get over", "over"),
+            ("fall apart", "apart"),
+            ("hold back", "back"),
+            ("put off", "off"),
+            ("walk away", "away"),
+        ):
+            m = resolve_english_visual_motif(phrase)
+            self.assertIsNotNone(m, f"Missing motif for phrase {phrase}")
+            self.assertEqual(m.family, "spatial")
+            self.assertEqual(m.motif_id, exp_sid)
+        self.assertIsNone(resolve_english_visual_motif("Eurycleia", is_proper_noun=True))
+
+        # 3) 覆盖六大家族典型词路由精度
+        checks = [
+            ("protect", "force", "shield"),
+            ("destroy", "force", "shatter"),
+            ("pour", "force", "pour"),
+            ("scream", "force", "sound"),
+            ("escape", "force", "escape"),
+            ("often", "scale", "freq"),
+            ("must", "scale", "modal"),
+            ("freezing", "scale", "temp"),
+            ("awkward", "emotion", "awkward"),
+            ("misery", "emotion", "sad"),
+            ("stink", "emotion", "disgust"),
+            ("although", "time_logic", "logic_contrast"),
+            ("since", "time_logic", "time_since"),
+            ("until", "time_logic", "time_until"),
+            ("fire", "concept", "fire"),
+            ("ax", "concept", "blade"),
+            ("world", "concept", "world"),
+            ("unpredictable", "morpheme", "blocks"),
+        ]
+        for w, exp_fam, exp_id in checks:
+            vm = resolve_english_visual_motif(w)
+            self.assertIsNotNone(vm, f"No visual motif for {w}")
+            self.assertEqual((vm.family, vm.motif_id), (exp_fam, exp_id), f"Mismatch for {w}")
+
+        # 4) 日语 16+ 核心助词与实词图形联想
+        grammar = OfflineGrammarEngine()
+        for p_surf in ("に", "で", "を", "へ", "から", "まで", "より", "の", "は", "が", "と", "や", "のに", "けど", "ながら", "ばかり", "だけ", "しか"):
+            vm_ja = resolve_japanese_visual_motif(p_surf, particle_surface=p_surf)
+            self.assertIsNotNone(vm_ja, f"Missing Japanese particle motif for {p_surf}")
+        p_de = grammar.get_particle_info("で")
+        gd_de = build_japanese_memory_graph("で", "で", particle_info=p_de)
+        self.assertIsNotNone(gd_de)
+        self.assertEqual(gd_de.effective_motif.motif_id, "inside")
+
+        # 5) 全量 115+ 矢量图形在深/浅双主题离屏渲染零报错
+        all_motifs: list[VisualMotif] = []
+        for sid, (t, cap) in SPATIAL_SCHEMA_SPECS.items():
+            all_motifs.append(VisualMotif("spatial", sid, t, cap))
+        for fid, (t, cap) in FORCE_MOTIF_SPECS.items():
+            all_motifs.append(VisualMotif("force", fid, t, cap))
+        for eid, (t, cap) in EMOTION_MOTIF_SPECS.items():
+            all_motifs.append(VisualMotif("emotion", eid, t, cap))
+        for tid, (t, cap) in TIME_LOGIC_SPECS.items():
+            all_motifs.append(VisualMotif("time_logic", tid, t, cap))
+        for cid, (t, cap) in CONCEPT_MOTIF_SPECS.items():
+            all_motifs.append(VisualMotif("concept", cid, t, cap))
+        all_motifs.append(
+            VisualMotif("scale", "freq", "often · ~70%", "频率刻度", scale_value=0.72, scale_left="0%", scale_right="100%", scale_marker="often")
+        )
+        all_motifs.append(
+            VisualMotif(
+                "morpheme", "blocks", "unpredictable", "不+预先+说+可",
+                morpheme_blocks=b_unpred, morpheme_summary="不 + 预先 + 说 + 可 = 无法预测的",
+            )
+        )
+        self.assertGreaterEqual(len(all_motifs), 105)
+
+        from galgame_anki.ui.word_memory_graph import MemoryGraphData, MemoryGraphNode
+
+        for theme in ("starlight", "sakura"):
+            gw = WordMemoryGraphWidget(compact=True, theme_name=theme)
+            for vm in all_motifs:
+                gd = MemoryGraphData(
+                    center_title="test",
+                    nodes=[MemoryGraphNode(label="🇯🇵 守る", sub_label="保护", edge_tag="核心", kind="ja", target_term="守る")],
+                    visual_motif=vm,
+                    header_hint=vm.header_hint or "测试图谱",
+                )
+                gw.set_graph_data(gd)
+                gw.resize(QSize(384, gw.height()))
+                pix = gw.grab()
+                self.assertFalse(pix.isNull())
+            gw.deleteLater()
 
 
 if __name__ == "__main__":

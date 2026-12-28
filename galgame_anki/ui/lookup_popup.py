@@ -1283,15 +1283,19 @@ class LookupDetailPanel(QFrame):
         # 顶部嵌入大尺寸原生互动联想图谱（点击任意日语节点直接跳查！）
         cur_tok = self._current_token
         if cur_tok is not None:
-            g_data = (
-                build_english_memory_graph(getattr(cur_tok.lookup, "english_bridge", None))
-                if getattr(cur_tok, "language", "ja") == "en"
-                else build_japanese_memory_graph(
+            if getattr(cur_tok, "language", "ja") == "en":
+                g_data = build_english_memory_graph(getattr(cur_tok.lookup, "english_bridge", None))
+            else:
+                m_ja = cur_tok.lookup
+                ja_zh = m_ja.best_concise_meaning("bilingual", strict=True) if m_ja else ""
+                ja_pos = m_ja.all_entries[0].pos if (m_ja and m_ja.all_entries) else ""
+                g_data = build_japanese_memory_graph(
                     cur_tok.lemma or cur_tok.surface,
                     cur_tok.reading,
                     assoc_tree=tree,
+                    zh_gloss=ja_zh,
+                    pos=ja_pos,
                 )
-            )
             if g_data is not None:
                 gw = WordMemoryGraphWidget(compact=False, theme_name=self._theme_name)
                 gw.set_graph_data(g_data)
@@ -2575,15 +2579,20 @@ class OverlayLookupPopup(QFrame):
         else:
             self.origin_label.hide()
 
-        # 日语词同样支持精简联想微图谱（仅在图谱开关开启且有有效关联时显示）
+        # 日语助词（Amber 空间逻辑图式）与高频日语实词均支持轻量 <0.5ms 认知联想图形！
+        ja_zh_short = match.best_concise_meaning("bilingual", strict=True) if match else ""
+        ja_pos_raw = match.all_entries[0].pos if (match and match.all_entries) else ""
         ja_graph = (
             build_japanese_memory_graph(
                 lemma,
                 reading,
                 en_hint=self._en_hint_for_ja if not origins else "",
                 assoc_tree=self._assoc_tree,
+                particle_info=particle_info,
+                zh_gloss=ja_zh_short,
+                pos=ja_pos_raw,
             )
-            if (self._show_memory_graph and particle_info is None and self._assoc_tree is not None)
+            if self._show_memory_graph
             else None
         )
         self.memory_graph.set_graph_data(ja_graph)

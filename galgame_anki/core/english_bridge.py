@@ -20,6 +20,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from galgame_anki.core.visual_motifs import (
+    decompose_morphemes,
+    format_morpheme_hint_text,
+    resolve_english_visual_motif,
+)
+
 if TYPE_CHECKING:
     from galgame_anki.core.dictionary import DictionaryEngine, LookupMatch
     from galgame_anki.core.tokenizer import Token
@@ -568,6 +574,7 @@ class EnglishBridgeInfo:
     spatial_schema: str = ""
     contrast_note: str = ""
     is_proper_noun: bool = False
+    visual_motif: Any = None
 
     @property
     def display_ipa(self) -> str:
@@ -777,34 +784,12 @@ class EnglishBridgeEngine:
         return out
 
     def _infer_etymology_hint(self, lemma: str) -> str:
-        """基于常见前后缀 + ECDICT 真词干验证，自动生成清晰易懂的构词助记。"""
+        """基于 82 词根 × 70 词缀 + ECDICT 实词校验，自动生成清晰易懂的构词助记。"""
         base = (lemma or "").strip().lower()
-        if not base or " " in base or len(base) < 5 or not self.has_ecdict():
+        if not base or " " in base or len(base) < 6:
             return ""
-        # 优先前缀 + 实词干（如 un- + happy, dis- + agree, re- + build）
-        for pre, pre_zh in _COMMON_PREFIX_HINTS:
-            if base.startswith(pre) and len(base) - len(pre) >= 3:
-                rem = base[len(pre):]
-                row = self._query_ecdict_row(rem)
-                if row and row.get("translation"):
-                    zh, _ = clean_ecdict_translation(str(row["translation"]))
-                    core = re.split(r"[；;，,。\n]", re.sub(r"^[a-z]{1,4}\.\s*", "", zh))[0].strip()[:8]
-                    if core:
-                        return f"{pre}-({pre_zh}) + {rem}({core})"
-        # 其次实词干 + 后缀（如 hope + -less, comfort + -able）
-        for suf, suf_zh in _COMMON_SUFFIX_HINTS:
-            if base.endswith(suf) and len(base) - len(suf) >= 3:
-                rem = base[: -len(suf)]
-                for stem in (rem, rem + "e", rem[:-1] + "y" if rem.endswith("i") else ""):
-                    if not stem or stem == base:
-                        continue
-                    row = self._query_ecdict_row(stem)
-                    if row and row.get("translation"):
-                        zh, _ = clean_ecdict_translation(str(row["translation"]))
-                        core = re.split(r"[；;，,。\n]", re.sub(r"^[a-z]{1,4}\.\s*", "", zh))[0].strip()[:8]
-                        if core:
-                            return f"{stem}({core}) + -{suf}({suf_zh})"
-        return ""
+        blocks = decompose_morphemes(base, ecdict_lookup_fn=self._query_ecdict_row if self.has_ecdict() else None)
+        return format_morpheme_hint_text(blocks)
 
     def lookup_japanese_to_english_hint(
         self,
@@ -1200,16 +1185,36 @@ class EnglishBridgeEngine:
         rev_rows: list[dict[str, Any]] = []
 
         # 1) 精选英日中联动核心库（覆盖语法功能词、短语、和制英语陷阱、空间介词）
+        _NON_INFLECTABLE_POS = ("pron.", "art.", "conj.", "prep.", "aux.", "det.", "int.")
+        surface_is_independent_ec = bool(
+            surface_ec
+            and surface_ec.get("translation")
+            and not ec_base_lemma
+            and not (
+                re.search(r"的(?:过去式|过去分词|现在分词|复数|第三人称单数|比较级|最高级)", str(surface_ec.get("translation") or ""))
+                and len(str(surface_ec.get("translation") or "")) < 36
+            )
+            and (int(surface_ec.get("collins") or 0) >= 1 or int(surface_ec.get("oxford") or 0) >= 1)
+        )
         if raw_low in self._curated:
             chosen_lemma = raw_low
             chosen_reasons = ()
             curated_entry = self._curated[raw_low]
-        else:
+        elif ec_base_lemma and ec_base_lemma in self._curated:
+            chosen_lemma = ec_base_lemma
+            chosen_reasons = ec_form_reasons
+            curated_entry = self._curated[ec_base_lemma]
+        elif not surface_is_independent_ec:
             for lm, rsn in candidates:
                 if lm in self._curated:
+                    c_ent = self._curated[lm]
+                    c_pos = str(c_ent.get("pos") or "").lower()
+                    # 代词/冠词/连词/介词/助动词绝不作为 -ed/-er/-s 词形还原的目标（如防 used -> us）
+                    if lm != raw_low and any(c_pos.startswith(p) for p in _NON_INFLECTABLE_POS):
+                        continue
                     chosen_lemma = lm
                     chosen_reasons = rsn if lm != raw_low else ()
-                    curated_entry = self._curated[lm]
+                    curated_entry = c_ent
                     break
 
         # 2) 本地 ECDICT 权威英汉大词典（77 万+词条，0.05ms 离线瞬查！）
@@ -1299,6 +1304,7 @@ class EnglishBridgeEngine:
         difficulty_tag = ""
         etymology_hint = ""
         spatial_schema = ""
+        explicit_visual = ""
         contrast_note = ""
         is_phrase = " " in chosen_lemma
         source = "英日联动词库"
@@ -1316,6 +1322,7 @@ class EnglishBridgeEngine:
                 katakana_note = str(curated_entry.get("katakana_note") or "")
                 etymology_hint = str(curated_entry.get("etymology") or "")
                 spatial_schema = str(curated_entry.get("schema") or "")
+                explicit_visual = str(curated_entry.get("visual") or "")
                 contrast_note = str(curated_entry.get("contrast") or "")
                 is_phrase = bool(curated_entry.get("is_phrase", is_phrase))
                 for item in curated_entry.get("ja", []):
@@ -1455,6 +1462,20 @@ class EnglishBridgeEngine:
         if not etymology_hint and not is_proper:
             etymology_hint = self._infer_etymology_hint(chosen_lemma)
 
+        visual_motif = (
+            resolve_english_visual_motif(
+                chosen_lemma,
+                pos=pos,
+                zh_gloss=zh_gloss,
+                spatial_schema=spatial_schema,
+                explicit_visual=explicit_visual,
+                is_proper_noun=is_proper,
+                ecdict_lookup_fn=self._query_ecdict_row if self.has_ecdict() else None,
+            )
+            if not is_proper
+            else None
+        )
+
         effective_ipa = surface_ipa if (surface_ipa and raw_low != chosen_lemma) else (ipa or surface_ipa)
         bridge = EnglishBridgeInfo(
             lemma=chosen_lemma,
@@ -1473,6 +1494,7 @@ class EnglishBridgeEngine:
             spatial_schema=spatial_schema,
             contrast_note=contrast_note,
             is_proper_noun=is_proper,
+            visual_motif=visual_motif,
         )
 
         bi_glosses = [zh_gloss] if zh_gloss else []

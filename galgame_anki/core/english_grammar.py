@@ -411,7 +411,9 @@ def _looks_like_ing(tok: Token) -> bool:
 
 def _looks_like_verb_token(tok: Token) -> bool:
     low = tok.surface.replace("’", "'").lower()
-    if low in _BE_FORMS or low in _HAVE_FORMS or low in _MODAL_AUX:
+    if low in _BE_FORMS or low in _HAVE_FORMS or low in _MODAL_AUX or low == "used":
+        return True
+    if low.endswith("ed") and len(low) >= 4 and low not in ("bed", "red", "fed", "led", "wed", "naked", "wicked", "sacred"):
         return True
     pos = (tok.part_of_speech or "").lower()
     if pos.startswith("v") or "/v" in pos:
