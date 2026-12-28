@@ -380,7 +380,8 @@ class OverlayWindow(QWidget):
     replace_mode_changed = Signal(bool)
     always_on_top_changed = Signal(bool)
     state_saved = Signal(dict)
-    english_enrich_requested = Signal(object)  # Token (rare English word needing online CN/JA enrichment)
+    english_enrich_requested = Signal(object)  # Token (rare English word needing online CN/IPA/JA enrichment)
+    ja_parallel_requested = Signal(object)     # SentenceRecord (overlay English→Japanese dual-track request)
 
     def __init__(
         self,
@@ -448,6 +449,8 @@ class OverlayWindow(QWidget):
         self._mouse_inside_popup = False
         self._cursor_shape: Qt.CursorShape | None = None
         self._show_inline_trans = False
+        self._show_ja_parallel = False
+        self._show_memory_graph = True
         self._dict_preference = "bilingual"
         self._known_words: set[str] = set()
         self._current_record: SentenceRecord | None = None
@@ -938,6 +941,9 @@ class OverlayWindow(QWidget):
         self.translation_action = playback.addAction("显示中文译文")
         self.translation_action.setCheckable(True)
         self.translation_action.triggered.connect(self._toggle_inline_trans)
+        self.ja_parallel_action = playback.addAction("显示日语对照（英日双轨）")
+        self.ja_parallel_action.setCheckable(True)
+        self.ja_parallel_action.triggered.connect(self._toggle_ja_parallel)
         act_merge = QAction("合并上一句", self)
         act_merge.triggered.connect(self.merge_prev_requested.emit)
         playback.addAction(act_merge)
@@ -1041,6 +1047,12 @@ class OverlayWindow(QWidget):
         self.act_hover.setChecked(True)
         self.act_hover.triggered.connect(self._toggle_hover_lookup)
         menu.addAction(self.act_hover)
+
+        self.act_memory_graph = QAction("浮窗显示联想图形", self)
+        self.act_memory_graph.setCheckable(True)
+        self.act_memory_graph.setChecked(True)
+        self.act_memory_graph.triggered.connect(self._toggle_memory_graph)
+        menu.addAction(self.act_memory_graph)
 
         self.act_blind_listen = QAction("先听后看（盲听模式）", self)
         self.act_blind_listen.setCheckable(True)
@@ -1826,6 +1838,8 @@ class OverlayWindow(QWidget):
         stroke_enabled: bool = True,
         stroke_width: float = 2.2,
         shadow_enabled: bool = True,
+        show_ja_parallel: bool = False,
+        show_memory_graph: bool = True,
     ) -> None:
         w = max(OVERLAY_MIN_WIDTH, min(OVERLAY_MAX_WIDTH, int(width or OVERLAY_DEFAULT_WIDTH)))
         h = max(OVERLAY_MIN_HEIGHT, min(OVERLAY_MAX_HEIGHT, int(height or OVERLAY_DEFAULT_HEIGHT)))
@@ -1932,6 +1946,17 @@ class OverlayWindow(QWidget):
                 act.setChecked(abs(self._stroke_width - sw) < 0.25)
                 act.blockSignals(False)
         self._guide_dismissed = bool(guide_dismissed)
+        self._show_ja_parallel = bool(show_ja_parallel)
+        if hasattr(self, "ja_parallel_action"):
+            self.ja_parallel_action.blockSignals(True)
+            self.ja_parallel_action.setChecked(self._show_ja_parallel)
+            self.ja_parallel_action.blockSignals(False)
+        self._show_memory_graph = bool(show_memory_graph)
+        self.popup.set_show_memory_graph(self._show_memory_graph)
+        if hasattr(self, "act_memory_graph"):
+            self.act_memory_graph.blockSignals(True)
+            self.act_memory_graph.setChecked(self._show_memory_graph)
+            self.act_memory_graph.blockSignals(False)
         self.apply_theme(self._theme_name)
 
     def _remember_kwin_position(self, x: int, y: int) -> None:
@@ -1969,6 +1994,8 @@ class OverlayWindow(QWidget):
                 "stroke_enabled": self._stroke_enabled,
                 "stroke_width": self._stroke_width,
                 "shadow_enabled": self._shadow_enabled,
+                "show_ja_parallel": self._show_ja_parallel,
+                "show_memory_graph": self._show_memory_graph,
                 "guide_dismissed": self._guide_dismissed,
             }
         )
@@ -2010,21 +2037,59 @@ class OverlayWindow(QWidget):
             return
         self.blind_hint_label.hide()
         self.sentence_widget.show()
-        if record is not None and self._show_inline_trans:
-            inline_parts: list[str] = []
-            if record.tokenized.language == "en" and record.japanese_parallel:
-                inline_parts.append(f"🇯🇵 {record.japanese_parallel}")
-            tr = record.pack_translation or record.sentence_translation
-            if tr:
-                inline_parts.append(tr)
-            if inline_parts:
-                self.inline_trans_label.setText("  ｜  ".join(inline_parts))
-                self.inline_trans_label.show()
+        self._refresh_inline_subtitle_bar(record)
+        self._auto_fit_to_content()
+
+    def _refresh_inline_subtitle_bar(self, record: SentenceRecord | None) -> None:
+        if record is None:
+            self.inline_trans_label.hide()
+            return
+        parts: list[str] = []
+        is_en = record.tokenized.language == "en"
+        if is_en and self._show_ja_parallel:
+            if record.japanese_parallel:
+                parts.append(f"🇯🇵 {record.japanese_parallel}")
             else:
-                self.inline_trans_label.hide()
+                parts.append("🇯🇵 日语对照生成中…")
+                self.ja_parallel_requested.emit(record)
+        if self._show_inline_trans:
+            tr = record.pack_translation or record.sentence_translation
+            if is_en and not self._show_ja_parallel and record.japanese_parallel:
+                parts.append(f"🇯🇵 {record.japanese_parallel}")
+            if tr:
+                parts.append(tr)
+        if parts:
+            self.inline_trans_label.setText("  ｜  ".join(parts))
+            self.inline_trans_label.show()
         else:
             self.inline_trans_label.hide()
+
+    def set_japanese_parallel(self, record: SentenceRecord, ja_text: str) -> None:
+        if self._current_record is record and ja_text:
+            record.japanese_parallel = ja_text
+            self._refresh_inline_subtitle_bar(record)
+            self._auto_fit_to_content()
+
+    def _toggle_ja_parallel(self, checked: bool) -> None:
+        self._show_ja_parallel = bool(checked)
+        if hasattr(self, "ja_parallel_action"):
+            self.ja_parallel_action.blockSignals(True)
+            self.ja_parallel_action.setChecked(self._show_ja_parallel)
+            self.ja_parallel_action.blockSignals(False)
+        self._refresh_inline_subtitle_bar(self._current_record)
         self._auto_fit_to_content()
+        self.show_toast("英日双轨对照：已打开" if checked else "英日双轨对照：已关闭", 1600)
+        self._emit_state()
+
+    def _toggle_memory_graph(self, checked: bool) -> None:
+        self._show_memory_graph = bool(checked)
+        self.popup.set_show_memory_graph(self._show_memory_graph)
+        if hasattr(self, "act_memory_graph"):
+            self.act_memory_graph.blockSignals(True)
+            self.act_memory_graph.setChecked(self._show_memory_graph)
+            self.act_memory_graph.blockSignals(False)
+        self.show_toast("浮窗联想图形：已打开" if checked else "浮窗联想图形：已关闭", 1600)
+        self._emit_state()
 
     def reveal_blind_subtitle(self) -> None:
         if self._blind_listen and not self._blind_revealed:
@@ -2322,6 +2387,11 @@ class OverlayWindow(QWidget):
         self.popup.hide()
         self._mouse_inside_popup = False
         self.popup.reset_lookup_area()
+        en_hint_for_ja = ""
+        if not is_en and self._dictionary is not None and particle_info is None:
+            ja_lm = token.lookup.lemma if token.lookup else token.lemma
+            en_hint_for_ja = self._dictionary.lookup_japanese_to_english_hint(ja_lm, token.lookup)
+
         self.popup.popup_for_token(
             token,
             self._dict_preference,
@@ -2332,10 +2402,13 @@ class OverlayWindow(QWidget):
             show=False,
             phrase_token=phrase_tok,
             tokens=record.tokenized.tokens if record else (),
+            analysis=record.grammar_analysis if record else None,
+            en_hint_for_ja=en_hint_for_ja,
         )
         if is_en and not active_for_known.is_function_word:
             br = getattr(active_for_known.lookup, "english_bridge", None) if active_for_known.lookup else None
-            if br is None or not br.zh_gloss or not br.ja_links:
+            is_proper = bool(br and br.is_proper_noun)
+            if not is_proper and (br is None or not br.zh_gloss or not br.display_ipa):
                 self.english_enrich_requested.emit(active_for_known)
         if QGuiApplication.platformName().startswith("wayland"):
             self._show_wayland_lookup(anchor_top)

@@ -381,8 +381,8 @@ class AmberStartHomeWidget(QWidget):
         il.addWidget(self.immersion_header)
 
         self.mpv_row = _ActionRowCard(
-            "▶  看动画 / 日剧（mpv）",
-            "自动 GPU 硬解省电 · 透明电影字幕悬停查词＋一键收录原声",
+            "▶  看动画 / 英文视频（mpv · 英日联动）",
+            "自动识别日/英字幕 · 透明悬停国际音标与联想图谱＋一键收录原声",
             "启动 →",
         )
         self.mpv_row.clicked.connect(self.start_mpv_requested.emit)

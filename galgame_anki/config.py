@@ -137,6 +137,8 @@ class AppConfig:
     overlay_stroke_width: float = 2.2               # 黑色描边宽度（px）
     overlay_shadow_enabled: bool = True             # 覆盖层字幕柔和阴影
     overlay_blind_listen: bool = False     # 选用「先听后看／盲听模式」：默认关闭；打开后隐藏台词直到鼠标悬停或按 ↺ 重听
+    overlay_show_ja_parallel: bool = False  # 英文视频时是否在覆盖层字幕下方显示 🇯🇵 日语对照（英日双轨）
+    overlay_show_memory_graph: bool = True  # 悬停查词浮窗是否显示互动联想记忆图形（图谱/空间意象简图）
     overlay_guide_dismissed: bool = False
     first_run_completed: bool = False
 

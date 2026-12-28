@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import stat
@@ -58,12 +59,35 @@ _SNAPSHOT_PROPERTIES = ("sub-start", "sub-end", "path", "working-directory", "me
 _SNAPSHOT_FORMAT = "\x1f".join("${=" + name + ":}" for name in _SNAPSHOT_PROPERTIES)
 
 
+_ASS_TAG_RE = re.compile(r"\{\\[^}]*\}")
+_HTML_SUB_TAG_RE = re.compile(r"</?(?:i|b|u|s|font|ruby|rt|span|div|br)\b[^>]*>", re.IGNORECASE)
+_MULTI_SPACE_RE = re.compile(r"[ \t]{2,}")
+
+
+def _clean_mpv_subtitle_text(raw: str) -> str:
+    """净化 mpv ASS/SRT/HTML 字幕标记（如 <i>...</i>、{\\an8}、\\N），保留干净台词。"""
+    if not raw:
+        return ""
+    s = _ASS_TAG_RE.sub("", raw)
+    s = _HTML_SUB_TAG_RE.sub(" ", s)
+    s = s.replace("\\N", " ").replace("\\n", " ").replace("\\h", " ")
+    # 合并每行多余空格并压缩多行为干净单/双行
+    lines = [_MULTI_SPACE_RE.sub(" ", ln).strip() for ln in s.splitlines()]
+    lines = [ln for ln in lines if ln]
+    if not lines:
+        return ""
+    # 英文双行字幕以空格拼接避免单词黏连；日语多行保留自然衔接
+    joined = " ".join(lines) if all(ch.isascii() or ch in "’‘“”—–…" for ch in "".join(lines)) else "\n".join(lines)
+    return _MULTI_SPACE_RE.sub(" ", joined).strip()
+
+
 def _subtitle_snapshot(value: str) -> MpvSubtitleEvent | None:
     fields = value.split("\x1f", len(_SNAPSHOT_PROPERTIES) - 1)
     if len(fields) != len(_SNAPSHOT_PROPERTIES):
         return None
     start, end, path, cwd, title, index, external, lang, sub2_start, sub2_end, translation, text = fields
-    if not text.strip():
+    clean_text = _clean_mpv_subtitle_text(text)
+    if not clean_text:
         return None
     if path and cwd and "://" not in path:
         path = str(Path(cwd) / path)
@@ -72,7 +96,7 @@ def _subtitle_snapshot(value: str) -> MpvSubtitleEvent | None:
             return float(raw)
         except ValueError:
             return None
-    event = MpvSubtitleEvent(text.strip(), title, path, seconds(start), seconds(end))
+    event = MpvSubtitleEvent(clean_text, title, path, seconds(start), seconds(end))
     event.audio_stream_index = int(index) if index.isdigit() else None
     if external:
         if "://" in external or Path(external).is_absolute():
@@ -86,10 +110,11 @@ def _subtitle_snapshot(value: str) -> MpvSubtitleEvent | None:
         other_start, other_end = seconds(sub2_start), seconds(sub2_end)
         if None not in (event.sub_start, event.sub_end, other_start, other_end):
             if abs(other_start - event.sub_start) <= 0.35 and abs(other_end - event.sub_end) <= 0.35:
+                clean_sub2 = _clean_mpv_subtitle_text(translation)
                 if sub2_code in {"ja", "jpn", "jp"}:
-                    event.japanese_subtitle = translation.strip()
+                    event.japanese_subtitle = clean_sub2
                 else:
-                    event.chinese_subtitle = translation.strip()
+                    event.chinese_subtitle = clean_sub2
     return event
 
 
@@ -359,7 +384,7 @@ def parse_mpv_ipc_message(
             state["speed"] = float(data)
         return None
     if name == "sub-text":
-        text = str(data or "").strip()
+        text = _clean_mpv_subtitle_text(str(data or ""))
         if not text:
             if state.get("sub_active"):
                 state["sub_active"] = False
@@ -760,7 +785,7 @@ class MpvSubtitleBridge(QObject):
                             continue
                         if msg.get("event") == "property-change" and msg.get("name") in ("sub-text", "aid", "sub-start"):
                             if msg["name"] == "sub-text":
-                                active_text = str(msg.get("data") or "").strip()
+                                active_text = _clean_mpv_subtitle_text(str(msg.get("data") or ""))
                             elif msg["name"] == "sub-start":
                                 raw_start = msg.get("data")
                                 new_start = float(raw_start) if isinstance(raw_start, (int, float)) else None

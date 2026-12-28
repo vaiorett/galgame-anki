@@ -281,10 +281,28 @@ details.fold-box summary {
 .stage-lv3 .secondary-mono { display: none; }
 .stage-lv3 .context-primary { display: none; }
 .stage-lv1 .context-fold, .stage-lv2 .context-fold { display: none; }
+
+/* 英文视频联想卡专属排版（依赖 Anki 原生 Tags 中的 lang-en，零新字段，对日语旧卡 100% 零影响） */
+.is-en-card .ja-reading-bracket { display: none; }
+.is-en-card .target-reading {
+  font-family: "DejaVu Sans", "Noto Sans", "Segoe UI", sans-serif;
+  font-size: 18px;
+  letter-spacing: 0.01em;
+}
+.is-en-card .pitch-graph-row { display: none; }
+.is-en-card.stage-lv3 .primary-bi { display: block; }
+.is-en-card.stage-lv3 .secondary-bi { display: none; }
+.is-en-card.stage-lv3 .primary-mono { display: none; }
+.is-en-card.stage-lv3 .secondary-mono { display: block; }
+.is-en-card.stage-lv3 .context-primary { display: block; }
+.is-en-card.stage-lv3 .context-fold { display: none; }
+.is-en-card details.en-ja-bridge-fold {
+  border-left: 3px solid rgba(217, 70, 143, 0.55);
+}
 """
 
 FRONT_TEMPLATE = """
-<div class="stage-{{StageMode}}">
+<div class="stage-{{StageMode}}" id="gal-card-root" data-tags="{{Tags}}">
   <div class="gal-meta">
     <span>{{#SourceGame}}{{SourceGame}}{{/SourceGame}}</span>
     <span>{{StageMode}}</span>
@@ -304,6 +322,11 @@ FRONT_TEMPLATE = """
 
 <script>
 (function () {
+  var root = document.getElementById("gal-card-root");
+  if (root) {
+    var tags = " " + (root.getAttribute("data-tags") || "") + " ";
+    if (tags.indexOf(" lang-en ") >= 0) root.classList.add("is-en-card");
+  }
   var el = document.getElementById("gal-sentence");
   if (!el) return;
   el.innerHTML = el.innerHTML.replace(/【([^】]+)】/g, '<span class="focus-word">【$1】</span>');
@@ -312,7 +335,7 @@ FRONT_TEMPLATE = """
 """
 
 BACK_TEMPLATE = r"""
-<div class="stage-{{StageMode}}">
+<div class="stage-{{StageMode}}" id="gal-card-root-back" data-tags="{{Tags}}">
   <div class="gal-meta">
     <span>{{#SourceGame}}{{SourceGame}}{{/SourceGame}}</span>
     <span>{{StageMode}}</span>
@@ -347,7 +370,7 @@ BACK_TEMPLATE = r"""
   <!-- Lv.2 / Lv.3 词头 -->
   <div class="lv23-only word-header">
     <span class="target-word">{{TargetWord}}</span>
-    {{#TargetReading}}<span class="target-reading">「{{TargetReading}}」</span>{{/TargetReading}}
+    {{#TargetReading}}<span class="target-reading"><span class="ja-reading-bracket">「</span>{{TargetReading}}<span class="ja-reading-bracket">」</span></span>{{/TargetReading}}
     {{#PitchAccent}}<span class="pitch-badge">[{{PitchAccent}}]</span>{{/PitchAccent}}
   </div>
 
@@ -380,7 +403,7 @@ BACK_TEMPLATE = r"""
   {{/SentenceTranslation}}
 
   {{#DefinitionMonolingual}}
-  <details class="fold-box secondary-mono">
+  <details class="fold-box secondary-mono" id="gal-fold-mono">
     <summary>单语释义</summary>
     <div style="margin-top:8px; white-space:pre-wrap;">{{DefinitionMonolingual}}</div>
   </details>
@@ -401,14 +424,14 @@ BACK_TEMPLATE = r"""
   {{/WordUsage}}
 
   {{#AIGrammarNotes}}
-  <details class="fold-box">
+  <details class="fold-box" id="gal-fold-grammar">
     <summary>句型拆解</summary>
     <div class="grammar-body">{{AIGrammarNotes}}</div>
   </details>
   {{/AIGrammarNotes}}
 
   {{#RelatedWords}}
-  <details class="fold-box">
+  <details class="fold-box en-ja-bridge-fold" id="gal-fold-related">
     <summary>关联词</summary>
     <div class="grammar-body">{{RelatedWords}}</div>
   </details>
@@ -417,10 +440,36 @@ BACK_TEMPLATE = r"""
 
 <script>
 (function () {
+  var root = document.getElementById("gal-card-root-back");
+  var isEn = false;
+  if (root) {
+    var tags = " " + (root.getAttribute("data-tags") || "") + " ";
+    if (tags.indexOf(" lang-en ") >= 0) {
+      isEn = true;
+      root.classList.add("is-en-card");
+      var rel = document.getElementById("gal-fold-related");
+      if (rel) {
+        rel.setAttribute("open", "open");
+        var rs = rel.querySelector("summary");
+        if (rs) rs.textContent = "🇯🇵 日语联动记忆";
+      }
+      var gram = document.getElementById("gal-fold-grammar");
+      if (gram) {
+        var gs = gram.querySelector("summary");
+        if (gs) gs.textContent = "英语句型与英日语法桥接";
+      }
+      var mono = document.getElementById("gal-fold-mono");
+      if (mono) {
+        var ms = mono.querySelector("summary");
+        if (ms) ms.textContent = "英语释义与用法";
+      }
+    }
+  }
   var el = document.getElementById("gal-sentence-back");
   if (el) {
     el.innerHTML = el.innerHTML.replace(/【([^】]+)】/g, '<span class="focus-word">【$1】</span>');
   }
+  if (isEn) return;
   // 旧卡自动补绘 SVG 高低音调曲线
   var pg = document.getElementById("gal-pitch-graph");
   if (!pg || pg.innerHTML.trim() !== "") return;

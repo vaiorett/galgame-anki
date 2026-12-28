@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import re
 import sqlite3
@@ -90,6 +91,18 @@ FREE_DICTIONARY_CATALOG: list[dict[str, Any]] = [
         "direct_url": "https://github.com/yomidevs/jmdict-yomitan/releases/latest/download/JMdict_english_without_proper_names.zip",
         "description": "经典轻量版开源日英词典；已装日中词典时可视个人习惯于上方打开或停用。",
         "recommended_bundle": False,
+    },
+    {
+        "id": "ecdict-en-zh",
+        "name": "⭐ ECDICT 权威英汉离线词典（77万词条・简中+国际音标+星级・约 18 MB）",
+        "kind": "en_bilingual",
+        "format": "ecdict_csv",
+        "priority": 6,
+        "match_keywords": ["ecdict"],
+        "direct_url": "https://raw.githubusercontent.com/skywind3000/ECDICT/master/ecdict.csv",
+        "description": "MIT 开源权威英汉离线大词典，含 77 万词条、全量国际音标 IPA、柯林斯星级与词形还原表，看英文视频 0.05ms 秒查。",
+        "recommended_bundle": False,
+        "license": "MIT",
     },
 ]
 
@@ -917,10 +930,23 @@ class DictionaryEngine:
         *,
         known_words: set[str] | None = None,
         allow_online: bool = False,
+        pos_hint: str = "",
+        is_mid_sentence_capitalized: bool = False,
     ) -> LookupMatch | None:
         return self.english_bridge.lookup_english(
-            surface, known_words=known_words, allow_online=allow_online
+            surface,
+            known_words=known_words,
+            allow_online=allow_online,
+            pos_hint=pos_hint,
+            is_mid_sentence_capitalized=is_mid_sentence_capitalized,
         )
+
+    def lookup_japanese_to_english_hint(
+        self,
+        ja_term: str,
+        match: LookupMatch | None = None,
+    ) -> str:
+        return self.english_bridge.lookup_japanese_to_english_hint(ja_term, match)
 
     def find_english_phrase_for_token(
         self,
@@ -992,6 +1018,20 @@ class DictionaryEngine:
                 zh_gloss TEXT NOT NULL,
                 source_text TEXT NOT NULL DEFAULT '',
                 updated_at REAL NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS en_dict (
+                word_lower TEXT PRIMARY KEY,
+                word TEXT NOT NULL,
+                phonetic TEXT NOT NULL DEFAULT '',
+                translation TEXT NOT NULL DEFAULT '',
+                pos TEXT NOT NULL DEFAULT '',
+                collins INTEGER NOT NULL DEFAULT 0,
+                oxford INTEGER NOT NULL DEFAULT 0,
+                tag TEXT NOT NULL DEFAULT '',
+                bnc INTEGER NOT NULL DEFAULT 0,
+                frq INTEGER NOT NULL DEFAULT 0,
+                exchange TEXT NOT NULL DEFAULT ''
             );
 
             CREATE INDEX IF NOT EXISTS idx_terms_term ON terms(term);
@@ -1217,11 +1257,20 @@ class DictionaryEngine:
 
     def delete_dictionary(self, dict_id: int) -> None:
         with self._lock:
+            row = self._conn.execute(
+                "SELECT name, kind FROM dictionaries WHERE id = ?", (dict_id,)
+            ).fetchone()
             self._conn.execute("PRAGMA foreign_keys = ON")
             self._conn.execute("DELETE FROM terms WHERE dict_id = ?", (dict_id,))
             self._conn.execute("DELETE FROM term_meta WHERE dict_id = ?", (dict_id,))
             self._conn.execute("DELETE FROM dictionaries WHERE id = ?", (dict_id,))
+            if row is not None and (
+                str(row["kind"] or "") == "en_bilingual" or "ecdict" in str(row["name"] or "").lower()
+            ):
+                self._conn.execute("DELETE FROM en_dict")
             self._conn.commit()
+        if self._english_bridge is not None:
+            self._english_bridge.invalidate_ecdict_cache()
 
     def ensure_starter_loaded(self) -> None:
         """确保内建口语核心词库（优先序 #1）与攻略精选词库已加载，并清理旧繁体重复内置词库。"""
@@ -1626,6 +1675,14 @@ class DictionaryEngine:
                     if progress:
                         progress(msg, 55 + int(pct * 45 / 100))
 
+                if spec.get("format") == "ecdict_csv":
+                    return self.import_ecdict_csv(
+                        zip_path,
+                        progress=import_cb,
+                        source_id=spec["id"],
+                        license_text=spec.get("license") or "MIT",
+                    )
+
                 return self.import_yomitan_zip(
                     zip_path,
                     kind_override=spec["kind"],
@@ -1634,6 +1691,133 @@ class DictionaryEngine:
                     source_id=spec["id"],
                     license_text=spec.get("license"),
                 )
+
+    def import_ecdict_csv(
+        self,
+        csv_path: Path,
+        *,
+        progress: ProgressCallback | None = None,
+        source_id: str = "ecdict-en-zh",
+        license_text: str = "MIT",
+    ) -> dict[str, Any]:
+        """流式导入 MIT 开源 ECDICT CSV 至本地 SQLite `en_dict` 表（77 万+词条，含 IPA 与词形表）。"""
+        if not csv_path.exists():
+            raise FileNotFoundError(f"找不到 ECDICT 文件：{csv_path}")
+
+        if progress:
+            progress("正在解析并导入 ECDICT 英汉权威词典...", 5)
+
+        def _safe_int(val: Any) -> int:
+            s = str(val or "").strip()
+            if not s:
+                return 0
+            try:
+                return int(float(s))
+            except ValueError:
+                return 0
+
+        title = "ECDICT 英汉权威词典"
+        batch: list[tuple[str, str, str, str, str, int, int, str, int, int, str]] = []
+        total_inserted = 0
+        seen_best: dict[str, tuple[int, tuple[str, str, str, str, str, int, int, str, int, int, str]]] = {}
+
+        # 若 CSV 较小直接全内存去重；若超大（>20MB）流式批量 upsert 保持低内存占用
+        with csv_path.open("r", encoding="utf-8", errors="ignore", newline="") as fh:
+            reader = csv.DictReader(fh)
+            with self._lock:
+                cur = self._conn.cursor()
+                cur.execute("SAVEPOINT galanki_ecdict_import")
+                try:
+                    cur.execute("DELETE FROM en_dict")
+                    sql = (
+                        "INSERT INTO en_dict("
+                        "word_lower, word, phonetic, translation, pos, collins, oxford, tag, bnc, frq, exchange"
+                        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+                        "ON CONFLICT(word_lower) DO UPDATE SET "
+                        "word=CASE WHEN length(excluded.translation)>length(en_dict.translation) OR excluded.collins>en_dict.collins THEN excluded.word ELSE en_dict.word END, "
+                        "phonetic=CASE WHEN excluded.phonetic!='' AND (en_dict.phonetic='' OR excluded.collins>en_dict.collins) THEN excluded.phonetic ELSE en_dict.phonetic END, "
+                        "translation=CASE WHEN length(excluded.translation)>length(en_dict.translation) THEN excluded.translation ELSE en_dict.translation END, "
+                        "pos=CASE WHEN excluded.pos!='' AND en_dict.pos='' THEN excluded.pos ELSE en_dict.pos END, "
+                        "collins=MAX(en_dict.collins, excluded.collins), "
+                        "oxford=MAX(en_dict.oxford, excluded.oxford), "
+                        "tag=CASE WHEN length(excluded.tag)>length(en_dict.tag) THEN excluded.tag ELSE en_dict.tag END, "
+                        "bnc=CASE WHEN excluded.bnc>0 AND (en_dict.bnc=0 OR excluded.bnc<en_dict.bnc) THEN excluded.bnc ELSE en_dict.bnc END, "
+                        "frq=CASE WHEN excluded.frq>0 AND (en_dict.frq=0 OR excluded.frq<en_dict.frq) THEN excluded.frq ELSE en_dict.frq END, "
+                        "exchange=CASE WHEN length(excluded.exchange)>length(en_dict.exchange) THEN excluded.exchange ELSE en_dict.exchange END"
+                    )
+                    for row in reader:
+                        word = (row.get("word") or "").strip()
+                        if not word or len(word) > 60:
+                            continue
+                        w_low = word.lower()
+                        phonetic = (row.get("phonetic") or "").strip()
+                        translation = (row.get("translation") or "").strip()
+                        exchange = (row.get("exchange") or "").strip()
+                        if not translation and not phonetic and not exchange:
+                            continue
+                        pos = (row.get("pos") or "").strip()
+                        collins = _safe_int(row.get("collins"))
+                        oxford = _safe_int(row.get("oxford"))
+                        tag = (row.get("tag") or "").strip()
+                        bnc = _safe_int(row.get("bnc"))
+                        frq = _safe_int(row.get("frq"))
+                        batch.append((w_low, word, phonetic, translation, pos, collins, oxford, tag, bnc, frq, exchange))
+                        if len(batch) >= 20000:
+                            cur.executemany(sql, batch)
+                            total_inserted += len(batch)
+                            batch.clear()
+                            if progress:
+                                pct = min(92, 10 + int(total_inserted / 800000 * 80))
+                                progress(f"正在导入 ECDICT（已处理 {total_inserted:,} 条）...", pct)
+                    if batch:
+                        cur.executemany(sql, batch)
+                        total_inserted += len(batch)
+                        batch.clear()
+
+                    final_count = int(cur.execute("SELECT COUNT(*) FROM en_dict").fetchone()[0])
+                    existing = cur.execute(
+                        "SELECT id FROM dictionaries WHERE name = ? OR (kind = 'en_bilingual' AND lower(name) LIKE '%ecdict%')",
+                        (title,),
+                    ).fetchone()
+                    if existing is not None:
+                        dict_id = int(existing["id"])
+                        cur.execute(
+                            "UPDATE dictionaries SET name = ?, kind = 'en_bilingual', revision = 'ecdict-1', entry_count = ?, priority = 6, enabled = 1 WHERE id = ?",
+                            (title, final_count, dict_id),
+                        )
+                    else:
+                        cur.execute(
+                            "INSERT INTO dictionaries (name, kind, revision, entry_count, priority, enabled) VALUES (?, 'en_bilingual', 'ecdict-1', ?, 6, 1)",
+                            (title, final_count),
+                        )
+                        dict_id = int(cur.lastrowid)
+                    if self._has_source_col:
+                        cur.execute("UPDATE dictionaries SET source_id = ? WHERE id = ?", (source_id, dict_id))
+                    if self._has_lic_col:
+                        cur.execute("UPDATE dictionaries SET license = ? WHERE id = ?", (license_text, dict_id))
+                    cur.execute("RELEASE SAVEPOINT galanki_ecdict_import")
+                    self._conn.commit()
+                except Exception:
+                    try:
+                        cur.execute("ROLLBACK TO SAVEPOINT galanki_ecdict_import")
+                        cur.execute("RELEASE SAVEPOINT galanki_ecdict_import")
+                        self._conn.commit()
+                    except sqlite3.Error:
+                        pass
+                    raise
+
+        if self._english_bridge is not None:
+            self._english_bridge.invalidate_ecdict_cache()
+        if progress:
+            progress(f"✓ ECDICT 导入完成（共 {final_count:,} 条英汉词条）", 100)
+        return {
+            "id": dict_id,
+            "name": title,
+            "kind": "en_bilingual",
+            "revision": "ecdict-1",
+            "source_id": source_id,
+            "entry_count": final_count,
+        }
 
     def download_recommended_bundle(
         self,

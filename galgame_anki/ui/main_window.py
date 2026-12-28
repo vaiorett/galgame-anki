@@ -112,6 +112,7 @@ DEMO_SENTENCES: list[tuple[str, str]] = [
     ("攻略 Lv.3・振舞う", "明日以降、学園で顔を合わせても、まるで今日のことがなかったかのように振舞います"),
     ("攻略 Lv.3・踏ん張る", "たいした力ではなかったが、あまりにも突然のことに踏ん張れなかった。"),
     ("攻略 Lv.3・かぶれる", "『誠、あなたは少しこちらの世界にかぶれすぎた。私自身もね』"),
+    ("英日联动・naive", "Don't be so naive, we have to protect this world!"),
 ]
 
 
@@ -193,10 +194,14 @@ class MainWindow(QMainWindow):
             stroke_enabled=self.config.overlay_stroke_enabled,
             stroke_width=self.config.overlay_stroke_width,
             shadow_enabled=self.config.overlay_shadow_enabled,
+            show_ja_parallel=self.config.overlay_show_ja_parallel,
+            show_memory_graph=self.config.overlay_show_memory_graph,
         )
         self.overlay.mine_requested.connect(self._mine_record_token)
         self.overlay.copy_prompt_requested.connect(self._copy_web_ai_prompt_for_record)
         self.overlay.translate_requested.connect(self._translate_record_for_overlay)
+        self.overlay.ja_parallel_requested.connect(self._fetch_ja_parallel_for_overlay)
+        self.overlay.popup.japanese_chip_clicked.connect(self._on_overlay_popup_ja_chip_clicked)
         self.overlay.loop_requested.connect(self._loop_from_overlay)
         self.overlay.replay_requested.connect(lambda: self.mpv_bridge.step_subtitle(0))
         self.mpv_bridge.navigation_failed.connect(self.overlay.show_toast)
@@ -216,6 +221,8 @@ class MainWindow(QMainWindow):
         self.overlay.state_saved.connect(self._on_overlay_state_saved)
         self.overlay.english_enrich_requested.connect(self._enrich_english_token_async)
         self._en_enrich_inflight: set[str] = set()
+        self._ja_parallel_cache: dict[str, str] = {}
+        self._ja_parallel_inflight: set[str] = set()
 
         self.undo_toast = FloatingUndoToast(theme_name=self.config.ui_theme)
         self.undo_toast.undo_requested.connect(self._undo_mined_note)
@@ -1032,9 +1039,21 @@ class MainWindow(QMainWindow):
 
         if rec.tokenized.language == "en":
             self.inline_skeleton_tag.setText("英日联动")
+            ga = rec.grammar_analysis
+            sk_prefix = ""
+            if ga and ga.skeleton_predicate:
+                sk_parts: list[str] = []
+                if ga.skeleton_topic:
+                    sk_parts.append(f"主 {_html.escape(ga.skeleton_topic)}")
+                sk_parts.append(f"谓 {_html.escape(ga.skeleton_predicate)}")
+                sk_prefix = (
+                    f'<span style="background:{p.pill_ok_bg}; color:{p.accent_pink}; '
+                    f'padding:1px 6px; border-radius:4px; font-weight:500;">'
+                    f'{" ▶ ".join(sk_parts)}</span>  '
+                )
             if rec.japanese_parallel:
                 self.inline_skeleton_label.setText(
-                    f'🇯🇵 <span style="font-weight:500;">{_html.escape(rec.japanese_parallel)}</span>'
+                    f'{sk_prefix}🇯🇵 <span style="font-weight:500;">{_html.escape(rec.japanese_parallel)}</span>'
                 )
                 if hasattr(self, "inline_mindmap_btn"):
                     self.inline_mindmap_btn.setText("用日语拆解这句 →")
@@ -1044,7 +1063,7 @@ class MainWindow(QMainWindow):
                     self.inline_mindmap_btn.show()
                 self.inline_skeleton_btn.hide()
             else:
-                # 离线优先展示本句核心英文词对应的日语锚点
+                # 离线优先展示本句核心英文词对应的日语锚点 + SVO 主干
                 word_chips: list[str] = []
                 seen_en: set[str] = set()
                 for tok in rec.tokenized.tokens:
@@ -1066,8 +1085,8 @@ class MainWindow(QMainWindow):
                         )
                     if len(word_chips) >= 3:
                         break
-                if word_chips:
-                    self.inline_skeleton_label.setText("  ".join(word_chips))
+                if word_chips or sk_prefix:
+                    self.inline_skeleton_label.setText(f"{sk_prefix}{'  '.join(word_chips)}".strip())
                 else:
                     self.inline_skeleton_label.setText(
                         f'<span style="color:{p.text_secondary};">英文视频伴读模式 · 点右侧按钮生成地道日语对照</span>'
@@ -1186,7 +1205,7 @@ class MainWindow(QMainWindow):
                         5000,
                     )
             if self.overlay.isVisible() and ja_txt:
-                self.overlay.set_inline_translation(rec, rec.pack_translation or rec.sentence_translation)
+                self.overlay.set_japanese_parallel(rec, ja_txt)
 
         def _on_fail(_err: str) -> None:
             if self._closing:
@@ -1201,20 +1220,101 @@ class MainWindow(QMainWindow):
         worker.signals.failed.connect(_on_fail)
         self._start_worker(worker)
 
+    def _fetch_ja_parallel_for_overlay(self, rec: SentenceRecord) -> None:
+        """覆盖层开启「英日双轨」时后台异步为英文台词生成地道日语对照（带 128 句 LRU 缓存）。"""
+        if self._closing or rec is None or rec.tokenized.language != "en":
+            return
+        raw = rec.raw_text.strip()
+        if not raw:
+            return
+        if rec.japanese_parallel:
+            self.overlay.set_japanese_parallel(rec, rec.japanese_parallel)
+            return
+        cached = self._ja_parallel_cache.get(raw)
+        if cached:
+            rec.japanese_parallel = cached
+            self.overlay.set_japanese_parallel(rec, cached)
+            if self._current_record is rec:
+                self._update_inline_skeleton(rec)
+            return
+        if raw in self._ja_parallel_inflight:
+            return
+        self._ja_parallel_inflight.add(raw)
+
+        def _do_tr() -> str:
+            try:
+                return translate_en_to_ja_free(raw)
+            finally:
+                self._ja_parallel_inflight.discard(raw)
+
+        def _on_done(ja_txt: str) -> None:
+            if self._closing or not ja_txt:
+                return
+            self._ja_parallel_cache[raw] = ja_txt
+            if len(self._ja_parallel_cache) > 128:
+                oldest = next(iter(self._ja_parallel_cache))
+                self._ja_parallel_cache.pop(oldest, None)
+            rec.japanese_parallel = ja_txt
+            if self.overlay.isVisible():
+                self.overlay.set_japanese_parallel(rec, ja_txt)
+            if self._current_record is rec:
+                self._update_inline_skeleton(rec)
+
+        worker = FunctionWorker(_do_tr)
+        worker.signals.finished.connect(_on_done)
+        worker.signals.failed.connect(lambda _e, r=raw: self._ja_parallel_inflight.discard(r))
+        self._start_worker(worker)
+
+    def _on_overlay_popup_ja_chip_clicked(self, ja_term: str) -> None:
+        """在覆盖层英文联想图谱里点击任意日语节点：浮窗内原地翻面查日语音调与释义，可直接一键收录至 Galgame日语。"""
+        term = (ja_term or "").strip()
+        if not term:
+            return
+        match = self.dictionary.lookup_exact_or_deinflect(term, lemma_hint=term)
+        lemma = match.lemma if match else term
+        reading = match.reading if match else ""
+        already_known = lemma in self.store.known_words or term in self.store.known_words
+        ja_tok = Token(
+            surface=term,
+            lemma=lemma,
+            reading=reading,
+            start=0,
+            end=0,
+            is_punctuation=False,
+            is_function_word=False,
+            has_dict_entry=bool(match and match.all_entries),
+            is_known=already_known,
+            lookup=match,
+            language="ja",
+        )
+        en_hint = self.dictionary.lookup_japanese_to_english_hint(lemma)
+        self.overlay.popup.peek_japanese_token(
+            ja_tok,
+            self.config.effective_dict_preference(),
+            already_known,
+            en_hint=en_hint,
+        )
+
     def _enrich_english_token_async(self, token: Token) -> None:
-        """后台为未命中内建精选词库的生僻英文词补全简体中文释义 + 日语对应，并无闪烁刷新浮窗/主面板。"""
+        """后台为未命中本地词库的生僻英文词补全音标、简体中文释义与日语对应，并无闪烁刷新浮窗/主面板。"""
         if self._closing or getattr(token, "language", "ja") != "en":
+            return
+        br0 = getattr(token.lookup, "english_bridge", None) if token.lookup else None
+        if br0 is not None and br0.is_proper_noun:
             return
         lemma = (token.lookup.lemma if token.lookup else token.lemma).strip().lower()
         if not lemma or lemma in self._en_enrich_inflight:
             return
         self._en_enrich_inflight.add(lemma)
         known_snap = set(self.store.known_words)
+        pos_hint = token.part_of_speech or ""
 
         def _do_enrich() -> Any:
             try:
                 self.dictionary.enrich_english_online(lemma, known_words=known_snap)
-                return self.dictionary.lookup_english(token.surface, known_words=known_snap)
+                return self.dictionary.lookup_english(
+                    token.surface, known_words=known_snap, pos_hint=pos_hint
+                )
             finally:
                 self._en_enrich_inflight.discard(lemma)
 
@@ -1876,6 +1976,10 @@ class MainWindow(QMainWindow):
         self.config.overlay_shadow_enabled = bool(state.get("shadow_enabled", self.config.overlay_shadow_enabled))
         self.config.overlay_text_align = str(state.get("text_align", self.config.overlay_text_align))
         self.config.overlay_guide_dismissed = bool(state.get("guide_dismissed", False))
+        if "show_ja_parallel" in state:
+            self.config.overlay_show_ja_parallel = bool(state["show_ja_parallel"])
+        if "show_memory_graph" in state:
+            self.config.overlay_show_memory_graph = bool(state["show_memory_graph"])
         self.config.save()
 
     def _on_overlay_replace_mode_changed(self, replace_mode: bool) -> None:
@@ -2155,7 +2259,9 @@ class MainWindow(QMainWindow):
         )
         if is_en and not active_tok.is_function_word:
             br_cur = getattr(active_tok.lookup, "english_bridge", None) if active_tok.lookup else None
-            if br_cur is None or not br_cur.zh_gloss or not br_cur.ja_links:
+            if (br_cur is None or not br_cur.is_proper_noun) and (
+                br_cur is None or not br_cur.zh_gloss or not br_cur.ja_links
+            ):
                 self._enrich_english_token_async(active_tok)
 
         # 离线即时展开「🌳 联想记忆树」（英文词自动联动首个对应日语词的汉字词族与复合词！）
@@ -2366,7 +2472,19 @@ class MainWindow(QMainWindow):
                 default_bi = p_short
                 alt_lemmas = []
 
-        highlighted_sentence = highlight_target_in_sentence(record.raw_text, token.start, token.end)
+        if (not is_en) and record.tokenized.language == "en":
+            # 在英文视频联想图谱中点击日语节点原地收录至「Galgame日语」：绝不错切英文原句字符！
+            if record.japanese_parallel:
+                ja_sent = record.japanese_parallel
+                idx_ja = ja_sent.find(token.surface) if token.surface else -1
+                if idx_ja >= 0:
+                    highlighted_sentence = highlight_target_in_sentence(ja_sent, idx_ja, idx_ja + len(token.surface))
+                else:
+                    highlighted_sentence = ja_sent
+            else:
+                highlighted_sentence = record.raw_text
+        else:
+            highlighted_sentence = highlight_target_in_sentence(record.raw_text, token.start, token.end)
         analysis = record.grammar_analysis or self.grammar_engine.analyze(record.tokenized)
         source_name = record.media_title or self.config.current_game_name or record.source
 
@@ -2582,13 +2700,28 @@ class MainWindow(QMainWindow):
                 ja_line = f"🇯🇵 {record.japanese_parallel}"
                 if ja_line not in sent_trans_local:
                     sent_trans_local = f"{sent_trans_local}\n{ja_line}".strip() if sent_trans_local else ja_line
+            elif (not is_en) and record.tokenized.language == "en":
+                en_line = f"🇬🇧 {record.raw_text}"
+                if en_line not in sent_trans_local:
+                    sent_trans_local = f"{sent_trans_local}\n{en_line}".strip() if sent_trans_local else en_line
+
+            sent_furi_local = ""
+            if not is_en:
+                if record.tokenized.language == "en":
+                    sent_furi_local = (
+                        self.tokenizer.tokenize(record.japanese_parallel, known_snap).furigana_html
+                        if record.japanese_parallel
+                        else ""
+                    )
+                else:
+                    sent_furi_local = record.tokenized.furigana_html
 
             payload = AnkiCardPayload(
                 target_word=target_final,
                 target_reading=forged.target_reading,
                 pitch_accent=forged.pitch_accent,
                 sentence=forged.sentence,
-                sentence_furigana="" if is_en else record.tokenized.furigana_html,
+                sentence_furigana=sent_furi_local,
                 sentence_translation=sent_trans_local,
                 definition_bilingual=def_bi_local,
                 definition_monolingual=def_mono_local,

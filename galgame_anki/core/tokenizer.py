@@ -26,6 +26,7 @@ from galgame_anki.core.dictionary import DictionaryEngine, LookupMatch
 from galgame_anki.core.english_bridge import (
     ENGLISH_STOPWORDS,
     detect_sentence_language,
+    infer_context_pos_hint,
     lemmatize_english_candidates,
 )
 from galgame_anki.core.hook_cleaner import clean_galgame_hook_text
@@ -377,14 +378,31 @@ class JapaneseTokenizer:
         sentence: str,
         known: set[str],
     ) -> TokenizedSentence:
-        """对英文视频台词进行词元切分、缩约与连字符保留、词形还原、英日联动查词与 1T 生词判定。"""
+        """对英文视频台词进行词元切分、语境词性推断、全词离线查词（含语法功能词与专有名词）与 1T 判定。"""
         en_split_re = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)?(?:-[A-Za-z]+)*|[^A-Za-z]+")
         known_lower = {w.lower() for w in known if w}
-        tokens: list[Token] = []
+        raw_spans: list[tuple[str, int, int, bool]] = []
+        word_surfaces: list[str] = []
+        word_start_of_clause: list[bool] = []
+        at_clause_start = True
+
         for m in en_split_re.finditer(sentence):
             surf = m.group(0)
             start, end = m.start(), m.end()
-            if not any(ch.isalpha() for ch in surf):
+            is_word = any(ch.isalpha() for ch in surf)
+            raw_spans.append((surf, start, end, is_word))
+            if is_word:
+                word_surfaces.append(surf)
+                word_start_of_clause.append(at_clause_start)
+                at_clause_start = False
+            else:
+                if any(ch in ".?!:\n\"“" for ch in surf):
+                    at_clause_start = True
+
+        tokens: list[Token] = []
+        w_idx = 0
+        for surf, start, end, is_word in raw_spans:
+            if not is_word:
                 tokens.append(
                     Token(
                         surface=surf,
@@ -401,7 +419,23 @@ class JapaneseTokenizer:
 
             low = surf.replace("’", "'").lower()
             is_stop = low in ENGLISH_STOPWORDS or len(low) <= 1
-            lookup = None if is_stop else self.dictionary.lookup_english(surf, known_words=known)
+            pos_hint = infer_context_pos_hint(word_surfaces, w_idx)
+            is_mid_cap = (
+                (not word_start_of_clause[w_idx])
+                and len(surf) >= 2
+                and surf[0].isupper()
+                and not surf.isupper()
+                and low not in ("i", "i'm", "i've", "i'll", "i'd")
+            )
+            w_idx += 1
+
+            # 所有英文词（包括功能词/语法词）皆执行 0.05ms 本地查询，彻底消除悬停功能词时卡在「正在补全」
+            lookup = self.dictionary.lookup_english(
+                surf,
+                known_words=known,
+                pos_hint=pos_hint,
+                is_mid_sentence_capitalized=is_mid_cap,
+            )
             if lookup is not None:
                 lemma = lookup.lemma
                 reading = lookup.reading
@@ -411,6 +445,7 @@ class JapaneseTokenizer:
                 lemma = cands[0][0] if cands else low
                 reading = ""
                 pos = ""
+            is_proper = bool(lookup and lookup.english_bridge and lookup.english_bridge.is_proper_noun)
             tokens.append(
                 Token(
                     surface=surf,
@@ -419,7 +454,7 @@ class JapaneseTokenizer:
                     start=start,
                     end=end,
                     is_punctuation=False,
-                    is_function_word=is_stop,
+                    is_function_word=is_stop or is_proper,
                     has_dict_entry=lookup is not None,
                     lookup=lookup,
                     part_of_speech=pos,

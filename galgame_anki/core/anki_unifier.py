@@ -312,7 +312,13 @@ class AnkiUnifier:
         if not note_ids_set:
             return report
 
-        notes = [n for n in self.anki.notes_info(note_ids_set) if n.get("modelName") == self.note_type]
+        notes_all = [n for n in self.anki.notes_info(note_ids_set) if n.get("modelName") == self.note_type]
+        # 严密保护英文联想卡（带 lang-en 标签）：绝不混入日语整理流程、不覆盖其英日联动 WordUsage，也不归并进日语牌组
+        notes = [
+            n
+            for n in notes_all
+            if "lang-en" not in {str(t).strip().lower() for t in (n.get("tags") or ())}
+        ]
         report._raw_notes = notes
         report.total_notes = len(notes)
 

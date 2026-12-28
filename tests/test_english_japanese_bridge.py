@@ -12,21 +12,35 @@ from unittest.mock import MagicMock, patch
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("GALANKI_DISABLE_ONLINE_TRANSLATE", "1")
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QPoint, QSize
 from PySide6.QtWidgets import QApplication, QPushButton
 
-from galgame_anki.adapters.mpv_bridge import MpvSubtitleEvent, _subtitle_snapshot
+from galgame_anki.adapters.mpv_bridge import (
+    MpvSubtitleBridge,
+    MpvSubtitleEvent,
+    _clean_mpv_subtitle_text,
+    _subtitle_snapshot,
+)
 from galgame_anki.config import AppConfig
+from galgame_anki.core.anki_templates import BACK_TEMPLATE, CARD_CSS, FRONT_TEMPLATE, NOTE_TYPE_NAME
+from galgame_anki.core.anki_unifier import AnkiUnifier
 from galgame_anki.core.dictionary import DictionaryEngine
 from galgame_anki.core.english_bridge import (
     detect_sentence_language,
     lemmatize_english_candidates,
+    normalize_ipa,
 )
+from galgame_anki.core.english_grammar import _EN_GRAMMAR_BRIDGES
 from galgame_anki.core.grammar_engine import OfflineGrammarEngine, build_web_ai_prompt
-from galgame_anki.core.tokenizer import JapaneseTokenizer
+from galgame_anki.core.tokenizer import JapaneseTokenizer, Token
 from galgame_anki.ui.lookup_popup import LookupDetailPanel, OverlayLookupPopup
 from galgame_anki.ui.main_window import MainWindow
 from galgame_anki.ui.settings_dialog import SettingsDialog
+from galgame_anki.ui.word_memory_graph import (
+    WordMemoryGraphWidget,
+    build_english_memory_graph,
+    build_japanese_memory_graph,
+)
 
 _APP = QApplication.instance() or QApplication([])
 
@@ -73,8 +87,8 @@ def _seed_sample_jmdict(db_path: Path) -> DictionaryEngine:
         conn.executemany(
             "INSERT INTO term_meta (dict_id, term, reading, mode, data_json) VALUES (?, ?, ?, ?, ?)",
             [
-                (pitch_id, "守る", "まもる", "pitch", '{"pitches": [{"position": 2}]}'),
-                (pitch_id, "世界", "せかい", "pitch", '{"pitches": [{"position": 1}]}'),
+                (pitch_id, "守る", "まもる", "pitch", '{"pitches": ["2"]}'),
+                (pitch_id, "世界", "せかい", "pitch", '{"pitches": ["1"]}'),
                 (jpdb_id, "守る", "まもる", "freq", '{"frequency": 820}'),
                 (jpdb_id, "世界", "せかい", "freq", '{"frequency": 210}'),
                 (jpdb_id, "冒険", "ぼうけん", "freq", '{"frequency": 2600}'),
@@ -227,10 +241,228 @@ class TestEnglishJapaneseBridgeCore(unittest.TestCase):
             tok_engine = JapaneseTokenizer(eng)
             sent = tok_engine.tokenize("We have to protect this world.")
             ana = OfflineGrammarEngine().analyze(sent)
-            self.assertIn("英日联动", ana.reading_order_hint)
+            self.assertIn("英语主干", ana.reading_order_hint)
+            self.assertIn("日语相反", ana.reading_order_hint)
+            self.assertEqual(ana.skeleton_topic, "We")
+            self.assertIn("protect", ana.skeleton_predicate)
+            self.assertTrue(any(h.pattern_id == "n4_nakereba" for h in ana.grammar_hits))
             prompt = build_web_ai_prompt("We have to protect this world.", target_word="protect")
             self.assertIn("英文视频", prompt)
             self.assertIn("地道日语", prompt)
+            eng.close()
+
+    def test_ecdict_import_ipa_proper_noun_and_semantic_triangulation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "dicts.db"
+            eng = _seed_sample_jmdict(db_path)
+            # 补充 JMdict / wty-ja-zh 测试「语义三角交叉验证」（awkward -> 気まずい 胜过 不味い）
+            conn = sqlite3.connect(str(db_path))
+            try:
+                jmd_id = conn.execute("SELECT id FROM dictionaries WHERE name='JMdict'").fetchone()[0]
+                zh_id = conn.execute("SELECT id FROM dictionaries WHERE name='wty-ja-zh'").fetchone()[0]
+                jpdb_id = conn.execute("SELECT id FROM dictionaries WHERE name='JPDB'").fetchone()[0]
+                conn.executemany(
+                    "INSERT INTO terms (dict_id, term, reading, pos, glosses_json, score) VALUES (?, ?, ?, ?, ?, ?)",
+                    [
+                        (jmd_id, "不味い", "まずい", "adj-i", '["unappetizing; awkward; clumsy"]', 100),
+                        (jmd_id, "気まずい", "きまずい", "adj-i", '["awkward; uncomfortable; embarrassed"]', 100),
+                        (zh_id, "不味い", "まずい", "adj-i", '["不好吃的；难吃的"]', 100),
+                        (zh_id, "気まずい", "きまずい", "adj-i", '["尴尬的；别扭的；难为情的"]', 100),
+                    ],
+                )
+                conn.executemany(
+                    "INSERT INTO term_meta (dict_id, term, reading, mode, data_json) VALUES (?, ?, ?, ?, ?)",
+                    [
+                        (jpdb_id, "不味い", "まずい", "freq", '{"frequency": 900}'),
+                        (jpdb_id, "気まずい", "きまずい", "freq", '{"frequency": 2800}'),
+                    ],
+                )
+                conn.commit()
+            finally:
+                conn.close()
+
+            csv_path = Path(tmp) / "mini_ecdict.csv"
+            csv_path.write_text(
+                "word,phonetic,definition,translation,pos,collins,oxford,tag,bnc,frq,exchange,detail,audio\n"
+                "go,gәu,move from one place to another,v. 去；离开；进行,v:100,5,1,zk gk cet4,32,30,d:went/p:went/i:going/3:goes,,\n"
+                "went,went,past tense of go,v. 去（go的过去式）,v:100,0,0,,200,180,0:go/1:p,,\n"
+                "scream,skri:m,give a long loud cry,v. 尖叫；呼啸\\nn. 尖叫声,v:70/n:30,3,1,gk cet4,2600,2400,p:screamed/d:screamed/i:screaming/3:screams,,\n"
+                "screaming,'skri:miŋ,making a loud piercing cry,adj. 尖叫的\\nv. 尖叫（scream的现在分词）,v:80,0,0,,5500,5200,0:scream/1:i,,\n"
+                "wear,wɛә,have on one's body as clothing,n. 穿着；磨损\\nv. 穿；戴；磨损,v:70/n:30,4,1,zk gk cet4,850,800,p:wore/d:worn/i:wearing/3:wears,,\n"
+                "record,'rekɔ:d,a thing constituting a piece of evidence,n. 记录；唱片\\nv. 录制；记载,n:60/v:40,5,1,zk gk cet4,320,310,p:recorded/d:recorded/i:recording/3:records,,\n"
+                "awkward,'ɔ:kwәd,causing difficulty or embarrassment,adj. 尴尬的；笨拙的；别扭的,a:100,3,1,gk cet4 cet6,3200,3100,,,\n"
+                "protect,prә'tekt,keep safe from harm,v. 保护；防护；保卫,v:100,4,1,zk gk cet4,900,880,p:protected/i:protecting,,\n"
+                "protection,prә'tekʃәn,the action of protecting,n. 保护；防卫,n:100,4,1,cet4,1200,1100,,,\n"
+                "protective,prә'tektiv,intended to protect,adj. 保护的；防护的,a:100,2,0,cet6,4200,4100,,,\n",
+                encoding="utf-8",
+            )
+            info = eng.import_ecdict_csv(csv_path)
+            self.assertEqual(info["entry_count"], 10)
+
+            # 1) IPA 规范化（' -> ˈ, ә -> ə）与屈折表面形音标优先
+            self.assertEqual(normalize_ipa("prә'tekt"), "/prəˈtekt/")
+            m_went = eng.lookup_english("went")
+            self.assertIsNotNone(m_went)
+            self.assertEqual(m_went.english_bridge.display_ipa, "/went/")
+            self.assertEqual(m_went.lemma, "go")
+
+            m_scr = eng.lookup_english("screaming")
+            self.assertIsNotNone(m_scr)
+            self.assertEqual(m_scr.lemma, "scream")
+            self.assertEqual(m_scr.english_bridge.display_ipa, "/ˈskriːmiŋ/")
+            self.assertIn("尖叫", m_scr.english_bridge.zh_gloss)
+
+            # 2) 语境词性重排（to record 优先动词释义，the record 优先名词释义）
+            m_rec_v = eng.lookup_english("record", pos_hint="v")
+            self.assertIsNotNone(m_rec_v)
+            self.assertTrue(m_rec_v.english_bridge.zh_gloss.startswith("v."))
+            m_rec_n = eng.lookup_english("record", pos_hint="n")
+            self.assertIsNotNone(m_rec_n)
+            self.assertTrue(m_rec_n.english_bridge.zh_gloss.startswith("n."))
+
+            # 3) 词族联想 + 难度标签
+            m_prot = eng.lookup_english("protect")
+            self.assertIsNotNone(m_prot)
+            self.assertIn("★", m_prot.english_bridge.difficulty_tag)
+            fam_words = {item[0] for item in m_prot.english_bridge.word_family}
+            self.assertTrue(bool(fam_words & {"protection", "protective"}))
+
+            # 4) 句中大写专有名词防乱翻（Eurycleia 绝不误译为乱码词条）
+            tok_eng = JapaneseTokenizer(eng)
+            sent_prop = tok_eng.tokenize("Tell Eurycleia to stay quiet.")
+            tok_eury = next(t for t in sent_prop.tokens if t.surface == "Eurycleia")
+            self.assertIsNotNone(tok_eury.lookup)
+            self.assertTrue(tok_eury.lookup.english_bridge.is_proper_noun)
+            self.assertIn("专有名词", tok_eury.lookup.english_bridge.zh_gloss)
+
+            # 5) 语义三角交叉验证：awkward 优先匹配「気まずい（尴尬的）」而非「不味い（不好吃的）」
+            eng.english_bridge._index_ready = False
+            eng.english_bridge.ensure_reverse_index_ready(async_if_large=False)
+            m_awk = eng.lookup_english("awkward")
+            self.assertIsNotNone(m_awk)
+            self.assertTrue(m_awk.english_bridge.ja_links)
+            self.assertEqual(m_awk.english_bridge.ja_links[0].term, "気まずい")
+            eng.close()
+
+    def test_function_words_and_spatial_prepositions_offline_zero_pending(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = _seed_sample_jmdict(Path(tmp) / "dicts.db")
+            tok_eng = JapaneseTokenizer(eng)
+            raw = "Although you yourselves would walk through that door, we should protect it."
+            sent = tok_eng.tokenize(raw)
+            by_low = {t.surface.lower(): t for t in sent.tokens if t.surface.strip()}
+            for w in ("would", "through", "should"):
+                tok = by_low[w]
+                self.assertTrue(tok.is_function_word, f"{w} should remain function word for 1T")
+                self.assertIsNotNone(tok.lookup, f"{w} must have offline lookup")
+                br = tok.lookup.english_bridge
+                self.assertIsNotNone(br)
+                self.assertTrue(bool(br.zh_gloss), f"{w} missing zh_gloss")
+                self.assertTrue(bool(br.display_ipa), f"{w} missing IPA")
+            for w in ("although", "yourselves"):
+                tok = by_low[w]
+                self.assertIsNotNone(tok.lookup)
+                self.assertTrue(bool(tok.lookup.english_bridge.zh_gloss))
+                self.assertTrue(bool(tok.lookup.english_bridge.display_ipa))
+            self.assertEqual(by_low["through"].lookup.english_bridge.spatial_schema, "through")
+            eng.close()
+
+    def test_english_grammar_30_bridges_verified_against_blueprint(self) -> None:
+        grammar = OfflineGrammarEngine()
+        valid_ids = {str(p.get("id")) for p in grammar.patterns}
+        self.assertGreaterEqual(len(_EN_GRAMMAR_BRIDGES), 28)
+        for rule in _EN_GRAMMAR_BRIDGES:
+            pid = rule[1]
+            self.assertIn(
+                pid,
+                valid_ids,
+                f"English grammar bridge pattern_id {pid!r} not found in grammar_blueprint.json",
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = _seed_sample_jmdict(Path(tmp) / "dicts.db")
+            tok_eng = JapaneseTokenizer(eng)
+
+            # 被动态 + 动作进行 + 条件反事实 + 建议
+            cases = [
+                ("The city was destroyed by fire.", "n4_passive"),
+                ("She is screaming in the dark.", "n5_teiru"),
+                ("You had better leave before sunset.", "n5_houga_ii"),
+                ("Even though it rained, we kept walking.", "n4_noni"),
+                ("Even if it rains, we will go.", "n4_temo"),
+                ("He used to live near the sea.", "n5_koto_ga_aru"),
+            ]
+            for sentence, expected_pid in cases:
+                s = tok_eng.tokenize(sentence)
+                ana = grammar.analyze(s)
+                self.assertTrue(
+                    any(h.pattern_id == expected_pid for h in ana.grammar_hits),
+                    f"Expected {expected_pid} for {sentence!r}, got {[h.pattern_id for h in ana.grammar_hits]}",
+                )
+                self.assertTrue(bool(ana.skeleton_predicate), f"Missing SVO skeleton for {sentence!r}")
+                self.assertTrue(bool(ana.token_grammar_badges), f"Missing token_grammar_badges for {sentence!r}")
+            eng.close()
+
+    def test_mpv_ass_html_subtitle_sanitizer(self) -> None:
+        dirty = r"{\an8}{\i1}<i>Don't</i> look back,\N<font color='#ffff00'><b>run!</b></font>{\i0}"
+        cleaned = _clean_mpv_subtitle_text(dirty)
+        self.assertEqual(cleaned, "Don't look back, run!")
+
+    def test_anki_template_en_card_and_unifier_protects_lang_en(self) -> None:
+        self.assertIn('data-tags="{{Tags}}"', FRONT_TEMPLATE)
+        self.assertIn('data-tags="{{Tags}}"', BACK_TEMPLATE)
+        self.assertIn(".is-en-card", CARD_CSS)
+        self.assertIn("ja-reading-bracket", BACK_TEMPLATE)
+        self.assertIn("🇯🇵 日语联动记忆", BACK_TEMPLATE)
+
+        # 验证 AnkiUnifier 严格跳过带 lang-en 标签的英文卡（绝不覆盖或迁入日语牌组）
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = _seed_sample_jmdict(Path(tmp) / "dicts.db")
+            fake_anki = MagicMock()
+            fake_anki.deck_names.return_value = ["Galgame日语"]
+            fake_anki.find_notes.return_value = [101, 102]
+            fake_anki.notes_info.return_value = [
+                {
+                    "noteId": 101,
+                    "modelName": NOTE_TYPE_NAME,
+                    "tags": ["lang-en", "en-ja-bridge"],
+                    "cards": [1001],
+                    "fields": {
+                        "TargetWord": {"value": "protect"},
+                        "TargetReading": {"value": "/prəˈtekt/"},
+                        "Sentence": {"value": "We have to 【protect】 this world."},
+                        "DefinitionBilingual": {"value": "保护；守护"},
+                        "SentenceTranslation": {"value": "我们必须保护这个世界。"},
+                        "WordUsage": {"value": "<div>en usage</div>"},
+                        "AIGrammarNotes": {"value": ""},
+                        "RelatedWords": {"value": ""},
+                        "PitchAccent": {"value": ""},
+                        "PitchGraph": {"value": ""},
+                    },
+                },
+                {
+                    "noteId": 102,
+                    "modelName": NOTE_TYPE_NAME,
+                    "tags": ["galgame-anki"],
+                    "cards": [1002],
+                    "fields": {
+                        "TargetWord": {"value": "守る"},
+                        "TargetReading": {"value": "まもる"},
+                        "Sentence": {"value": "この世界を【守る】。"},
+                        "DefinitionBilingual": {"value": "保护；守护"},
+                        "SentenceTranslation": {"value": "保护这个世界。"},
+                        "WordUsage": {"value": "<h3>守る</h3>"},
+                        "AIGrammarNotes": {"value": ""},
+                        "RelatedWords": {"value": ""},
+                        "PitchAccent": {"value": "2"},
+                        "PitchGraph": {"value": "<svg></svg>"},
+                    },
+                },
+            ]
+            unifier = AnkiUnifier(fake_anki, eng, OfflineGrammarEngine(), target_deck="Galgame日语")
+            rep = unifier.scan()
+            self.assertEqual(rep.total_notes, 1)
+            self.assertEqual([n["noteId"] for n in rep._raw_notes], [102])
             eng.close()
 
 
@@ -253,10 +485,35 @@ class TestEnglishJapaneseBridgeUI(unittest.TestCase):
             )
             self.assertEqual(popup.title_label.text(), "naive")
             self.assertIn("天真", popup.def_label.text())
+            self.assertFalse(popup.memory_graph.isHidden())
             self.assertFalse(popup.ja_bridge_label.isHidden())
-            self.assertIn("🇯🇵", popup.ja_bridge_label.text())
             self.assertIn("ナイーブ", popup.ja_bridge_label.text())
             self.assertTrue(popup.pitch_widget.isHidden())
+
+            # 关闭联想图形后，降级回紧凑文字行仍完整呈现 🇯🇵 对应词
+            popup.set_show_memory_graph(False)
+            self.assertTrue(popup.memory_graph.isHidden())
+            self.assertIn("🇯🇵", popup.ja_bridge_label.text())
+
+            # 测试悬停浮窗原地翻转查阅对应日语词 + 返回原英文词
+            popup.set_show_memory_graph(True)
+            m_ja = eng.lookup_exact_or_deinflect("守る", lemma_hint="守る")
+            ja_tok = Token(
+                surface="守る",
+                lemma="守る",
+                reading="まもる",
+                start=0,
+                end=0,
+                lookup=m_ja,
+                language="ja",
+            )
+            popup.peek_japanese_token(ja_tok, "bilingual", False, en_hint="protect")
+            self.assertEqual(popup.title_label.text(), "守る")
+            self.assertIn("EN · protect", popup.origin_label.text())
+            back_btns = [b for b in popup.alt_bar.findChildren(QPushButton) if b.text().startswith("← 返回")]
+            self.assertEqual(len(back_btns), 1)
+            back_btns[0].click()
+            self.assertEqual(popup.title_label.text(), "naive")
             popup.deleteLater()
 
             panel = LookupDetailPanel(theme_name="sakura")
@@ -301,7 +558,10 @@ class TestEnglishJapaneseBridgeUI(unittest.TestCase):
             cfg._source_path = cfg_path
             cfg.save()
 
-            with patch.object(MainWindow, "_background_sync_anki", lambda self, *a, **kw: None):
+            with (
+                patch.object(MainWindow, "_background_sync_anki", lambda self, *a, **kw: None),
+                patch.object(MpvSubtitleBridge, "start", lambda self: None),
+            ):
                 win = MainWindow(cfg, load_demo=False)
             try:
                 ev = MpvSubtitleEvent(
@@ -360,14 +620,34 @@ class TestEnglishJapaneseBridgeUI(unittest.TestCase):
                 self.assertIn("en-ja-bridge", payload.tags)
                 self.assertEqual(payload.sentence_furigana, "")
 
-                # 3) 测试「用日语拆解这句 →」直接把日语对照送入日语分词与 Amber 骨架
+                # 3) 测试英文视频中点击日语节点原地收录 → 写入 Galgame日语 且不误切英文原句
+                ja_peek = Token(
+                    surface="守ら",
+                    lemma="守る",
+                    reading="まもる",
+                    start=0,
+                    end=0,
+                    lookup=win.dictionary.lookup_exact_or_deinflect("守る", lemma_hint="守る"),
+                    language="ja",
+                )
+                captured.clear()
+                win._mine_record_token(rec, ja_peek, force_forge=False)
+                win.thread_pool.waitForDone(5000)
+                _APP.processEvents()
+                self.assertEqual(captured.get("deck_name"), "Galgame日语")
+                ja_payload = captured.get("payload")
+                self.assertIsNotNone(ja_payload)
+                self.assertIn("【守ら】", ja_payload.sentence)
+                self.assertNotIn("lang-en", ja_payload.tags)
+
+                # 4) 测试「用日语拆解这句 →」直接把日语对照送入日语分词与 Amber 骨架
                 win._open_japanese_parallel_sentence()
                 self.assertIsNotNone(win._current_record)
                 self.assertEqual(win._current_record.tokenized.language, "ja")
                 self.assertEqual(win._current_record.raw_text, "この世界を守らなければならない。")
                 self.assertEqual(win.inline_skeleton_tag.text(), "句子骨架")
 
-                # 4) 测试 SettingsDialog 英文视频牌组读写
+                # 5) 测试 SettingsDialog 英文视频牌组读写
                 dlg = SettingsDialog(cfg, win.thread_pool, initial_tab=1)
                 self.assertEqual(dlg.english_deck_edit.text(), "Galgame英语")
                 dlg.english_deck_edit.setText("美剧英日联动")
@@ -379,6 +659,43 @@ class TestEnglishJapaneseBridgeUI(unittest.TestCase):
             finally:
                 win.close()
                 win.deleteLater()
+
+    def test_word_memory_graph_renders_mindmap_and_spatial_schemas(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = _seed_sample_jmdict(Path(tmp) / "dicts.db")
+            # 1) 英文核心词思维导图
+            m_prot = eng.lookup_english("protect", known_words={"守る"})
+            self.assertIsNotNone(m_prot)
+            gd_prot = build_english_memory_graph(m_prot.english_bridge)
+            self.assertIsNotNone(gd_prot)
+            self.assertEqual(gd_prot.center_title, "protect")
+            self.assertTrue(any(n.kind == "ja" for n in gd_prot.nodes))
+
+            gw = WordMemoryGraphWidget(compact=True, theme_name="starlight")
+            gw.set_graph_data(gd_prot)
+            gw.resize(QSize(380, 128))
+            pix1 = gw.grab()
+            self.assertFalse(pix1.isNull())
+
+            # 2) 空间介词意象图式（through / over / in / on / between）
+            for prep in ("through", "over", "in", "on", "between"):
+                m_prep = eng.lookup_english(prep)
+                self.assertIsNotNone(m_prep)
+                gd_prep = build_english_memory_graph(m_prep.english_bridge)
+                self.assertIsNotNone(gd_prep)
+                self.assertEqual(gd_prep.spatial_schema, prep)
+                gw.set_graph_data(gd_prep)
+                pix_p = gw.grab()
+                self.assertFalse(pix_p.isNull())
+
+            # 3) 日语微图谱
+            gd_ja = build_japanese_memory_graph("守る", "まもる", en_hint="protect")
+            self.assertIsNotNone(gd_ja)
+            gw.set_graph_data(gd_ja)
+            pix_ja = gw.grab()
+            self.assertFalse(pix_ja.isNull())
+            gw.deleteLater()
+            eng.close()
 
 
 if __name__ == "__main__":

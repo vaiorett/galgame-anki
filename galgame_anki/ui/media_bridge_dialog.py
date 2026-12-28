@@ -59,8 +59,9 @@ class MediaBridgeDialog(QDialog):
         layout.setSpacing(12)
 
         intro = QLabel(
-            "除了 Galgame 之外，GalAnki 的置顶覆盖层也能直接读取 <span style='font-weight:500;'>mpv 本地动画／视频（支援 Flatpak io.mpv.Mpv）</span> "
-            "的日语字幕，并结合 <span style='font-weight:500;'>AJATT sub-transition（无字幕片段自动倍速）</span> 与 <span style='font-weight:500;'>多行合并制卡</span>！"
+            "除了 Galgame 之外，GalAnki 的置顶覆盖层也能直接读取 <span style='font-weight:500;'>mpv 本地动画／英文视频（支援 Flatpak io.mpv.Mpv）</span> "
+            "的日语与英语字幕（自动识别语言并开启 <span style='font-weight:500;'>EN ⇄ JA 英日联动学习</span>），并结合 "
+            "<span style='font-weight:500;'>AJATT sub-transition（无字幕片段自动倍速）</span> 与 <span style='font-weight:500;'>多行合并制卡</span>！"
         )
         intro.setWordWrap(True)
         layout.addWidget(intro)
@@ -95,7 +96,7 @@ class MediaBridgeDialog(QDialog):
         cfg_mpv_btn.clicked.connect(self._setup_mpv_conf)
         m_btns.addWidget(cfg_mpv_btn)
 
-        open_vid_btn = QPushButton("📂 用 mpv 打开日语视频...")
+        open_vid_btn = QPushButton("📂 用 mpv 打开日语 / 英文视频...")
         open_vid_btn.setObjectName("MineBtn")
         open_vid_btn.setEnabled(mpv_ok)
         open_vid_btn.clicked.connect(self._open_video_in_mpv)
@@ -202,7 +203,7 @@ class MediaBridgeDialog(QDialog):
     def _open_video_in_mpv(self) -> None:
         vid, _ = QFileDialog.getOpenFileName(
             self,
-            "选择日语动画或视频档",
+            "选择日语动画或英文视频档",
             str(Path.home()),
             "Video Files (*.mkv *.mp4 *.webm *.avi *.mov);;All Files (*)",
         )

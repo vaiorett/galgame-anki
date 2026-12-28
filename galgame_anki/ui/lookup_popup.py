@@ -63,6 +63,11 @@ from galgame_anki.core.word_usage import word_usage_html
 from galgame_anki.core.word_associations import RelatedWordNode, WordAssociationTree
 from galgame_anki.ui.pitch_widget import PitchGraphWidget
 from galgame_anki.ui.sentence_widget import FlowLayout
+from galgame_anki.ui.word_memory_graph import (
+    WordMemoryGraphWidget,
+    build_english_memory_graph,
+    build_japanese_memory_graph,
+)
 from galgame_anki.ui.web_dictionary import show_web_dictionary
 from galgame_anki.ui.theme import ThemePalette, get_palette, soften_rich_html
 
@@ -956,6 +961,7 @@ class LookupDetailPanel(QFrame):
             f"font-size: 20px; font-weight: 500; color: {p.accent_pink}; background: transparent;"
         )
         self.reading_label.setStyleSheet(
+            f'font-family: "DejaVu Sans", "Noto Sans", "Noto Sans CJK JP", sans-serif; '
             f"font-size: 14px; color: {p.accent_lilac}; font-weight: 500; background: transparent;"
         )
         self.pitch_widget.set_dark_mode(self._theme_name == "starlight")
@@ -1274,6 +1280,26 @@ class LookupDetailPanel(QFrame):
         if a_idx >= 0:
             self.tabs.setTabText(a_idx, f"关联词 ({cnt})" if cnt else "关联词")
 
+        # 顶部嵌入大尺寸原生互动联想图谱（点击任意日语节点直接跳查！）
+        cur_tok = self._current_token
+        if cur_tok is not None:
+            g_data = (
+                build_english_memory_graph(getattr(cur_tok.lookup, "english_bridge", None))
+                if getattr(cur_tok, "language", "ja") == "en"
+                else build_japanese_memory_graph(
+                    cur_tok.lemma or cur_tok.surface,
+                    cur_tok.reading,
+                    assoc_tree=tree,
+                )
+            )
+            if g_data is not None:
+                gw = WordMemoryGraphWidget(compact=False, theme_name=self._theme_name)
+                gw.set_graph_data(g_data)
+                gw.node_clicked.connect(
+                    lambda kind, term: self.jump_to_japanese_word_requested.emit(term) if kind in ("ja", "confusable", "warn") else None
+                )
+                self.assoc_view.add_block(gw, "")
+
         def _add_group(title: str, nodes: list[RelatedWordNode], subtitle: str = "") -> None:
             if not nodes:
                 return
@@ -1402,7 +1428,7 @@ class LookupDetailPanel(QFrame):
 
         self.word_label.setText(lemma)
         if is_en:
-            ipa_str = (bridge.ipa if bridge else "") or (reading if reading and reading != lemma else "")
+            ipa_str = (bridge.display_ipa if bridge else "") or (reading if reading and reading != lemma else "")
             self.reading_label.setText(ipa_str)
         else:
             self.reading_label.setText(f"「{reading}」" if reading and reading != lemma else "")
@@ -1410,6 +1436,8 @@ class LookupDetailPanel(QFrame):
         meta_parts: list[str] = []
         if is_en:
             meta_parts.append("EN ⇄ JA")
+            if bridge and bridge.difficulty_tag:
+                meta_parts.append(bridge.difficulty_tag)
             if self._showing_phrase or (bridge and bridge.is_phrase):
                 meta_parts.append("短语")
         elif self._showing_phrase:
@@ -1607,17 +1635,53 @@ class LookupDetailPanel(QFrame):
         self.en_view.clear()
 
         zh_gloss = bridge.zh_gloss if bridge else ""
+        # 优先显示当前词在本句中的语法定位（来自 english_grammar.py）
+        tok_idx = next((i for i, t in enumerate(self._sentence_tokens) if t is token), -1)
+        if tok_idx >= 0 and self._current_analysis is not None:
+            g_badge = self._current_analysis.token_grammar_badges.get(tok_idx, "")
+            g_role = self._current_analysis.token_grammar_roles.get(tok_idx, "")
+            if g_badge or g_role:
+                g_card = QFrame()
+                g_card.setStyleSheet(
+                    f"QFrame {{ background: {p.pill_info_bg}; border: 1px solid {p.accent_lilac}; border-radius: 7px; }}"
+                )
+                gl = QVBoxLayout(g_card)
+                gl.setContentsMargins(10, 6, 10, 6)
+                gl.setSpacing(2)
+                g_txt = g_badge if g_badge else f"📐 本句语法角色：{g_role}"
+                g_lbl = QLabel(g_txt)
+                g_lbl.setWordWrap(True)
+                g_lbl.setStyleSheet(
+                    f"font-size: 12.5px; font-weight: 500; color: {p.pill_info_fg}; background: transparent; border: none;"
+                )
+                gl.addWidget(g_lbl)
+                self.bi_view.add_block(g_card, g_txt)
+
         if zh_gloss:
-            eyebrow = "英文短语释义" if (bridge and bridge.is_phrase) else "英文核心释义"
+            eyebrow = (
+                "专有名词"
+                if (bridge and bridge.is_proper_noun)
+                else ("英文短语释义" if (bridge and bridge.is_phrase) else "英文核心释义")
+            )
             self.bi_view.add_block(
                 _make_primary_sense_tile(zh_gloss, p, eyebrow=eyebrow),
                 f"{eyebrow} {zh_gloss}",
             )
         else:
             self.bi_view.add_muted_hint(
-                f"正在为「{token.lemma}」补全简体中文释义，可直接查看下方日语联动或一键收录至英文牌组。",
+                f"正在查询「{token.lemma}」释义，也可在「工具 → 词典管理」安装 ECDICT 权威离线大词典。",
                 p,
             )
+
+        # 互动联想记忆图形（含空间意象简图 / 词根 / 词族 / 可点击 🇯🇵 节点）
+        g_data = build_english_memory_graph(bridge)
+        if g_data is not None:
+            gw = WordMemoryGraphWidget(compact=False, theme_name=self._theme_name)
+            gw.set_graph_data(g_data)
+            gw.node_clicked.connect(
+                lambda kind, term: self.jump_to_japanese_word_requested.emit(term) if kind in ("ja", "warn") else None
+            )
+            self.bi_view.add_block(gw, "")
 
         if bridge and bridge.ja_links:
             self.bi_view.add_section_header(
@@ -1636,6 +1700,11 @@ class LookupDetailPanel(QFrame):
             self.bi_view.add_block(
                 _make_katakana_trap_card(bridge.katakana_note, bridge.katakana, p),
                 bridge.katakana_note,
+            )
+        elif bridge and bridge.etymology_hint:
+            self.bi_view.add_block(
+                _make_origin_tile(f"构词助记：{bridge.etymology_hint}", p),
+                f"构词助记：{bridge.etymology_hint}",
             )
         elif bridge and bridge.katakana and not any(it.term == bridge.katakana for it in bridge.ja_links):
             self.bi_view.add_block(
@@ -1765,6 +1834,7 @@ class OverlayLookupPopup(QFrame):
     audio_preview_requested = Signal()
     workbench_requested = Signal(object, str, str, object, object)  # (StudyFocus, sentence, lemma, token, tokens)
     queue_study_requested = Signal(str, str, str)                   # (sentence, surface, lemma)
+    japanese_chip_clicked = Signal(str)                             # 点击悬停图谱/胶囊内任意 🇯🇵 日语词就地翻面查音调
     hover_entered = Signal()
     hover_left = Signal()
 
@@ -1779,7 +1849,7 @@ class OverlayLookupPopup(QFrame):
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setObjectName("OverlayLookupPopup")
-        self.setFixedWidth(385)
+        self.setFixedWidth(408)
         self._theme_name = theme_name
         self._token: Token | None = None
         self._single_token: Token | None = None
@@ -1787,6 +1857,11 @@ class OverlayLookupPopup(QFrame):
         self._showing_phrase: bool = False
         self._last_popup_args: tuple | None = None
         self._sentence_tokens = ()
+        self._current_analysis: SentenceGrammarAnalysis | None = None
+        self._en_hint_for_ja: str = ""
+        self._assoc_tree: Any = None
+        self._show_memory_graph: bool = True
+        self._peek_return_state: tuple | None = None
         self._study_focus = None
         self._current_sentence = ""
         self._current_lemma = ""
@@ -1794,6 +1869,23 @@ class OverlayLookupPopup(QFrame):
         self._lesson: VerbLesson | None = None
         self._build_ui()
         self.set_theme_name(theme_name)
+
+    def set_show_memory_graph(self, enabled: bool) -> None:
+        self._show_memory_graph = bool(enabled)
+        if not self._show_memory_graph and hasattr(self, "memory_graph"):
+            self.memory_graph.hide()
+        if self._last_popup_args is not None and self._token is not None:
+            _, dict_pref, already_known, particle_info, sentence, translation = self._last_popup_args
+            self._render_popup_token(
+                self._token,
+                dict_pref,
+                already_known,
+                None if self._showing_phrase else particle_info,
+                sentence,
+                translation,
+                show=self.isVisible(),
+            )
+            self._reapply_size_bound()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -1821,21 +1913,28 @@ class OverlayLookupPopup(QFrame):
         self.conj_label.hide()
         layout.addWidget(self.conj_label)
 
-        # 片假名外来语英文／原语小胶囊
+        # 本句实时语法胶囊（英文时态/语态/句型 ⇄ 🇯🇵 对应日语语法）
+        self.grammar_pill = QLabel("")
+        self.grammar_pill.setWordWrap(True)
+        self.grammar_pill.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.grammar_pill.hide()
+        layout.addWidget(self.grammar_pill)
+
+        # 片假名外来语 / 日→英双向联动小胶囊
         self.origin_label = QLabel("")
         self.origin_label.setWordWrap(True)
         self.origin_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.origin_label.hide()
         layout.addWidget(self.origin_label)
 
-        # 英文词 → 🇯🇵 日语联动小胶囊（含片假名/和制英语辨析提醒）
+        # 英文词 → 🇯🇵 日语联动文字胶囊（图谱隐藏时作精简备援，或展示完整和制英语警示）
         self.ja_bridge_label = QLabel("")
         self.ja_bridge_label.setWordWrap(True)
         self.ja_bridge_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self.ja_bridge_label.hide()
         layout.addWidget(self.ja_bridge_label)
 
-        # 多候选 1 点切换列
+        # 多候选 / 语块 / ← 返回英文词 1 点切换列
         self.alt_bar = QWidget()
         self.alt_bar.setStyleSheet("background: transparent;")
         self.alt_layout = _AdaptiveFlowLayout(self.alt_bar, margin=0, h_spacing=5, v_spacing=4)
@@ -1846,7 +1945,7 @@ class OverlayLookupPopup(QFrame):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setMaximumHeight(150)
+        scroll.setMaximumHeight(130)
         self._definition_scroll = scroll
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
@@ -1856,6 +1955,11 @@ class OverlayLookupPopup(QFrame):
         self.def_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         scroll.setWidget(self.def_label)
         layout.addWidget(scroll)
+
+        # 原生 QPainter 互动联想记忆图形（词网微图谱 / 介词空间意象简图）
+        self.memory_graph = WordMemoryGraphWidget(compact=True, theme_name=self._theme_name)
+        self.memory_graph.node_clicked.connect(self._on_memory_graph_node_clicked)
+        layout.addWidget(self.memory_graph)
 
         btn_row = QHBoxLayout()
         btn_row.setSpacing(6)
@@ -1896,15 +2000,19 @@ class OverlayLookupPopup(QFrame):
 
     def reset_lookup_area(self) -> None:
         self._max_lookup_size = None
-        self.setFixedWidth(385)
+        self.setFixedWidth(408)
         self.setMaximumHeight(16777215)
         self._definition_scroll.setMinimumHeight(0)
-        self._definition_scroll.setMaximumHeight(150)
+        self._definition_scroll.setMaximumHeight(130)
 
     def fit_to_lookup_area(self, size: QSize) -> None:
         self._max_lookup_size = QSize(size)
         self.setFixedWidth(size.width())
         self.layout().activate()
+        if self.height() > size.height() and self.memory_graph.isVisible():
+            self.memory_graph.hide()
+            self.layout().activate()
+            self.adjustSize()
         if self.height() > size.height():
             available = size.height() - (self.height() - self._definition_scroll.height())
             self._definition_scroll.setMinimumHeight(0)
@@ -2033,10 +2141,19 @@ class OverlayLookupPopup(QFrame):
             f"font-size: 18px; font-weight: 500; color: {p.accent_pink}; background: transparent;"
         )
         self.reading_label.setStyleSheet(
+            f'font-family: "DejaVu Sans", "Noto Sans", "Noto Sans CJK JP", sans-serif; '
             f"font-size: 13px; color: {p.accent_lilac}; background: transparent;"
         )
         self.conj_label.setStyleSheet(
             f"font-size: 11.5px; color: {p.text_secondary}; background: transparent;"
+        )
+        g_bg = "#23303a" if dark else "#e7eff4"
+        g_bd = "#4b6a80" if dark else "#9ab4c7"
+        g_fg = "#a3cde3" if dark else "#2b526b"
+        self.grammar_pill.setStyleSheet(
+            f"font-size: 11.5px; font-weight: 500; color: {g_fg}; "
+            f"background: {g_bg}; border: 1px solid {g_bd}; "
+            f"border-radius: 7px; padding: 4px 8px;"
         )
         self.origin_label.setStyleSheet(
             f"font-size: 12px; font-weight: 500; color: {p.pill_info_fg}; "
@@ -2044,14 +2161,95 @@ class OverlayLookupPopup(QFrame):
             f"border-radius: 6px; padding: 3px 8px;"
         )
         self.ja_bridge_label.setStyleSheet(
-            f"font-size: 12px; font-weight: 500; color: {p.pill_info_fg}; "
+            f"font-size: 11.5px; font-weight: 500; color: {p.pill_info_fg}; "
             f"background: {p.pill_info_bg}; border: 1px solid {p.accent_lilac}; "
             f"border-radius: 7px; padding: 4px 8px;"
         )
         self.def_label.setStyleSheet(
-            f"font-size: 13.5px; color: {p.text_primary}; background: transparent; padding: 2px;"
+            f"font-size: 13px; color: {p.text_primary}; background: transparent; padding: 2px;"
         )
         self.pitch_widget.set_dark_mode(dark)
+        self.memory_graph.set_theme_name(theme_name)
+
+    def _on_memory_graph_node_clicked(self, kind: str, term: str) -> None:
+        if term and kind in ("ja", "warn", "confusable"):
+            self.japanese_chip_clicked.emit(term)
+
+    def _restore_from_peek(self) -> None:
+        if self._peek_return_state is None:
+            return
+        ret = self._peek_return_state
+        self._peek_return_state = None
+        (
+            token,
+            dict_pref,
+            already_known,
+            particle_info,
+            sentence,
+            translation,
+            phrase_token,
+            tokens,
+            analysis,
+            en_hint_for_ja,
+            assoc_tree,
+        ) = ret
+        self.popup_for_token(
+            token,
+            dict_pref,
+            already_known,
+            particle_info,
+            sentence,
+            translation,
+            show=self.isVisible(),
+            phrase_token=phrase_token,
+            tokens=tokens,
+            analysis=analysis,
+            en_hint_for_ja=en_hint_for_ja,
+            assoc_tree=assoc_tree,
+        )
+        self._reapply_size_bound()
+
+    def peek_japanese_token(
+        self,
+        ja_token: Token,
+        dict_preference: str,
+        already_known: bool,
+        *,
+        en_hint: str = "",
+        assoc_tree: Any = None,
+    ) -> None:
+        """在当前浮窗内原地翻转查阅对应日语词（保留返回原英文词胶囊），支持一键收录至 Galgame日语。"""
+        if self._peek_return_state is None and self._last_popup_args is not None and self._single_token is not None:
+            tok, dpref, aknown, pinfo, sent, trans = self._last_popup_args
+            self._peek_return_state = (
+                tok,
+                dpref,
+                aknown,
+                pinfo,
+                sent,
+                trans,
+                self._phrase_token,
+                self._sentence_tokens,
+                self._current_analysis,
+                self._en_hint_for_ja,
+                self._assoc_tree,
+            )
+        self._single_token = ja_token
+        self._phrase_token = None
+        self._showing_phrase = False
+        self._en_hint_for_ja = en_hint
+        self._assoc_tree = assoc_tree
+        self._last_popup_args = (ja_token, dict_preference, already_known, None, self._current_sentence, "")
+        self._render_popup_token(
+            ja_token,
+            dict_preference,
+            already_known,
+            None,
+            self._current_sentence,
+            "",
+            show=self.isVisible(),
+        )
+        self._reapply_size_bound()
 
     def _on_mine(self) -> None:
         if self._token is not None:
@@ -2161,8 +2359,15 @@ class OverlayLookupPopup(QFrame):
         show: bool = True,
         phrase_token: Token | None = None,
         tokens=(),
+        analysis: SentenceGrammarAnalysis | None = None,
+        en_hint_for_ja: str = "",
+        assoc_tree: Any = None,
     ) -> None:
+        self._peek_return_state = None
         self._sentence_tokens = tuple(tokens) if tokens else ()
+        self._current_analysis = analysis
+        self._en_hint_for_ja = en_hint_for_ja
+        self._assoc_tree = assoc_tree
         self._single_token = token
         self._phrase_token = phrase_token
         self._showing_phrase = phrase_token is not None
@@ -2210,9 +2415,23 @@ class OverlayLookupPopup(QFrame):
         self.title_label.setText(lemma)
         if is_en:
             phrase_tag = "短语 · " if (self._showing_phrase or (bridge and bridge.is_phrase)) else ""
-            ipa_txt = (bridge.ipa if bridge else "") or (reading if reading and reading != lemma else "")
-            self.reading_label.setText(f"{phrase_tag}{ipa_txt}".strip())
+            ipa_txt = (bridge.display_ipa if bridge else "") or (reading if reading and reading != lemma else "")
+            diff_txt = f"  {bridge.difficulty_tag}" if (bridge and bridge.difficulty_tag) else ""
+            self.reading_label.setText(f"{phrase_tag}{ipa_txt}{diff_txt}".strip())
             self.pitch_widget.hide()
+
+            # 定位本词在句中的实时语法角色与句型胶囊
+            tok_idx = next((i for i, t in enumerate(self._sentence_tokens) if t is token or t is self._single_token), -1)
+            g_badge = (
+                self._current_analysis.token_grammar_badges.get(tok_idx, "")
+                if (tok_idx >= 0 and self._current_analysis is not None)
+                else ""
+            )
+            g_role = (
+                self._current_analysis.token_grammar_roles.get(tok_idx, "")
+                if (tok_idx >= 0 and self._current_analysis is not None)
+                else ""
+            )
 
             self._lesson = None
             conj_parts: list[str] = []
@@ -2223,30 +2442,50 @@ class OverlayLookupPopup(QFrame):
             if token.surface.lower() != lemma.lower():
                 reason_str = f"（{' → '.join(match.reasons)}）" if (match and match.reasons) else ""
                 conj_parts.append(f"{token.surface} → {lemma}{reason_str}")
+            if g_role and g_role not in g_badge:
+                conj_parts.append(g_role)
             if conj_parts:
                 self.conj_label.setText(" · ".join(conj_parts))
                 self.conj_label.show()
             else:
                 self.conj_label.hide()
 
+            if g_badge:
+                self.grammar_pill.setText(g_badge)
+                self.grammar_pill.show()
+            else:
+                self.grammar_pill.hide()
+
             self.origin_label.hide()
 
-            ja_lines: list[str] = []
-            if bridge is not None:
-                ja_compact = bridge.compact_popup_ja_line(max_items=3)
-                if ja_compact:
-                    ja_lines.append(ja_compact)
-                if bridge.katakana_note:
+            g_data = build_english_memory_graph(bridge) if self._show_memory_graph else None
+            if g_data is not None:
+                self.memory_graph.set_graph_data(g_data)
+                # 图谱已直观展示日语节点，但若存在长条和制英语警示则仍保留完整文字提醒
+                if bridge and bridge.katakana_note:
                     clean_kn = bridge.katakana_note.lstrip("⚠️⚠ ").strip()
-                    ja_lines.append(f"⚠️ {clean_kn}")
-            if ja_lines:
-                self.ja_bridge_label.setText("\n".join(ja_lines))
-                self.ja_bridge_label.show()
+                    self.ja_bridge_label.setText(f"⚠️ {clean_kn}")
+                    self.ja_bridge_label.show()
+                else:
+                    self.ja_bridge_label.hide()
             else:
-                self.ja_bridge_label.hide()
+                self.memory_graph.set_graph_data(None)
+                ja_lines: list[str] = []
+                if bridge is not None:
+                    ja_compact = bridge.compact_popup_ja_line(max_items=3)
+                    if ja_compact:
+                        ja_lines.append(ja_compact)
+                    if bridge.katakana_note:
+                        clean_kn = bridge.katakana_note.lstrip("⚠️⚠ ").strip()
+                        ja_lines.append(f"⚠️ {clean_kn}")
+                if ja_lines:
+                    self.ja_bridge_label.setText("\n".join(ja_lines))
+                    self.ja_bridge_label.show()
+                else:
+                    self.ja_bridge_label.hide()
 
             self.workbench_btn.setText("联动")
-            self.workbench_btn.setToolTip("在主窗口展开完整英日联动卡片、日语词查阅与整句对照拆解")
+            self.workbench_btn.setToolTip("在主窗口展开完整英日联动卡片、日语词查阅与整句语法拆解")
 
             self._clear_alts()
             if self._phrase_token is not None and self._single_token is not None:
@@ -2263,14 +2502,13 @@ class OverlayLookupPopup(QFrame):
                 self.alt_layout.addWidget(sw)
                 self.alt_bar.show()
 
-            def_text = (
-                bridge.zh_gloss
-                if (bridge and bridge.zh_gloss)
-                else "正在补全简体中文释义…（可直接一键收录至英文牌组）"
-            )
+            if bridge and bridge.zh_gloss:
+                def_text = bridge.zh_gloss
+            else:
+                def_text = "查询中…"
             self.def_label.setText(def_text)
             self.def_label.adjustSize()
-            want_scroll_h = min(150, max(44, self.def_label.sizeHint().height() + 10))
+            want_scroll_h = min(130, max(36, self.def_label.sizeHint().height() + 8))
             self._definition_scroll.setMinimumHeight(want_scroll_h)
             self.mine_btn.setText("追加例句" if already_known else "一键收录")
             self.adjustSize()
@@ -2278,12 +2516,14 @@ class OverlayLookupPopup(QFrame):
                 self.show()
             return
 
+        self.grammar_pill.hide()
         self.ja_bridge_label.hide()
         self.workbench_btn.setText("拆解")
         self.workbench_btn.setToolTip(
             "左键打开逻辑拆解工作台；Shift+点击加入「待拆解」队列，稍后复盘不中断游玩"
         )
-        pitch_txt = f" [{'/'.join(match.pitches[:2])}]" if (match and match.pitches) else ""
+        clean_pitches = [str(x) for x in (match.pitches if match else []) if isinstance(x, (str, int))][:2]
+        pitch_txt = f" [{'/'.join(clean_pitches)}]" if clean_pitches else ""
         freq_txt = f" {_frequency_hint(match.frequency)}" if (match and match.frequency) else ""
         phrase_tag = "语块 · " if self._showing_phrase else ""
         self.reading_label.setText(f"{phrase_tag}{reading}{pitch_txt}{freq_txt}")
@@ -2320,7 +2560,7 @@ class OverlayLookupPopup(QFrame):
         else:
             self.conj_label.hide()
 
-        # 片假名外来语英文原词标记
+        # 片假名外来语英文原词标记 或 普通日语词的反向精简 EN 联动提示
         origins = (
             extract_loanword_origins(match.bilingual_entries, lemma, max_items=2)
             if (match and particle_info is None and is_katakana_loanword(lemma))
@@ -2329,11 +2569,36 @@ class OverlayLookupPopup(QFrame):
         if origins:
             self.origin_label.setText("EN · " + " · ".join(origins))
             self.origin_label.show()
+        elif self._en_hint_for_ja and particle_info is None:
+            self.origin_label.setText(f"EN · {self._en_hint_for_ja}")
+            self.origin_label.show()
         else:
             self.origin_label.hide()
 
+        # 日语词同样支持精简联想微图谱（仅在图谱开关开启且有有效关联时显示）
+        ja_graph = (
+            build_japanese_memory_graph(
+                lemma,
+                reading,
+                en_hint=self._en_hint_for_ja if not origins else "",
+                assoc_tree=self._assoc_tree,
+            )
+            if (self._show_memory_graph and particle_info is None and self._assoc_tree is not None)
+            else None
+        )
+        self.memory_graph.set_graph_data(ja_graph)
+
         self._clear_alts()
         has_alt_widgets = False
+        if self._peek_return_state is not None:
+            orig_tok = self._peek_return_state[0]
+            back_lbl = orig_tok.lemma if orig_tok else "英文词"
+            back_btn = QPushButton(f"← 返回 {back_lbl}")
+            back_btn.setObjectName("AltChipBtn")
+            back_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            back_btn.clicked.connect(self._restore_from_peek)
+            self.alt_layout.addWidget(back_btn)
+            has_alt_widgets = True
         if self._phrase_token is not None and self._single_token is not None:
             if self._showing_phrase:
                 sw = QPushButton(f"独立词：{self._single_token.surface}")

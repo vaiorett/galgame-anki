@@ -156,6 +156,8 @@ class SentenceGrammarAnalysis:
     logic_relations: list[SyntaxRelation] = field(default_factory=list)
     reading_order_hint: str = ""
     verb_lessons: list[VerbLesson] = field(default_factory=list)
+    token_grammar_roles: dict[int, str] = field(default_factory=dict)
+    token_grammar_badges: dict[int, str] = field(default_factory=dict)
 
     def to_compact_html(self, accent_color: str = "#ec4899", muted_color: str = "#8e7a9c", focus_word: str = "") -> str:
         """输出清晰的结构化逻辑 HTML：主干 → 分块结构 → 修饰箭头 → 命中句型 → 活用拆解。"""
@@ -1158,34 +1160,9 @@ class OfflineGrammarEngine:
     def analyze(self, tokenized: TokenizedSentence) -> SentenceGrammarAnalysis:
         sentence = tokenized.raw
         if getattr(tokenized, "language", "ja") == "en":
-            word_glosses: list[tuple[str, str, str]] = []
-            conj_notes: list[str] = []
-            for tok in tokenized.tokens:
-                if tok.is_punctuation or tok.is_function_word:
-                    continue
-                bridge = getattr(tok.lookup, "english_bridge", None) if tok.lookup else None
-                if bridge is not None:
-                    ja_hint = bridge.ja_links[0].term if bridge.ja_links else bridge.katakana
-                    short_zh = (bridge.zh_gloss.split("；")[0] if bridge.zh_gloss else "")[:16]
-                    tag = f"🇯🇵 {ja_hint}" if ja_hint else (bridge.pos or "")
-                    word_glosses.append((tok.surface, tag, short_zh))
-                    if tok.surface.lower() != tok.lemma.lower() and tok.lookup and tok.lookup.reasons:
-                        conj_notes.append(
-                            f"「{tok.surface}」← 原形「{tok.lemma}」（{' → '.join(tok.lookup.reasons)}）"
-                        )
-            return SentenceGrammarAnalysis(
-                sentence=sentence,
-                grammar_hits=[],
-                particle_roles=[],
-                conjugation_notes=conj_notes,
-                verb_lessons=[],
-                word_glosses=word_glosses,
-                chunks=[],
-                skeleton_topic="",
-                skeleton_predicate="",
-                logic_relations=[],
-                reading_order_hint="英文视频英日联动模式：悬停任意实词即可同时看简体中文义、对应日语词（含片假名外来语对比）与已学熟词锚点。",
-            )
+            from galgame_anki.core.english_grammar import analyze_english_sentence
+
+            return analyze_english_sentence(tokenized)
         hits: list[GrammarHit] = []
         seen_ids: set[str] = set()
 

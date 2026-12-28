@@ -132,18 +132,265 @@ _IRREGULAR_FORMS: dict[str, tuple[str, str]] = {
 _POS_FRIENDLY_EN: dict[str, str] = {
     "n.": "名词",
     "v.": "动词",
+    "vt.": "及物动词",
+    "vi.": "不及物动词",
     "adj.": "形容词",
+    "a.": "形容词",
     "adv.": "副词",
+    "ad.": "副词",
     "phr.v.": "动词短语",
     "phr.": "常用短语",
     "n./v.": "名词 / 动词",
     "v./n.": "动词 / 名词",
     "n./adj.": "名词 / 形容词",
+    "adj./n.": "形容词 / 名词",
+    "adj./v.": "形容词 / 动词",
     "adv./conj.": "副词 / 连词",
+    "prep./adv.": "介词 / 副词",
+    "prep./conj.": "介词 / 连词",
+    "conj./prep.": "连词 / 介词",
+    "conj./adv.": "连词 / 副词",
+    "adv./adj.": "副词 / 形容词",
+    "pron./det.": "代词 / 限定词",
+    "det./pron.": "限定词 / 代词",
+    "pron./conj.": "代词 / 连词",
+    "v./aux.": "动词 / 助动词",
+    "aux./n.": "助动词 / 名词",
     "prep.": "介词",
     "conj.": "连词",
+    "pron.": "代词",
+    "det.": "限定词",
+    "art.": "冠词",
+    "aux.": "助动词",
     "int.": "感叹词",
+    "num.": "数词",
+    "prop.n.": "专有名词",
 }
+
+_EXCHANGE_LABELS: dict[str, str] = {
+    "p": "过去式",
+    "d": "过去分词",
+    "i": "现在分词 / 进行时",
+    "3": "第三人称单数",
+    "s": "复数",
+    "r": "比较级",
+    "t": "最高级",
+}
+
+_EXAM_TAG_LABELS: tuple[tuple[str, str], ...] = (
+    ("zk", "中考"),
+    ("gk", "高考"),
+    ("cet4", "四级"),
+    ("cet6", "六级"),
+    ("ky", "考研"),
+    ("toefl", "托福"),
+    ("ielts", "雅思"),
+    ("gre", "GRE"),
+)
+
+_POS_LINE_RE = re.compile(r"^\s*([a-z]{1,5}\.)\s*(.*)$", re.IGNORECASE)
+_NOISE_TRANS_RE = re.compile(r"^\s*(?:\[网络\]|n\.\s*\([A-Z][a-z]+\)人名|（[英美德法俄日]）|\([A-Z][a-z]+\)人名)")
+
+_VERB_PREV_WORDS: frozenset[str] = frozenset({
+    "to", "will", "would", "can", "could", "should", "must", "may", "might", "shall",
+    "do", "does", "did", "don't", "doesn't", "didn't", "won't", "wouldn't", "can't",
+    "cannot", "couldn't", "shouldn't", "gonna", "wanna", "gotta", "let's", "please",
+    "i", "you", "we", "they", "he", "she",
+})
+_NOUN_PREV_WORDS: frozenset[str] = frozenset({
+    "a", "an", "the", "my", "your", "his", "her", "its", "our", "their",
+    "this", "that", "these", "those", "every", "each", "some", "any", "no",
+    "many", "much", "few", "several", "another",
+})
+_ADJ_PREV_WORDS: frozenset[str] = frozenset({
+    "am", "is", "are", "was", "were", "be", "been", "being", "feel", "feels", "felt",
+    "seem", "seems", "seemed", "look", "looks", "looked", "become", "became", "get",
+    "so", "very", "too", "quite", "really", "pretty", "rather", "extremely", "totally",
+    "completely", "how",
+})
+
+_COMMON_PREFIX_HINTS: tuple[tuple[str, str], ...] = (
+    ("un", "否定/相反"),
+    ("in", "不/向内"),
+    ("im", "不/向内"),
+    ("dis", "否定/分开"),
+    ("re", "再/回"),
+    ("pre", "预先/在前"),
+    ("mis", "错误"),
+    ("over", "过度/超过"),
+    ("under", "在下方/不足"),
+    ("inter", "在…之间"),
+    ("trans", "跨越/转变"),
+    ("sub", "在下/次级"),
+    ("super", "超级/在上"),
+    ("out", "超出/向外"),
+    ("anti", "反对"),
+    ("auto", "自动/自身"),
+    ("co", "共同"),
+)
+_COMMON_SUFFIX_HINTS: tuple[tuple[str, str], ...] = (
+    ("less", "无/缺乏"),
+    ("ful", "充满…的"),
+    ("able", "能够/可…的"),
+    ("ible", "能够/可…的"),
+    ("ment", "名词(行为/结果)"),
+    ("ness", "名词(状态/性质)"),
+    ("tion", "名词(动作/状态)"),
+    ("sion", "名词(动作/状态)"),
+    ("ity", "名词(性质)"),
+    ("ive", "形容词(具有…性质)"),
+    ("ous", "形容词(充满…的)"),
+    ("ly", "副词(…地)"),
+)
+
+
+def normalize_ipa(raw: str) -> str:
+    """将 ECDICT / 词典音标规范化为统一清晰的国际音标 /.../ 格式。"""
+    s = (raw or "").strip()
+    if not s:
+        return ""
+    s = s.strip("/[] ")
+    if not s:
+        return ""
+    # 修正 ECDICT 中偶见的 ASCII 撇号/西里尔 schwa
+    s = s.replace("'", "ˈ").replace("ә", "ə").replace("ɡ", "ɡ")
+    s = re.sub(r"(^|[\s;])[,，]", r"\1ˌ", s)
+    s = re.sub(r"([aeiouəɪʊɔɒæɑɜʌ]):", r"\1ː", s)
+    s = s.split(";")[0].split(",")[0].strip()
+    if not s:
+        return ""
+    return f"/{s}/"
+
+
+def parse_ecdict_exchange(exchange: str) -> dict[str, str]:
+    """解析 ECDICT 的 exchange 栏位（如 p:wore/d:worn/i:wearing/0:wear/1:p）。"""
+    out: dict[str, str] = {}
+    if not exchange:
+        return out
+    for part in exchange.split("/"):
+        if ":" in part:
+            k, v = part.split(":", 1)
+            k = k.strip()
+            v = v.strip()
+            if k and v:
+                out[k] = v
+    return out
+
+
+def format_ecdict_difficulty(collins: int = 0, oxford: int = 0, tag: str = "") -> str:
+    """生成精炼护眼的难度/频次徽标（如 ★★★★ · 四级 · 托福）。"""
+    bits: list[str] = []
+    if collins and 1 <= collins <= 5:
+        bits.append("★" * collins)
+    elif oxford:
+        bits.append("Oxford 3000")
+    tag_set = set((tag or "").lower().split())
+    exam_hits = [lbl for key, lbl in _EXAM_TAG_LABELS if key in tag_set]
+    if exam_hits:
+        # 取最具代表性的前 2 个考纲标签
+        picked = [x for x in exam_hits if x in ("四级", "六级", "考研", "托福", "雅思", "GRE")][:2] or exam_hits[:1]
+        bits.extend(picked)
+    return " · ".join(bits)
+
+
+def _norm_pos_tag(raw_pos: str) -> str:
+    low = (raw_pos or "").strip().lower()
+    if low in ("a.", "adj."):
+        return "adj."
+    if low in ("ad.", "adv."):
+        return "adv."
+    if low in ("vt.", "vi.", "v."):
+        return "v."
+    if low in ("n.", "prep.", "conj.", "pron.", "int.", "aux.", "art.", "num.", "det."):
+        return low
+    return low
+
+
+def clean_ecdict_translation(raw: str, pos_hint: str = "") -> tuple[str, str]:
+    """清洗 ECDICT 多行中文释义并按本句语境词性将最贴合的义项置顶，返回 (简中释义, 首要词性)。"""
+    if not raw:
+        return "", ""
+    # ECDICT CSV 使用字面 \n 分隔词性行
+    text = raw.replace("\\r\\n", "\n").replace("\\n", "\n")
+    raw_lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if not raw_lines:
+        return "", ""
+
+    clean_lines = [ln for ln in raw_lines if not _NOISE_TRANS_RE.match(ln)]
+    if not clean_lines:
+        clean_lines = raw_lines[:1]
+
+    parsed: list[tuple[str, str]] = []
+    for ln in clean_lines:
+        m = _POS_LINE_RE.match(ln)
+        if m:
+            p_raw = m.group(1)
+            body = m.group(2).strip()
+            p_norm = _norm_pos_tag(p_raw)
+            disp_prefix = "adj." if p_raw.lower() == "a." else ("adv." if p_raw.lower() == "ad." else p_raw.lower())
+            parsed.append((p_norm, f"{disp_prefix} {body}" if body else ln))
+        else:
+            parsed.append(("", ln))
+
+    hint = (pos_hint or "").strip().lower()
+    if hint:
+        hint_target = {"v": "v.", "n": "n.", "adj": "adj.", "adv": "adv.", "prep": "prep."}.get(hint, hint)
+        matching = [item for item in parsed if item[0] == hint_target]
+        others = [item for item in parsed if item[0] != hint_target]
+        if matching:
+            parsed = matching + others
+
+    primary_pos = parsed[0][0] if parsed else ""
+    out_lines = [txt for _p, txt in parsed[:3]]
+    return "\n".join(out_lines), primary_pos
+
+
+def infer_context_pos_hint(word_surfaces: list[str], idx: int) -> str:
+    """基于英语相邻词上下文轻量推断目标词词性（v / n / adj / adv），零开销提升多义词准度。"""
+    if idx < 0 or idx >= len(word_surfaces):
+        return ""
+    cur = word_surfaces[idx].replace("’", "'").lower()
+    prev = word_surfaces[idx - 1].replace("’", "'").lower() if idx > 0 else ""
+    nxt = word_surfaces[idx + 1].replace("’", "'").lower() if idx + 1 < len(word_surfaces) else ""
+
+    if cur.endswith("ly") and len(cur) >= 5 and cur not in ("only", "early", "family", "reply", "supply", "apply"):
+        return "adv"
+    if prev in _VERB_PREV_WORDS:
+        return "v"
+    if prev in _ADJ_PREV_WORDS:
+        if cur.endswith("ing") or cur.endswith("ed"):
+            return "v"
+        return "adj"
+    if prev in _NOUN_PREV_WORDS:
+        # 若后面紧跟介词/动词/助动词/句尾，当前词大概率是名词（如 a right to... / the wear of...）
+        if not nxt or nxt in ("of", "to", "in", "on", "at", "for", "with", "is", "are", "was", "were", "and", "or", "but", "that", "which"):
+            return "n"
+    return ""
+
+
+def _zh_char_tokens(text: str) -> set[str]:
+    """提取简中释义中的实义汉字双字词/单字集合，用于 ECDICT ∩ wty-ja-zh 语义三角校验。"""
+    cleaned = re.sub(r"[a-zA-Z0-9\s\[\]()（）【】.,;；，。、:：/·…\-—!?！？]+", " ", text or "")
+    stops = {"的", "地", "得", "了", "着", "过", "一", "个", "人", "事", "物", "某", "使", "让", "把", "被", "与", "和", "或", "在", "对", "为", "之", "于"}
+    out: set[str] = set()
+    for seg in cleaned.split():
+        chars = [c for c in seg if _CJK_RE.match(c) and c not in stops]
+        out.update(chars)
+        for i in range(len(chars) - 1):
+            out.add(chars[i] + chars[i + 1])
+    return out
+
+
+def _semantic_overlap_score(en_zh: str, ja_zh: str) -> int:
+    """衡量英文真实中文义与候选日语词中文义的重合度（双字词命中权重更高）。"""
+    if not en_zh or not ja_zh:
+        return 0
+    a = _zh_char_tokens(en_zh)
+    b = _zh_char_tokens(ja_zh)
+    inter = a & b
+    if not inter:
+        return 0
+    return sum(3 if len(x) >= 2 else 1 for x in inter)
 
 _CURATED_CACHE: dict[str, dict[str, Any]] | None = None
 _CURATED_LOCK = threading.Lock()
@@ -264,6 +511,18 @@ def lemmatize_english_candidates(surface: str) -> list[tuple[str, tuple[str, ...
             _add(stem[:-1], "最高级")
         _add(stem + "e", "最高级")
         _add(stem, "最高级")
+    # 4) 副词后缀还原（-ily -> -y, -ally -> -ic/-al, -ly -> stem/stem+e）
+    if len(low) >= 5 and low.endswith("ily"):
+        _add(low[:-3] + "y", "副词派生 (-ly)")
+    elif len(low) >= 6 and low.endswith("ally"):
+        _add(low[:-4], "副词派生 (-ally)")
+        _add(low[:-2], "副词派生 (-ly)")
+    elif len(low) >= 5 and low.endswith("ly") and not low.endswith(("lly", "ely")):
+        _add(low[:-2], "副词派生 (-ly)")
+        _add(low[:-2] + "e", "副词派生 (-ly)")
+    elif len(low) >= 5 and low.endswith("ly"):
+        _add(low[:-2], "副词派生 (-ly)")
+        _add(low[:-1] + "e", "副词派生 (-ly)")
 
     return out
 
@@ -291,7 +550,7 @@ class JaBridgeItem:
 
 @dataclass
 class EnglishBridgeInfo:
-    """英文词条完整信息 + 日语联动桥梁（供覆盖层浮窗、右侧详释、Anki 制卡复用）。"""
+    """英文词条完整信息 + 日语联动桥梁（供覆盖层浮窗、互动联想图形、右侧详释、Anki 制卡复用）。"""
 
     lemma: str
     ipa: str = ""
@@ -302,6 +561,17 @@ class EnglishBridgeInfo:
     katakana_note: str = ""
     is_phrase: bool = False
     source: str = ""
+    surface_ipa: str = ""
+    difficulty_tag: str = ""
+    word_family: list[tuple[str, str, str]] = field(default_factory=list)
+    etymology_hint: str = ""
+    spatial_schema: str = ""
+    contrast_note: str = ""
+    is_proper_noun: bool = False
+
+    @property
+    def display_ipa(self) -> str:
+        return self.surface_ipa or self.ipa
 
     def compact_popup_ja_line(self, max_items: int = 3) -> str:
         """生成覆盖层悬停浮窗的一行紧凑「🇯🇵 日语联动」摘要。"""
@@ -398,11 +668,174 @@ class EnglishBridgeEngine:
     def __init__(self, dictionary: DictionaryEngine) -> None:
         self.dictionary = dictionary
         self._curated = load_curated_english_bridge()
+        self._ja_to_en_curated: dict[str, list[str]] = {}
+        for en_k, item in self._curated.items():
+            if item.get("is_phrase") or " " in en_k or en_k in ENGLISH_STOPWORDS:
+                continue
+            for ja_row in item.get("ja", []):
+                if isinstance(ja_row, list) and ja_row:
+                    jt = str(ja_row[0]).strip()
+                    if jt and not jt.startswith("〜"):
+                        lst = self._ja_to_en_curated.setdefault(jt, [])
+                        if en_k not in lst and len(lst) < 3:
+                            lst.append(en_k)
         self._index_lock = threading.Lock()
         self._index_ready = False
         self._index_building = False
+        self._ecdict_ready: bool | None = None
+        self._ecdict_mem: dict[str, dict[str, Any] | None] = {}
         self._en_cache_mem: dict[str, dict[str, Any]] = {}
         self._ensure_tables()
+
+    def invalidate_ecdict_cache(self) -> None:
+        self._ecdict_ready = None
+        self._ecdict_mem.clear()
+
+    def has_ecdict(self) -> bool:
+        if self._ecdict_ready is not None:
+            return self._ecdict_ready
+        try:
+            with self.dictionary._lock:
+                r = self.dictionary._conn.execute("SELECT 1 FROM en_dict LIMIT 1").fetchone()
+            self._ecdict_ready = r is not None
+        except Exception:
+            self._ecdict_ready = False
+        return self._ecdict_ready
+
+    def _query_ecdict_row(self, word: str) -> dict[str, Any] | None:
+        key = (word or "").strip().lower()
+        if not key or not self.has_ecdict():
+            return None
+        if key in self._ecdict_mem:
+            return self._ecdict_mem[key]
+        try:
+            with self.dictionary._lock:
+                row = self.dictionary._conn.execute(
+                    "SELECT word, phonetic, translation, pos, collins, oxford, tag, bnc, frq, exchange "
+                    "FROM en_dict WHERE word_lower = ?",
+                    (key,),
+                ).fetchone()
+            res = dict(row) if row is not None else None
+        except Exception:
+            res = None
+        if len(self._ecdict_mem) > 4096:
+            self._ecdict_mem.clear()
+        self._ecdict_mem[key] = res
+        return res
+
+    def _query_word_family(self, lemma: str) -> list[tuple[str, str, str]]:
+        """从本地 ECDICT 0.1ms 抽取同词干派生词族（供悬停联想图谱展示）。"""
+        base = (lemma or "").strip().lower()
+        if not base or " " in base or len(base) < 3 or not self.has_ecdict():
+            return []
+        stems = [base]
+        if base.endswith("e") and len(base) >= 4:
+            stems.append(base[:-1])
+        elif base.endswith("y") and len(base) >= 4:
+            stems.append(base[:-1] + "i")
+        cands: list[str] = []
+        for st in stems:
+            for suf in ("ion", "tion", "ation", "ment", "ness", "ity", "ive", "al", "ful", "less", "able", "ous", "er", "or", "ist", "ly"):
+                w = st + suf
+                if w != base and w not in cands:
+                    cands.append(w)
+        # 若本身是派生词，也反查其词根基础词
+        for suf in ("tion", "ation", "ion", "ment", "ness", "ity", "ive", "ful", "less", "able", "ly"):
+            if base.endswith(suf) and len(base) - len(suf) >= 3:
+                root = base[: -len(suf)]
+                for r_cand in (root, root + "e", root + "t", root[:-1] + "y" if root.endswith("i") else ""):
+                    if r_cand and r_cand != base and r_cand not in cands:
+                        cands.append(r_cand)
+        if not cands:
+            return []
+        placeholders = ",".join("?" for _ in cands)
+        try:
+            with self.dictionary._lock:
+                rows = self.dictionary._conn.execute(
+                    f"SELECT word, translation, collins, frq FROM en_dict "
+                    f"WHERE word_lower IN ({placeholders}) AND translation != '' "
+                    f"AND (collins > 0 OR oxford > 0 OR bnc > 0 OR frq > 0 OR tag != '') "
+                    f"ORDER BY collins DESC, (CASE WHEN frq > 0 THEN frq ELSE 999999 END) ASC LIMIT 4",
+                    tuple(cands),
+                ).fetchall()
+        except Exception:
+            return []
+        out: list[tuple[str, str, str]] = []
+        for r in rows:
+            w = str(r["word"] or "").strip()
+            if not w or w.lower() == base:
+                continue
+            zh_clean, p_tag = clean_ecdict_translation(str(r["translation"] or ""))
+            first_line = zh_clean.splitlines()[0] if zh_clean else ""
+            if p_tag and first_line.lower().startswith(p_tag):
+                first_line = first_line[len(p_tag):].strip()
+            short_zh = re.split(r"[；;，,。]", first_line)[0].strip()[:10]
+            short_zh = re.sub(r"[（(][^）)]*$", "", short_zh).strip()
+            out.append((w, p_tag or "词族", short_zh))
+            if len(out) >= 3:
+                break
+        return out
+
+    def _infer_etymology_hint(self, lemma: str) -> str:
+        """基于常见前后缀 + ECDICT 真词干验证，自动生成清晰易懂的构词助记。"""
+        base = (lemma or "").strip().lower()
+        if not base or " " in base or len(base) < 5 or not self.has_ecdict():
+            return ""
+        # 优先前缀 + 实词干（如 un- + happy, dis- + agree, re- + build）
+        for pre, pre_zh in _COMMON_PREFIX_HINTS:
+            if base.startswith(pre) and len(base) - len(pre) >= 3:
+                rem = base[len(pre):]
+                row = self._query_ecdict_row(rem)
+                if row and row.get("translation"):
+                    zh, _ = clean_ecdict_translation(str(row["translation"]))
+                    core = re.split(r"[；;，,。\n]", re.sub(r"^[a-z]{1,4}\.\s*", "", zh))[0].strip()[:8]
+                    if core:
+                        return f"{pre}-({pre_zh}) + {rem}({core})"
+        # 其次实词干 + 后缀（如 hope + -less, comfort + -able）
+        for suf, suf_zh in _COMMON_SUFFIX_HINTS:
+            if base.endswith(suf) and len(base) - len(suf) >= 3:
+                rem = base[: -len(suf)]
+                for stem in (rem, rem + "e", rem[:-1] + "y" if rem.endswith("i") else ""):
+                    if not stem or stem == base:
+                        continue
+                    row = self._query_ecdict_row(stem)
+                    if row and row.get("translation"):
+                        zh, _ = clean_ecdict_translation(str(row["translation"]))
+                        core = re.split(r"[；;，,。\n]", re.sub(r"^[a-z]{1,4}\.\s*", "", zh))[0].strip()[:8]
+                        if core:
+                            return f"{stem}({core}) + -{suf}({suf_zh})"
+        return ""
+
+    def lookup_japanese_to_english_hint(
+        self,
+        ja_term: str,
+        match: LookupMatch | None = None,
+    ) -> str:
+        """为日语词 0.1ms 提取精炼反向英文联想（供看日漫/Galgame 时双向巩固英语）。"""
+        term = (ja_term or "").strip()
+        if not term or _KATA_ONLY_RE.fullmatch(term):
+            return ""
+        picks: list[str] = []
+        if term in self._ja_to_en_curated:
+            picks.extend(self._ja_to_en_curated[term][:2])
+        if len(picks) < 2 and match is not None:
+            try:
+                en_items = match.senses_by_language(max_per_lang=3).get("en", [])
+                for si in en_items:
+                    for seg in re.split(r"[;；,，/]", si.text):
+                        cand = _PAREN_RE.sub("", seg).strip()
+                        if cand.lower().startswith("to ") and len(cand) > 4:
+                            cand = cand[3:].strip()
+                        if cand and re.fullmatch(r"[A-Za-z][A-Za-z' -]{1,22}", cand) and cand.count(" ") <= 2:
+                            if cand.lower() not in {x.lower() for x in picks}:
+                                picks.append(cand)
+                                if len(picks) >= 2:
+                                    break
+                    if len(picks) >= 2:
+                        break
+            except Exception:
+                pass
+        return " · ".join(picks[:2])
 
     def _ensure_tables(self) -> None:
         with self.dictionary._lock:
@@ -459,7 +892,7 @@ class EnglishBridgeEngine:
         if not rows:
             return ""
         r = rows[0]
-        return f"{r['id']}:{r['name']}:{r['entry_count']}"
+        return f"v2:{r['id']}:{r['name']}:{r['entry_count']}"
 
     def ensure_reverse_index_ready(self, *, async_if_large: bool = False) -> bool:
         """确保本机 JMdict 离线英→日反向索引已建好（仅首次建一次，后续 0.1ms 瞬查）。"""
@@ -481,8 +914,9 @@ class EnglishBridgeEngine:
             self._index_ready = True
             return True
 
-        src_id = int(sig.split(":", 1)[0])
-        src_count = int(sig.rsplit(":", 1)[-1])
+        sig_parts = sig.split(":")
+        src_id = int(sig_parts[1]) if sig_parts[0].startswith("v") and len(sig_parts) >= 3 else int(sig_parts[0])
+        src_count = int(sig_parts[-1])
         if async_if_large and src_count > 30000:
             with self._index_lock:
                 if not self._index_building:
@@ -543,7 +977,18 @@ class EnglishBridgeEngine:
                         continue
                     if not isinstance(glosses, list) or not glosses:
                         continue
-                    freq = freq_map.get(ja_term, freq_map.get(ja_rd, 999999))
+                    exact_freq = freq_map.get(ja_term)
+                    if exact_freq is not None:
+                        freq = exact_freq
+                    else:
+                        rd_freq = freq_map.get(ja_rd)
+                        # 若汉字写法不在词频表中（如 有る/在る/不味い），不可直接盗用纯假名超高词频！
+                        if rd_freq is not None:
+                            freq = rd_freq + (18000 if _CJK_RE.search(ja_term) else 0)
+                        else:
+                            freq = 999999
+                    if any(tag in ja_pos.lower() for tag in ("arch", "obs", "obsc", "dated")):
+                        freq += 50000
                     is_kata = 1 if _KATA_ONLY_RE.fullmatch(ja_term) else 0
                     seen_en: set[str] = set()
                     for g_idx, g in enumerate(glosses[:2]):
@@ -694,6 +1139,13 @@ class EnglishBridgeEngine:
                     zh_list = jm.senses_by_language(max_per_lang=2)["zh"]
                     if zh_list:
                         zh = zh_list[0].text
+        # 若汉字异体词在日中词典未命中中文，但假名读音存在，尝试用读音补取中文义
+        if not zh and rd and rd != term and _CJK_RE.search(term):
+            jm_rd = self.dictionary.lookup_exact_or_deinflect(rd, lemma_hint=rd)
+            if jm_rd is not None:
+                zh_list = jm_rd.senses_by_language(max_per_lang=1)["zh"]
+                if zh_list:
+                    zh = zh_list[0].text
         is_known = (term in known_words) or (bool(rd) and rd in known_words)
         return JaBridgeItem(
             term=term,
@@ -712,55 +1164,131 @@ class EnglishBridgeEngine:
         *,
         known_words: set[str] | None = None,
         allow_online: bool = False,
+        pos_hint: str = "",
+        is_mid_sentence_capitalized: bool = False,
     ) -> LookupMatch | None:
-        """查英文词（或英文短语），返回附带 `.english_bridge` 的标准 `LookupMatch`。"""
+        """查英文词（或英文短语），优先 ECDICT 权威简中与全量 IPA + 语义三角校验日语联动。"""
         from galgame_anki.core.dictionary import DictEntry, LookupMatch
 
         raw = (surface or "").strip()
         if not raw:
             return None
         known = known_words or set()
+        raw_low = raw.replace("’", "'").lower()
 
-        # 选出最佳原形与活用说明
+        # 0) 优先查表层词自身在 ECDICT 中的真实 IPA 与精确 exchange 原形（如 went /went/ -> go, screaming /ˈskriːmɪŋ/ -> scream）
+        surface_ec = self._query_ecdict_row(raw_low)
+        surface_ipa = normalize_ipa(str(surface_ec["phonetic"])) if (surface_ec and surface_ec.get("phonetic")) else ""
+        ex_map = parse_ecdict_exchange(str(surface_ec["exchange"])) if (surface_ec and surface_ec.get("exchange")) else {}
+        ec_base_lemma = ex_map.get("0", "").lower()
+        ec_form_code = ex_map.get("1", "")
+        ec_form_reasons: tuple[str, ...] = tuple(
+            _EXCHANGE_LABELS[ch] for ch in ec_form_code if ch in _EXCHANGE_LABELS
+        )
+
+        # 生成按优先级排序的原形候选列表
         candidates = lemmatize_english_candidates(raw)
-        chosen_lemma = candidates[0][0] if candidates else raw.lower()
+        if ec_base_lemma and ec_base_lemma != raw_low:
+            # 将 ECDICT 精确原形插到最前
+            candidates = [(ec_base_lemma, ec_form_reasons)] + [c for c in candidates if c[0] != ec_base_lemma]
+
+        chosen_lemma = candidates[0][0] if candidates else raw_low
         chosen_reasons: tuple[str, ...] = ()
         curated_entry: dict[str, Any] | None = None
+        ecdict_entry: dict[str, Any] | None = None
         cached_entry: dict[str, Any] | None = None
         rev_rows: list[dict[str, Any]] = []
 
-        # 1) 优先匹配内建精选英日中联动词库
-        for lm, rsn in candidates:
-            if lm in self._curated:
-                chosen_lemma = lm
-                chosen_reasons = rsn if lm != raw.lower() else ()
-                curated_entry = self._curated[lm]
-                break
+        # 1) 精选英日中联动核心库（覆盖语法功能词、短语、和制英语陷阱、空间介词）
+        if raw_low in self._curated:
+            chosen_lemma = raw_low
+            chosen_reasons = ()
+            curated_entry = self._curated[raw_low]
+        else:
+            for lm, rsn in candidates:
+                if lm in self._curated:
+                    chosen_lemma = lm
+                    chosen_reasons = rsn if lm != raw_low else ()
+                    curated_entry = self._curated[lm]
+                    break
 
-        # 2) 其次匹配永久 SQLite 缓存
-        if curated_entry is None:
+        # 2) 本地 ECDICT 权威英汉大词典（77 万+词条，0.05ms 离线瞬查！）
+        if curated_entry is not None:
+            ecdict_entry = self._query_ecdict_row(chosen_lemma) or surface_ec
+        else:
+            # 若表层词有指向原形的 exchange（如 screaming -> scream），优先取原形完整释义，同时保留表层 IPA
+            if ec_base_lemma and ec_base_lemma != raw_low:
+                base_ec = self._query_ecdict_row(ec_base_lemma)
+                if base_ec and base_ec.get("translation"):
+                    ecdict_entry = base_ec
+                    chosen_lemma = ec_base_lemma
+                    chosen_reasons = ec_form_reasons
+            if ecdict_entry is None and surface_ec and surface_ec.get("translation"):
+                # 若表层释义仅为 "xxx的过去式/复数" 存根，优先用词形还原后的原形完整释义
+                tr_s = str(surface_ec["translation"] or "")
+                is_stub = bool(re.search(r"的(?:过去式|过去分词|现在分词|复数|第三人称单数|比较级|最高级)", tr_s)) and len(tr_s) < 36
+                if is_stub:
+                    for lm, rsn in candidates:
+                        if lm != raw_low:
+                            cand_ec = self._query_ecdict_row(lm)
+                            if cand_ec and cand_ec.get("translation"):
+                                ecdict_entry = cand_ec
+                                chosen_lemma = lm
+                                chosen_reasons = rsn
+                                break
+                if ecdict_entry is None:
+                    ecdict_entry = surface_ec
+                    chosen_lemma = raw_low
+                    chosen_reasons = ()
+            if ecdict_entry is None:
+                for lm, rsn in candidates:
+                    cand_ec = self._query_ecdict_row(lm)
+                    if cand_ec and (cand_ec.get("translation") or cand_ec.get("phonetic")):
+                        ecdict_entry = cand_ec
+                        chosen_lemma = lm
+                        chosen_reasons = rsn if lm != raw_low else ()
+                        break
+
+        # 3) 永久 SQLite 联网缓存（仅当精选库与 ECDICT 均未命中时才使用，绝不让旧缓存覆盖权威词典！）
+        if curated_entry is None and ecdict_entry is None:
             for lm, rsn in candidates:
                 if lm in self._en_cache_mem:
                     chosen_lemma = lm
-                    chosen_reasons = rsn if lm != raw.lower() else ()
+                    chosen_reasons = rsn if lm != raw_low else ()
                     cached_entry = self._en_cache_mem[lm]
                     break
 
-        # 3) 查询本地 JMdict 离线反向索引
-        if curated_entry is None:
-            self.ensure_reverse_index_ready(async_if_large=True)
-            for lm, rsn in candidates:
-                rows = self._query_reverse_index(lm)
-                if rows:
-                    if cached_entry is None:
-                        chosen_lemma = lm
-                        chosen_reasons = rsn if lm != raw.lower() else ()
-                    rev_rows = rows
-                    break
-        else:
-            rev_rows = self._query_reverse_index(chosen_lemma)
+        # 4) 专有名词智能识别：句中首字母大写且精选库 & ECDICT 均未收录（如 Eurycleia / Odysseus），绝不乱机翻！
+        is_proper = False
+        if (
+            curated_entry is None
+            and ecdict_entry is None
+            and is_mid_sentence_capitalized
+            and raw[0].isupper()
+            and raw_low not in ENGLISH_STOPWORDS
+        ):
+            is_proper = True
+            cached_entry = None
+            chosen_lemma = raw
+            chosen_reasons = ()
 
-        # 组装日语联动列表（精选优先 → 缓存 → 反向索引，再按「用户已学熟词 ✓ 置顶」排序）
+        # 5) 查询本地 JMdict 离线反向索引获取 🇯🇵 日语对应候选（专有名词跳过）
+        if not is_proper:
+            self.ensure_reverse_index_ready(async_if_large=True)
+            if curated_entry is not None or ecdict_entry is not None:
+                rev_rows = self._query_reverse_index(chosen_lemma)
+                if not rev_rows and raw_low != chosen_lemma:
+                    rev_rows = self._query_reverse_index(raw_low)
+            else:
+                for lm, rsn in candidates:
+                    rows = self._query_reverse_index(lm)
+                    if rows:
+                        if cached_entry is None:
+                            chosen_lemma = lm
+                            chosen_reasons = rsn if lm != raw_low else ()
+                        rev_rows = rows
+                        break
+
         ja_items: list[JaBridgeItem] = []
         seen_ja: set[str] = set()
         katakana = ""
@@ -768,107 +1296,169 @@ class EnglishBridgeEngine:
         ipa = ""
         pos = ""
         zh_gloss = ""
+        difficulty_tag = ""
+        etymology_hint = ""
+        spatial_schema = ""
+        contrast_note = ""
         is_phrase = " " in chosen_lemma
         source = "英日联动词库"
 
-        if curated_entry is not None:
-            ipa = str(curated_entry.get("ipa") or "")
-            pos = str(curated_entry.get("pos") or "")
-            zh_gloss = str(curated_entry.get("zh") or "")
-            katakana = str(curated_entry.get("katakana") or "")
-            katakana_note = str(curated_entry.get("katakana_note") or "")
-            is_phrase = bool(curated_entry.get("is_phrase", is_phrase))
-            for item in curated_entry.get("ja", []):
-                if isinstance(item, list) and item:
-                    t = str(item[0])
-                    if t in seen_ja:
-                        continue
-                    seen_ja.add(t)
-                    ja_items.append(
-                        self._enrich_ja_item(
-                            t,
-                            reading=str(item[1]) if len(item) > 1 else "",
-                            pitch=str(item[2]) if len(item) > 2 else "",
-                            zh_gloss=str(item[3]) if len(item) > 3 else "",
-                            known_words=known,
+        if is_proper:
+            pos = "prop.n."
+            zh_gloss = "专有名词（人名 / 地名 / 作品专称）"
+            source = "语境专有名词识别"
+        else:
+            if curated_entry is not None:
+                ipa = normalize_ipa(str(curated_entry.get("ipa") or ""))
+                pos = str(curated_entry.get("pos") or "")
+                zh_gloss = str(curated_entry.get("zh") or "")
+                katakana = str(curated_entry.get("katakana") or "")
+                katakana_note = str(curated_entry.get("katakana_note") or "")
+                etymology_hint = str(curated_entry.get("etymology") or "")
+                spatial_schema = str(curated_entry.get("schema") or "")
+                contrast_note = str(curated_entry.get("contrast") or "")
+                is_phrase = bool(curated_entry.get("is_phrase", is_phrase))
+                for item in curated_entry.get("ja", []):
+                    if isinstance(item, list) and item:
+                        t = str(item[0])
+                        if t in seen_ja:
+                            continue
+                        seen_ja.add(t)
+                        ja_items.append(
+                            self._enrich_ja_item(
+                                t,
+                                reading=str(item[1]) if len(item) > 1 else "",
+                                pitch=str(item[2]) if len(item) > 2 else "",
+                                zh_gloss=str(item[3]) if len(item) > 3 else "",
+                                known_words=known,
+                            )
                         )
-                    )
 
-        if cached_entry is not None:
-            if not zh_gloss:
-                zh_gloss = str(cached_entry.get("zh_gloss") or "")
-            if not ipa:
-                ipa = str(cached_entry.get("ipa") or "")
-            if not pos:
-                pos = str(cached_entry.get("pos") or "")
-            for item in cached_entry.get("ja_links", []):
-                if isinstance(item, dict) and item.get("term"):
-                    t = str(item["term"])
-                    if t in seen_ja:
-                        continue
-                    seen_ja.add(t)
-                    ja_items.append(
-                        self._enrich_ja_item(
-                            t,
-                            reading=str(item.get("reading") or ""),
-                            pitch=str(item.get("pitch") or ""),
-                            zh_gloss=str(item.get("zh_gloss") or ""),
-                            known_words=known,
+            if ecdict_entry is not None:
+                ec_ipa = normalize_ipa(str(ecdict_entry.get("phonetic") or ""))
+                if not ipa and ec_ipa:
+                    ipa = ec_ipa
+                ec_zh, ec_pos = clean_ecdict_translation(str(ecdict_entry.get("translation") or ""), pos_hint=pos_hint)
+                if not zh_gloss and ec_zh:
+                    zh_gloss = ec_zh
+                    source = "ECDICT 权威英汉词典"
+                elif curated_entry is not None and ec_zh and not pos:
+                    pos = ec_pos
+                if not pos and ec_pos:
+                    pos = ec_pos
+                difficulty_tag = format_ecdict_difficulty(
+                    int(ecdict_entry.get("collins") or 0),
+                    int(ecdict_entry.get("oxford") or 0),
+                    str(ecdict_entry.get("tag") or ""),
+                )
+
+            if cached_entry is not None:
+                if not zh_gloss:
+                    zh_gloss = str(cached_entry.get("zh_gloss") or "")
+                    if zh_gloss:
+                        source = "英日联网缓存"
+                if not ipa:
+                    ipa = normalize_ipa(str(cached_entry.get("ipa") or ""))
+                if not pos:
+                    pos = str(cached_entry.get("pos") or "")
+                for item in cached_entry.get("ja_links", []):
+                    if isinstance(item, dict) and item.get("term"):
+                        t = str(item["term"])
+                        if t in seen_ja:
+                            continue
+                        seen_ja.add(t)
+                        ja_items.append(
+                            self._enrich_ja_item(
+                                t,
+                                reading=str(item.get("reading") or ""),
+                                pitch=str(item.get("pitch") or ""),
+                                zh_gloss=str(item.get("zh_gloss") or ""),
+                                known_words=known,
+                            )
                         )
+
+            # 从 JMdict 反向索引补充日语联动候选，并用「ECDICT 简中 ∩ 日中词典」语义三角校验精准排序！
+            rev_candidates: list[tuple[int, int, int, int, JaBridgeItem]] = []
+            for r in rev_rows:
+                t = str(r["ja_term"])
+                if t in seen_ja:
+                    continue
+                seen_ja.add(t)
+                item = self._enrich_ja_item(
+                    t,
+                    reading=str(r.get("ja_reading") or ""),
+                    known_words=known,
+                    freq=int(r["freq"]) if int(r.get("freq", 999999)) < 999999 else None,
+                    is_katakana=bool(r.get("is_katakana")),
+                )
+                if item.is_katakana and not katakana:
+                    katakana = item.term
+                sem_score = _semantic_overlap_score(zh_gloss, item.zh_gloss) if zh_gloss else 0
+                ja_pos_raw = str(r.get("pos") or "").lower()
+                pos_bonus = 0
+                if pos_hint == "v" and ("v" in ja_pos_raw):
+                    pos_bonus = 2
+                elif pos_hint == "n" and ("n" in ja_pos_raw):
+                    pos_bonus = 1
+                elif pos_hint == "adj" and ("adj" in ja_pos_raw):
+                    pos_bonus = 2
+                rev_candidates.append(
+                    (
+                        0 if item.is_known else 1,
+                        -(sem_score + pos_bonus),
+                        1 if item.is_katakana else 0,
+                        item.frequency if item.frequency is not None else 999999,
+                        item,
                     )
+                )
+            rev_candidates.sort(key=lambda x: (x[0], x[1], x[2], x[3]))
+            for _k, _s, _kt, _fr, it in rev_candidates:
+                ja_items.append(it)
+                if len(ja_items) >= 6:
+                    break
 
-        for r in rev_rows:
-            t = str(r["ja_term"])
-            if t in seen_ja:
-                continue
-            seen_ja.add(t)
-            item = self._enrich_ja_item(
-                t,
-                reading=str(r.get("ja_reading") or ""),
-                known_words=known,
-                freq=int(r["freq"]) if int(r.get("freq", 999999)) < 999999 else None,
-                is_katakana=bool(r.get("is_katakana")),
-            )
-            if item.is_katakana and not katakana:
-                katakana = item.term
-            ja_items.append(item)
-            if len(ja_items) >= 6:
-                break
+            # 仅当用户尚未安装 ECDICT 时才允许极保守兜底；安装 ECDICT 后彻底杜绝二次跳板误译！
+            if not zh_gloss and not self.has_ecdict() and ja_items:
+                for it in ja_items:
+                    if it.zh_gloss and _CJK_RE.search(it.zh_gloss):
+                        zh_gloss = it.zh_gloss
+                        source = "JMdict↔日中离线联动"
+                        break
 
-        # 若无直接中文释义，先尝试从排名第一的日语联动词的反查中文义秒补（离线三角桥接！）
-        if not zh_gloss and ja_items:
-            derived_zh = [it.zh_gloss for it in ja_items[:2] if it.zh_gloss and _CJK_RE.search(it.zh_gloss)]
-            if derived_zh:
-                zh_gloss = derived_zh[0]
-                source = "JMdict↔日中离线联动"
+            # 若允许联网补全且仍缺少简中或 IPA，自动补齐并永久入库
+            if allow_online and (not zh_gloss or not ipa):
+                online = self.enrich_english_online(chosen_lemma, known_words=known)
+                if online is not None:
+                    if not zh_gloss and online.zh_gloss:
+                        zh_gloss = online.zh_gloss
+                    if not ipa and online.ipa:
+                        ipa = online.ipa
+                    for it in online.ja_links:
+                        if it.term not in seen_ja:
+                            seen_ja.add(it.term)
+                            ja_items.append(it)
 
-        # 若允许联网补全且仍缺少简中或日语联动，自动补译并永久入库
-        if allow_online and (not zh_gloss or not ja_items):
-            online = self.enrich_english_online(chosen_lemma, known_words=known)
-            if online is not None:
-                if not zh_gloss and online.zh_gloss:
-                    zh_gloss = online.zh_gloss
-                for it in online.ja_links:
-                    if it.term not in seen_ja:
-                        seen_ja.add(it.term)
-                        ja_items.append(it)
-
-        if not zh_gloss and not ja_items and not katakana:
+        if not zh_gloss and not ja_items and not katakana and not is_proper:
             return None
 
-        # 熟词锚点置顶：你已在 Anki 学过的日语词排最前，同时保留非片假名核心词与片假名外来语
-        ja_items.sort(
-            key=lambda it: (
-                0 if it.is_known else 1,
-                1 if it.is_katakana else 0,
-                it.frequency if it.frequency is not None else 999999,
-            )
-        )
-        ja_items = ja_items[:5]
+        # 精选日语词置顶保护 + 熟词锚点置顶；反向索引词已按语义三角校验排序
+        curated_ja_count = len(curated_entry.get("ja", [])) if curated_entry else 0
+        if curated_ja_count > 0:
+            head_ja = ja_items[:curated_ja_count]
+            tail_ja = ja_items[curated_ja_count:]
+            head_ja.sort(key=lambda it: (0 if it.is_known else 1))
+            ja_items = (head_ja + tail_ja)[:5]
+        else:
+            ja_items = ja_items[:5]
 
+        word_family = self._query_word_family(chosen_lemma) if not is_proper else []
+        if not etymology_hint and not is_proper:
+            etymology_hint = self._infer_etymology_hint(chosen_lemma)
+
+        effective_ipa = surface_ipa if (surface_ipa and raw_low != chosen_lemma) else (ipa or surface_ipa)
         bridge = EnglishBridgeInfo(
             lemma=chosen_lemma,
-            ipa=ipa,
+            ipa=ipa or surface_ipa,
             pos=pos,
             zh_gloss=zh_gloss,
             ja_links=ja_items,
@@ -876,6 +1466,13 @@ class EnglishBridgeEngine:
             katakana_note=katakana_note,
             is_phrase=is_phrase,
             source=source,
+            surface_ipa=effective_ipa,
+            difficulty_tag=difficulty_tag,
+            word_family=word_family,
+            etymology_hint=etymology_hint,
+            spatial_schema=spatial_schema,
+            contrast_note=contrast_note,
+            is_proper_noun=is_proper,
         )
 
         bi_glosses = [zh_gloss] if zh_gloss else []
@@ -888,7 +1485,7 @@ class EnglishBridgeEngine:
         bi_entries = [
             DictEntry(
                 term=chosen_lemma,
-                reading=ipa,
+                reading=bridge.display_ipa,
                 pos=pos,
                 glosses=bi_glosses or [bridge.compact_popup_ja_line()],
                 dict_name=source,
@@ -900,7 +1497,7 @@ class EnglishBridgeEngine:
             [
                 DictEntry(
                     term=chosen_lemma,
-                    reading=ipa,
+                    reading=bridge.display_ipa,
                     pos=pos,
                     glosses=mono_glosses,
                     dict_name="🇯🇵 日语联动对应",
@@ -912,10 +1509,10 @@ class EnglishBridgeEngine:
             else []
         )
 
-        match = LookupMatch(
+        return LookupMatch(
             surface=raw,
             lemma=chosen_lemma,
-            reading=ipa,
+            reading=bridge.display_ipa,
             reasons=chosen_reasons,
             bilingual_entries=bi_entries,
             monolingual_entries=mono_entries,
@@ -923,7 +1520,6 @@ class EnglishBridgeEngine:
             frequency=None,
             english_bridge=bridge,
         )
-        return match
 
     def enrich_english_online(
         self,
@@ -931,20 +1527,22 @@ class EnglishBridgeEngine:
         *,
         known_words: set[str] | None = None,
     ) -> EnglishBridgeInfo | None:
-        """后台免费补全生僻英文词的简体中文释义 + 地道日语对应，并永久写入 `en_gloss_cache`。"""
+        """后台免费补全极少数未收录英文词的简体中文、真实 IPA 音标与日语对应，并永久写入缓存。"""
         import os
 
         if os.environ.get("GALANKI_DISABLE_ONLINE_TRANSLATE") == "1":
             return None
+        import httpx
         from galgame_anki.core.grammar_engine import translate_text_free
         from galgame_anki.core.zh_convert import to_simplified_zh
 
         key = (en_lemma or "").strip().lower()
-        if not key:
+        if not key or len(key) < 2:
             return None
         known = known_words or set()
 
         zh_tr = ""
+        ipa_online = ""
         ja_links_raw: list[dict[str, Any]] = []
         try:
             raw_zh = translate_text_free(key, source_lang="en", target_lang="zh-CN", timeout=4.5)
@@ -953,6 +1551,28 @@ class EnglishBridgeEngine:
                 zh_tr = ""
         except Exception:
             zh_tr = ""
+
+        # 同步向免费开源 dictionaryapi.dev 补全真实 IPA 音标
+        if " " not in key:
+            try:
+                resp = httpx.get(
+                    f"https://api.dictionaryapi.dev/api/v2/entries/en/{key}",
+                    timeout=3.5,
+                    headers={"User-Agent": "GalAnki/1.0"},
+                )
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    if isinstance(payload, list) and payload:
+                        entry0 = payload[0]
+                        raw_ph = str(entry0.get("phonetic") or "")
+                        if not raw_ph:
+                            for ph in entry0.get("phonetics", []):
+                                if isinstance(ph, dict) and ph.get("text"):
+                                    raw_ph = str(ph["text"])
+                                    break
+                        ipa_online = normalize_ipa(raw_ph)
+            except Exception:
+                ipa_online = ""
 
         # 若离线索引也未命中对应日语词，顺手补一条日语译词
         existing_rev = self._query_reverse_index(key)
@@ -964,10 +1584,10 @@ class EnglishBridgeEngine:
             except Exception:
                 pass
 
-        if not zh_tr and not ja_links_raw:
+        if not zh_tr and not ipa_online and not ja_links_raw:
             return None
 
-        self.save_cached_en_entry(key, zh_gloss=zh_tr, ja_links=ja_links_raw or None)
+        self.save_cached_en_entry(key, zh_gloss=zh_tr, ipa=ipa_online, ja_links=ja_links_raw or None)
         ja_items = [
             self._enrich_ja_item(
                 str(x["term"]),
@@ -979,6 +1599,7 @@ class EnglishBridgeEngine:
         ]
         return EnglishBridgeInfo(
             lemma=key,
+            ipa=ipa_online,
             zh_gloss=zh_tr,
             ja_links=ja_items,
             source="英日联网缓存",
